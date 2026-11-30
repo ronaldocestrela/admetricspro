@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Messaging.DependencyInjection;
 using BuildingBlocks.Infrastructure.Configuration;
@@ -110,6 +111,8 @@ builder.Services.AddAnalyticsInfrastructure(builder.Configuration);
 builder.Services.AddAutomationsApplication();
 builder.Services.AddAutomationsInfrastructure(builder.Configuration);
 builder.Services.AddSocialPublishingModule(builder.Configuration);
+builder.Services.RemoveAll<SocialPublishing.Application.Abstractions.IEditorialPlanningAgentPolicy>();
+builder.Services.AddScoped<SocialPublishing.Application.Abstractions.IEditorialPlanningAgentPolicy, WebApi.Social.EditorialPlanningAgentFeaturePolicy>();
 builder.Services.AddOrganicMediaVolumeMigration(builder.Configuration);
 builder.Services.AddHostedService<WebApi.Background.OrganicMediaStagingSweepHostedService>();
 builder.Services.AddReportPdfMigration(builder.Configuration);

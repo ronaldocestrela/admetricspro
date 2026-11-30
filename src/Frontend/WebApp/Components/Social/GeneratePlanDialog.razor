@@ -1,6 +1,7 @@
 @namespace WebApp.Components.Social
 @using Microsoft.AspNetCore.Components.Forms
 @using SocialPublishing.Application.Planning.DTOs
+@using SocialPublishing.Domain.Planning
 @using WebApp.Components.Shared.Components
 @using WebApp.Services.Social
 @inject ISocialPublishingClient SocialClient
@@ -45,6 +46,14 @@
                         @_planResult.CreatedPostIds.Count post(s) criado(s) em rascunho.
                     </div>
                     <a href="social/calendar" class="btn btn-link p-0 mb-3" data-testid="generate-plan-created-link">Ver no calendário orgânico</a>
+
+                    @if (!string.IsNullOrWhiteSpace(_planResult.PlanningRationale))
+                    {
+                        <div class="mb-3" data-testid="generate-plan-rationale">
+                            <h3 class="h6">Estratégia do agente</h3>
+                            <p class="small text-muted mb-0">@_planResult.PlanningRationale</p>
+                        </div>
+                    }
 
                     @if (_planResult.FailedSlots.Count > 0)
                     {

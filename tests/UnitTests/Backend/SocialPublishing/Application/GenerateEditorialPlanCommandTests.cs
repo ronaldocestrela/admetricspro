@@ -6,6 +6,8 @@ using MediatR;
 using NSubstitute;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Traction;
+using SocialPublishing.Application.Planning;
+using SocialPublishing.Application.Planning.Agent;
 using SocialPublishing.Application.Planning.Commands.GenerateEditorialPlan;
 using SocialPublishing.Application.Planning.Commands.GenerateSlotCopy;
 using SocialPublishing.Application.Planning.Copy;
@@ -77,7 +79,7 @@ public sealed class GenerateEditorialPlanCommandTests
         result.Value.FailedSlots.Should().ContainSingle();
         result.Value.FailedSlots[0].ErrorCode.Should().Be(SocialErrors.CopyGenerationFailed.Code);
         _postRepository.AllPosts.Should().HaveCount(4);
-        await _unitOfWork.Received(6).CommitAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.Received(7).CommitAsync(Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -134,6 +136,90 @@ public sealed class GenerateEditorialPlanCommandTests
         second.Value.FailedSlots.Should().BeEquivalentTo(first.Value.FailedSlots);
         _generator.CallCount.Should().Be(callsAfterFirst);
         _postRepository.AllPosts.Should().HaveCount(5);
+    }
+
+    /// <summary>
+    /// Com agente habilitado e proposta aceita, persiste origem Agent e justificativa.
+    /// </summary>
+    [Fact]
+    public async Task Handle_ComAgenteAceito_DevePersistirOrigemAgent()
+    {
+        SeedBrandVoice();
+        SeedAllPlatformConnections();
+        _generator.SetDefaultSuccess("Legenda agente", ["a"], [], []);
+
+        var profile = (await _brandVoiceRepository.GetByWorkspaceAsync(_workspaceId, CancellationToken.None))!;
+        var plannerSlots = EditorialCalendarPlanner.Plan(
+            profile,
+            new DateOnly(2026, 11, 2),
+            new DateOnly(2026, 11, 6),
+            SaoPaulo,
+            5,
+            0).Value;
+
+        var proposal = new EditorialPlanProposal(
+            plannerSlots.Select(s => new EditorialPlanProposalSlot(s.LocalDate, s.Pillar, s.Platform, s.Format)).ToList());
+
+        var handler = CreateHandler(
+            new EnabledPlanningAgentPolicy(),
+            new StubPlanningAgent(proposal, "Justificativa estratégica"));
+
+        var result = await handler.Handle(DefaultCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.PlanningSource.Should().Be(EditorialPlanningSource.Agent);
+        result.Value.PlanningRationale.Should().Be("Justificativa estratégica");
+    }
+
+    /// <summary>
+    /// Proposta rejeitada pelo gate deve usar planner determinístico.
+    /// </summary>
+    [Fact]
+    public async Task Handle_ComPropostaRejeitada_DeveUsarPlannerDeterministico()
+    {
+        SeedBrandVoice();
+        SeedAllPlatformConnections();
+        _generator.SetDefaultSuccess("Legenda", ["a"], [], []);
+
+        var invalidSlots = new List<EditorialPlanProposalSlot>();
+        for (var i = 0; i < 5; i++)
+        {
+            invalidSlots.Add(new EditorialPlanProposalSlot(
+                new DateOnly(2026, 11, 2).AddDays(i),
+                ContentPillar.Authority,
+                OrganicPlatform.Instagram,
+                OrganicPostFormat.FeedImage));
+        }
+
+        var handler = CreateHandler(
+            new EnabledPlanningAgentPolicy(),
+            new StubPlanningAgent(new EditorialPlanProposal(invalidSlots), "Inválida"));
+
+        var result = await handler.Handle(DefaultCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.PlanningSource.Should().Be(EditorialPlanningSource.Deterministic);
+        result.Value.PlanningRationale.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Flag desligada não deve invocar o agente.
+    /// </summary>
+    [Fact]
+    public async Task Handle_ComFlagDesligada_NaoChamaAgente()
+    {
+        SeedBrandVoice();
+        SeedAllPlatformConnections();
+        _generator.SetDefaultSuccess("Legenda", ["a"], [], []);
+
+        var agent = new StubPlanningAgent(new EditorialPlanProposal([]), "Não deve rodar");
+        var handler = CreateHandler(new DisabledEditorialPlanningAgentPolicy(), agent);
+
+        var result = await handler.Handle(DefaultCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        agent.CallCount.Should().Be(0);
+        result.Value.PlanningSource.Should().Be(EditorialPlanningSource.Deterministic);
     }
 
     /// <summary>
@@ -237,7 +323,9 @@ public sealed class GenerateEditorialPlanCommandTests
             PostsPerWeek: 5,
             Seed: 0);
 
-    private GenerateEditorialPlanCommandHandler CreateHandler()
+    private GenerateEditorialPlanCommandHandler CreateHandler(
+        IEditorialPlanningAgentPolicy? policy = null,
+        IEditorialPlanningAgent? agent = null)
     {
         var tenantAccessor = new TenantContextAccessor();
         tenantAccessor.TenantContext = TenantContext.Create(
@@ -256,6 +344,11 @@ public sealed class GenerateEditorialPlanCommandTests
                 callInfo.Arg<GenerateSlotCopyCommand>(),
                 callInfo.Arg<CancellationToken>()));
 
+        var slotsResolver = new EditorialPlanSlotsResolver(
+            policy ?? new DisabledEditorialPlanningAgentPolicy(),
+            agent ?? new StubPlanningAgent(new EditorialPlanProposal([]), string.Empty),
+            new EditorialPlanningDossierBuilder(_postRepository));
+
         return new GenerateEditorialPlanCommandHandler(
             _brandVoiceRepository,
             _connectionRepository,
@@ -263,7 +356,8 @@ public sealed class GenerateEditorialPlanCommandTests
             _planRepository,
             _unitOfWork,
             sender,
-            tenantAccessor);
+            tenantAccessor,
+            slotsResolver);
     }
 
     private void SeedBrandVoice() =>
@@ -426,6 +520,35 @@ public sealed class GenerateEditorialPlanCommandTests
         }
 
         public Task UpdateAsync(EditorialPlanGeneration generation, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class EnabledPlanningAgentPolicy : IEditorialPlanningAgentPolicy
+    {
+        public Task<bool> IsAgentEnabledAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+    }
+
+    private sealed class StubPlanningAgent : IEditorialPlanningAgent
+    {
+        private readonly EditorialPlanProposal _proposal;
+        private readonly string _rationale;
+
+        public StubPlanningAgent(EditorialPlanProposal proposal, string rationale)
+        {
+            _proposal = proposal;
+            _rationale = rationale;
+        }
+
+        public int CallCount { get; private set; }
+
+        public Task<Result<EditorialPlanningAgentResult>> ProposeAsync(
+            EditorialPlanningDossier dossier,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            return Task.FromResult(Result<EditorialPlanningAgentResult>.Success(
+                new EditorialPlanningAgentResult(_proposal, _rationale)));
+        }
     }
 
     private sealed class SequentialCreativeGenerator : ISocialCreativeGenerator

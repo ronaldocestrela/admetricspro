@@ -98,7 +98,7 @@ public static class EditorialCalendarPlanner
                 continue;
             }
 
-            var pillarCounts = AllocatePillarCounts(dates.Count, weights);
+            var pillarCounts = ComputeExpectedPillarCounts(dates.Count, weights);
             var pillars = BuildPillarSequence(pillarCounts, seed, dates.Count);
             ApplySaleSpacing(pillars, dates);
 
@@ -146,6 +146,15 @@ public static class EditorialCalendarPlanner
 
         return dates;
     }
+
+    /// <summary>
+    /// Calcula a distribuição esperada de pilares para uma quantidade de slots e pesos do Brand Voice (método das quotas).
+    /// </summary>
+    /// <param name="slotCount">Quantidade total de slots do plano.</param>
+    /// <param name="weights">Pesos dos quatro pilares.</param>
+    /// <returns>Contagem por pilar.</returns>
+    public static Dictionary<ContentPillar, int> ComputeExpectedPillarCounts(int slotCount, PillarWeights weights) =>
+        AllocatePillarCounts(slotCount, weights);
 
     private static Dictionary<ContentPillar, int> AllocatePillarCounts(int slotCount, PillarWeights weights)
     {

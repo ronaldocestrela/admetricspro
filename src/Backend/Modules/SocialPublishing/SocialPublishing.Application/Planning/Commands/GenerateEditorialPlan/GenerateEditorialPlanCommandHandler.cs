@@ -28,6 +28,7 @@ public sealed class GenerateEditorialPlanCommandHandler : ICommandHandler<Genera
     private readonly ISocialPublishingUnitOfWork _unitOfWork;
     private readonly ISender _sender;
     private readonly ITenantContextAccessor _tenantContextAccessor;
+    private readonly EditorialPlanSlotsResolver _slotsResolver;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="GenerateEditorialPlanCommandHandler"/>.
@@ -39,7 +40,8 @@ public sealed class GenerateEditorialPlanCommandHandler : ICommandHandler<Genera
         IEditorialPlanGenerationRepository planGenerationRepository,
         ISocialPublishingUnitOfWork unitOfWork,
         ISender sender,
-        ITenantContextAccessor tenantContextAccessor)
+        ITenantContextAccessor tenantContextAccessor,
+        EditorialPlanSlotsResolver slotsResolver)
     {
         _brandVoiceRepository = brandVoiceRepository ?? throw new ArgumentNullException(nameof(brandVoiceRepository));
         _connectionRepository = connectionRepository ?? throw new ArgumentNullException(nameof(connectionRepository));
@@ -48,6 +50,7 @@ public sealed class GenerateEditorialPlanCommandHandler : ICommandHandler<Genera
         _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         _tenantContextAccessor = tenantContextAccessor ?? throw new ArgumentNullException(nameof(tenantContextAccessor));
+        _slotsResolver = slotsResolver ?? throw new ArgumentNullException(nameof(slotsResolver));
     }
 
     /// <inheritdoc />
@@ -58,7 +61,8 @@ public sealed class GenerateEditorialPlanCommandHandler : ICommandHandler<Genera
             return Result<GeneratedPlanDto>.Failure(SocialErrors.WorkspaceRequired);
         }
 
-        if (_tenantContextAccessor.TenantContext is null)
+        var tenantContext = _tenantContextAccessor.TenantContext;
+        if (tenantContext is null || tenantContext.TenantId is not Guid tenantId || tenantId == Guid.Empty)
         {
             return Result<GeneratedPlanDto>.Failure(SocialErrors.TenantRequired);
         }
@@ -89,17 +93,28 @@ public sealed class GenerateEditorialPlanCommandHandler : ICommandHandler<Genera
         }
 
         var brandVoice = await _brandVoiceRepository.GetByWorkspaceAsync(request.WorkspaceId, cancellationToken);
-        var planResult = EditorialCalendarPlanner.Plan(
-            brandVoice,
-            request.RangeStart,
-            request.RangeEnd,
-            request.TimeZoneId,
-            request.PostsPerWeek,
-            request.Seed);
-
-        if (planResult.IsFailure)
+        if (brandVoice is null)
         {
-            return Result<GeneratedPlanDto>.Failure(planResult.Error);
+            return Result<GeneratedPlanDto>.Failure(SocialErrors.BrandVoiceNotFound);
+        }
+
+        var connections = await _connectionRepository.ListByWorkspaceAsync(request.WorkspaceId, cancellationToken);
+        var slotsResolution = await _slotsResolver.ResolveAsync(
+            tenantId,
+            new EditorialPlanSlotsRequest(
+                request.WorkspaceId,
+                request.RangeStart,
+                request.RangeEnd,
+                request.TimeZoneId,
+                request.PostsPerWeek,
+                request.Seed),
+            brandVoice,
+            connections,
+            cancellationToken);
+
+        if (slotsResolution.IsFailure)
+        {
+            return Result<GeneratedPlanDto>.Failure(slotsResolution.Error);
         }
 
         EditorialPlanGeneration generation;
@@ -133,7 +148,18 @@ public sealed class GenerateEditorialPlanCommandHandler : ICommandHandler<Genera
             await _unitOfWork.CommitAsync(cancellationToken);
         }
 
-        return await MaterializeSlotsAsync(request, generation, planResult.Value, cancellationToken);
+        var metadataResult = generation.SetPlanningMetadata(
+            slotsResolution.Value.Source,
+            slotsResolution.Value.Rationale);
+        if (metadataResult.IsFailure)
+        {
+            return Result<GeneratedPlanDto>.Failure(metadataResult.Error);
+        }
+
+        await _planGenerationRepository.UpdateAsync(generation, cancellationToken);
+        await _unitOfWork.CommitAsync(cancellationToken);
+
+        return await MaterializeSlotsAsync(request, generation, slotsResolution.Value.Slots, cancellationToken);
     }
 
     private async Task<Result<GeneratedPlanDto>> MaterializeSlotsAsync(

@@ -6,6 +6,7 @@ using SocialPublishing.Application.Planning.DTOs;
 using SocialPublishing.Domain;
 using SocialPublishing.Domain.Brand;
 using SocialPublishing.Domain.Connections;
+using SocialPublishing.Domain.Planning;
 using SocialPublishing.Domain.Posts;
 using Bunit;
 using UnitTests.Frontend.Common;
@@ -68,6 +69,38 @@ public sealed class GeneratePlanDialogTests : BunitTestBase
             5,
             42,
             Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Justificativa do agente deve aparecer no resultado.
+    /// </summary>
+    [Fact]
+    public async Task Dialog_WhenRationalePresent_ShouldDisplayAgentRationale()
+    {
+        var workspaceId = Guid.NewGuid();
+        _socialClient.GeneratePlanAsync(
+                Arg.Any<Guid>(),
+                Arg.Any<DateOnly>(),
+                Arg.Any<DateOnly>(),
+                Arg.Any<string>(),
+                Arg.Any<int>(),
+                Arg.Any<int>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result<GeneratedPlanDto>.Success(
+                new GeneratedPlanDto(
+                    Array.Empty<Guid>(),
+                    Array.Empty<FailedEditorialSlotDto>(),
+                    EditorialPlanningSource.Agent,
+                    "Priorizar autoridade e prova social nesta semana."))));
+
+        var cut = RenderDialog(workspaceId);
+        await cut.Find("[data-testid='generate-plan-confirm']").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='generate-plan-rationale']").TextContent
+                .Should().Contain("Priorizar autoridade");
+        });
     }
 
     /// <summary>

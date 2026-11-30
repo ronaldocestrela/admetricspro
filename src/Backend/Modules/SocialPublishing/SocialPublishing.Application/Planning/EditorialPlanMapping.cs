@@ -25,5 +25,7 @@ public static class EditorialPlanMapping
                     f.Format,
                     f.ErrorCode,
                     f.ErrorDescription))
-                .ToList());
+                .ToList(),
+            generation.PlanningSource,
+            generation.PlanningRationale);
 }

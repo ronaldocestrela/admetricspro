@@ -8,6 +8,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Options;
+using SocialPublishing.Application.Planning;
+using SocialPublishing.Application.Planning.Agent;
 using SocialPublishing.Infrastructure.Ai;
 using SocialPublishing.Infrastructure.Media;
 using SocialPublishing.Infrastructure.Publishing;
@@ -104,6 +106,24 @@ public static class SocialPublishingModuleServiceExtensions
                 client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
             }
         }).RemoveAllLoggers();
+
+        services.AddHttpClient<IEditorialPlanningAgent, HttpEditorialPlanningAgent>((sp, client) =>
+        {
+            var options = sp.GetRequiredService<IOptions<SocialAiOptions>>().Value;
+            if (!string.IsNullOrWhiteSpace(options.BaseUrl))
+            {
+                client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
+            }
+
+            if (options.TimeoutSeconds > 0)
+            {
+                client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
+            }
+        }).RemoveAllLoggers();
+
+        services.AddScoped<EditorialPlanningDossierBuilder>();
+        services.TryAddScoped<IEditorialPlanningAgentPolicy, DisabledEditorialPlanningAgentPolicy>();
+        services.AddScoped<EditorialPlanSlotsResolver>();
     }
 
     private static void ConfigureSocialImageAi(IServiceCollection services, IConfiguration configuration)

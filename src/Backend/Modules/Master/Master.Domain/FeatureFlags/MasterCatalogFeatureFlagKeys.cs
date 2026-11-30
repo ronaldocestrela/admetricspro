@@ -51,6 +51,11 @@ public static class MasterCatalogFeatureFlagKeys
     public const string AnalyticsMerV2 = "feature.analytics.mer-v2";
 
     /// <summary>
+    /// Feature flag do agente especialista de planejamento editorial orgânico.
+    /// </summary>
+    public const string SocialPlanningAgent = "social.planning.agent";
+
+    /// <summary>
     /// Todas as chaves semeadas pelo catálogo (migrações e testes de conformidade).
     /// </summary>
     public static readonly IReadOnlyList<string> AllSeededKeys =
@@ -64,5 +69,6 @@ public static class MasterCatalogFeatureFlagKeys
         SocialPublishingDispatch,
         MessagingDispatch,
         AnalyticsMerV2,
+        SocialPlanningAgent,
     ];
 }

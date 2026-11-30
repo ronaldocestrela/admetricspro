@@ -707,7 +707,33 @@ O texto enviado ao modelo agrega: persona, tom, idioma, **data civil do slot** (
 
 ## 7.4 Materializar plano em rascunhos (Subfase 3.4)
 
-Orquestra **`EditorialCalendarPlanner.Plan`**, **`GenerateSlotCopyCommand`** (via `ISender`) e persistência de um **`OrganicPost`** em **`Draft`** por slot cuja cópia foi aceita. Permissão **`social.copilot.generate`**. Leitura do calendário: **`GET /api/v1/social/posts`** com **`social.read`**.
+Orquestra resolução da grade de slots (`EditorialPlanSlotsResolver`: agente **`IEditorialPlanningAgent`** + **`EditorialPlanProposalGate`** quando a feature flag `social.planning.agent` está ativa para o tenant; senão **`EditorialCalendarPlanner.Plan`**), **`GenerateSlotCopyCommand`** (via `ISender`) e persistência de um **`OrganicPost`** em **`Draft`** por slot cuja cópia foi aceita. Permissão **`social.copilot.generate`**. Leitura do calendário: **`GET /api/v1/social/posts`** com **`social.read`**.
+
+### Agente de planejamento (ADR 0054)
+
+| Item | Detalhe |
+| :--- | :--- |
+| Flag | `social.planning.agent` no MasterDb (padrão desligada) |
+| Porta | `IEditorialPlanningAgent` / `HttpEditorialPlanningAgent` (mesma seção `SocialAi`) |
+| Validação | `EditorialPlanProposalGate` — pesos, fuso, redes conectadas, `Social.PlanProposalRejected` |
+| Fallback | Proposta inválida, `Social.PlanAgentFailed`, `Social.AiConfigurationMissing` → planner determinístico |
+| Persistência | `EditorialPlanGenerations.PlanningSource`, `PlanningRationale` no replay idempotente |
+
+Proposta JSON esperada do modelo:
+
+```json
+{
+  "rationale": "Semana focada em autoridade com espaçamento de vendas.",
+  "slots": [
+    {
+      "local_date": "2026-11-02",
+      "pillar": "Authority",
+      "platform": "Instagram",
+      "format": "FeedImage"
+    }
+  ]
+}
+```
 
 ### Rotas
 
@@ -758,10 +784,17 @@ Chave lógica: **`workspaceId` + `rangeStart` + `rangeEnd` + `seed`**. Persistid
         "errorCode": "Social.CopyGenerationFailed",
         "errorDescription": "Não foi possível gerar a cópia com o provedor de IA. Tente novamente."
       }
-    ]
+    ],
+    "planningSource": "Agent",
+    "planningRationale": "Semana focada em autoridade com espaçamento de vendas."
   }
 }
 ```
+
+| Código | HTTP | Quando |
+| :--- | :---: | :--- |
+| `Social.PlanProposalRejected` | — (interno) | Proposta do agente rejeitada pelo gate (fallback silencioso ao planner) |
+| `Social.PlanAgentFailed` | — (interno) | Falha do provedor na proposta de cronograma (fallback ao planner) |
 
 ### Casos de borda
 
@@ -1232,6 +1265,7 @@ Navegação lateral: **Voz da marca** (`TenantSidebar`), junto a Redes orgânica
 | Cenário | UI |
 | :--- | :--- |
 | HTTP **200** com `failedSlots` | Lista cada slot (data local, pilar, rede, `errorDescription`); mostra quantidade de `createdPostIds` e link **Ver no calendário orgânico** (`href="social/calendar"`) |
+| HTTP **200** com `planningRationale` | Bloco **Estratégia do agente** no `GeneratePlanDialog` quando `planningSource` = `Agent` |
 | `Result` de falha (ex. Brand Voice ausente) | Mensagem de erro; **sem** lista de slots nem link de posts criados |
 | Fechar após sucesso | `OnGenerationSucceeded` → `ListPostsAsync` na página do calendário |
 

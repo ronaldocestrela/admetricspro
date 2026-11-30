@@ -25,6 +25,8 @@ public sealed class EditorialPlanGeneration : AggregateRoot<Guid>
         DateOnly rangeEnd,
         int seed,
         EditorialPlanGenerationStatus status,
+        EditorialPlanningSource planningSource,
+        string? planningRationale,
         DateTime createdAtUtc)
         : base(id)
     {
@@ -33,6 +35,8 @@ public sealed class EditorialPlanGeneration : AggregateRoot<Guid>
         RangeEnd = rangeEnd;
         Seed = seed;
         Status = status;
+        PlanningSource = planningSource;
+        PlanningRationale = planningRationale;
         CreatedAtUtc = createdAtUtc;
     }
 
@@ -71,6 +75,16 @@ public sealed class EditorialPlanGeneration : AggregateRoot<Guid>
     /// Obtém o carimbo UTC de criação do registro.
     /// </summary>
     public DateTime CreatedAtUtc { get; private set; }
+
+    /// <summary>
+    /// Obtém a origem da grade de slots materializada.
+    /// </summary>
+    public EditorialPlanningSource PlanningSource { get; private set; }
+
+    /// <summary>
+    /// Obtém a justificativa do agente quando <see cref="PlanningSource"/> é <see cref="EditorialPlanningSource.Agent"/>.
+    /// </summary>
+    public string? PlanningRationale { get; private set; }
 
     /// <summary>
     /// Obtém os identificadores dos posts criados com sucesso.
@@ -113,9 +127,29 @@ public sealed class EditorialPlanGeneration : AggregateRoot<Guid>
             rangeEnd,
             seed,
             EditorialPlanGenerationStatus.InProgress,
+            EditorialPlanningSource.Deterministic,
+            planningRationale: null,
             DateTime.UtcNow);
 
         return Result<EditorialPlanGeneration>.Success(generation);
+    }
+
+    /// <summary>
+    /// Define a origem e a justificativa da grade antes da materialização dos posts.
+    /// </summary>
+    /// <param name="source">Origem determinística ou agente.</param>
+    /// <param name="rationale">Justificativa opcional do agente.</param>
+    /// <returns>Resultado da operação.</returns>
+    public Result SetPlanningMetadata(EditorialPlanningSource source, string? rationale)
+    {
+        if (Status != EditorialPlanGenerationStatus.InProgress)
+        {
+            return Result.Failure(SocialErrors.PlanGenerationInProgress);
+        }
+
+        PlanningSource = source;
+        PlanningRationale = EditorialPlanProposalGate.TruncateRationale(rationale);
+        return Result.Success();
     }
 
     /// <summary>

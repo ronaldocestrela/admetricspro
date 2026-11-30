@@ -140,6 +140,18 @@ public static class SocialErrors
         Error.Validation("Social.TimeZoneInvalid", "O fuso horário informado não é um identificador IANA válido.");
 
     /// <summary>
+    /// Erro quando a proposta de cronograma do agente de IA viola regras editoriais do domínio.
+    /// </summary>
+    public static Error PlanProposalRejected { get; } =
+        Error.Validation("Social.PlanProposalRejected", "A proposta de cronograma não atende às regras editoriais (pilares, datas, redes ou espaçamento).");
+
+    /// <summary>
+    /// Erro quando o agente de planejamento falha, expira ou devolve resposta inválida.
+    /// </summary>
+    public static Error PlanAgentFailed { get; } =
+        Error.Failure("Social.PlanAgentFailed", "Não foi possível obter uma proposta de cronograma com o agente de IA. Tente novamente.");
+
+    /// <summary>
     /// Erro quando o post não pode ser reagendado no status atual.
     /// </summary>
     public static Error SlotNotReschedulable { get; } =

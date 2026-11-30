@@ -28,6 +28,12 @@ public sealed class EditorialPlanGenerationEntityTypeConfiguration : IEntityType
             .HasMaxLength(32)
             .IsRequired();
         builder.Property(g => g.CreatedAtUtc).IsRequired();
+        builder.Property(g => g.PlanningSource)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .IsRequired();
+        builder.Property(g => g.PlanningRationale)
+            .HasMaxLength(2000);
 
         builder.HasIndex(g => new { g.WorkspaceId, g.RangeStart, g.RangeEnd, g.Seed }).IsUnique();
 
