@@ -51,6 +51,81 @@ public sealed class HttpSocialCreativeGeneratorTests
         using var doc = JsonDocument.Parse(capturedBody!);
         doc.RootElement.GetProperty("temperature").GetDouble().Should().Be(0.42);
         doc.RootElement.GetProperty("max_tokens").GetInt32().Should().Be(900);
+        doc.RootElement.GetProperty("response_format").GetProperty("type").GetString().Should().Be("json_object");
+    }
+
+    /// <summary>
+    /// HTTP 429 na primeira tentativa e sucesso na segunda retorna cópia válida.
+    /// </summary>
+    [Fact]
+    public async Task GenerateAsync_Com429DepoisSucesso_RetentaETemSucesso()
+    {
+        var callCount = 0;
+        var handler = new TestHttpMessageHandler((_, _) =>
+        {
+            callCount++;
+            if (callCount == 1)
+            {
+                return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            }
+
+            return SuccessChatResponse("""
+                {"caption":"Ok","hashtags":{"brand":["a"],"niche":["b"],"reach":["c"]}}
+                """);
+        });
+
+        var generator = CreateGenerator(handler);
+
+        var result = await generator.GenerateAsync(SampleBrief(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        callCount.Should().Be(2);
+    }
+
+    /// <summary>
+    /// Conteúdo com texto em volta do JSON ainda é parseado.
+    /// </summary>
+    [Fact]
+    public async Task GenerateAsync_ComTextoExtraAoRedorDoJson_RetornaCopia()
+    {
+        var handler = new TestHttpMessageHandler((_, _) =>
+            SuccessChatResponse(
+                """
+                Segue a legenda solicitada:
+                {"caption":"Ok","hashtags":{"brand":["a"],"niche":[],"reach":[]}}
+                Obrigado.
+                """));
+
+        var generator = CreateGenerator(handler);
+
+        var result = await generator.GenerateAsync(SampleBrief(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Caption.Should().Be("Ok");
+    }
+
+    /// <summary>
+    /// finish_reason length dispara retentativa e falha após esgotar tentativas.
+    /// </summary>
+    [Fact]
+    public async Task GenerateAsync_ComFinishReasonLength_FalhaAposRetentativa()
+    {
+        var callCount = 0;
+        var handler = new TestHttpMessageHandler((_, _) =>
+        {
+            callCount++;
+            return SuccessChatResponseWithFinishReason(
+                """{"caption":"incompleto","hashtags":{"brand":[],"niche":[],"reach":[]}}""",
+                "length");
+        });
+
+        var generator = CreateGenerator(handler);
+
+        var result = await generator.GenerateAsync(SampleBrief(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SocialErrors.CopyGenerationFailed.Code);
+        callCount.Should().Be(2);
     }
 
     /// <summary>
@@ -175,13 +250,20 @@ public sealed class HttpSocialCreativeGeneratorTests
                 OrganicPlatform.Instagram,
                 OrganicPostFormat.FeedImage));
 
-    private static HttpResponseMessage SuccessChatResponse(string innerJson)
+    private static HttpResponseMessage SuccessChatResponse(string innerJson) =>
+        SuccessChatResponseWithFinishReason(innerJson, "stop");
+
+    private static HttpResponseMessage SuccessChatResponseWithFinishReason(string innerJson, string finishReason)
     {
         var payload = JsonSerializer.Serialize(new
         {
             choices = new[]
             {
-                new { message = new { content = innerJson } },
+                new
+                {
+                    message = new { content = innerJson },
+                    finish_reason = finishReason,
+                },
             },
         });
 

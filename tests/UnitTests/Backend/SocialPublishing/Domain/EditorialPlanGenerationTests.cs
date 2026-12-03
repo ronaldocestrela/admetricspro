@@ -49,6 +49,40 @@ public sealed class EditorialPlanGenerationTests
     }
 
     /// <summary>
+    /// Plano com posts e falha de hashtag permite reabertura parcial.
+    /// </summary>
+    [Fact]
+    public void IsPartialRetriableCompletion_ComFalhaDeHashtag_DeveSerVerdadeiro()
+    {
+        var generation = EditorialPlanGeneration.Start(Guid.NewGuid(), new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 6), 0).Value;
+        generation.RecordCreatedPost(Guid.NewGuid());
+        generation.RecordFailedSlot(SampleFailedSlot(SocialErrors.HashtagPolicyViolated.Code));
+        generation.Complete();
+
+        generation.IsPartialRetriableCompletion().Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Reabertura parcial limpa falhas e preserva posts já criados.
+    /// </summary>
+    [Fact]
+    public void ReopenForPartialFailedSlotRetry_DeveLimparFalhasEPreservarPosts()
+    {
+        var postId = Guid.NewGuid();
+        var generation = EditorialPlanGeneration.Start(Guid.NewGuid(), new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 6), 0).Value;
+        generation.RecordCreatedPost(postId);
+        generation.RecordFailedSlot(SampleFailedSlot(SocialErrors.CopyGenerationFailed.Code));
+        generation.Complete();
+
+        var result = generation.ReopenForPartialFailedSlotRetry();
+
+        result.IsSuccess.Should().BeTrue();
+        generation.Status.Should().Be(EditorialPlanGenerationStatus.InProgress);
+        generation.FailedSlots.Should().BeEmpty();
+        generation.CreatedPostIds.Should().ContainSingle().Which.Should().Be(postId);
+    }
+
+    /// <summary>
     /// Reabrir limpa falhas e volta para em andamento.
     /// </summary>
     [Fact]
@@ -67,15 +101,18 @@ public sealed class EditorialPlanGenerationTests
     private static EditorialPlanGeneration CompletedGenerationWithFailedSlots(string errorCode)
     {
         var generation = EditorialPlanGeneration.Start(Guid.NewGuid(), new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 6), 0).Value;
-        generation.RecordFailedSlot(new EditorialPlanFailedSlot(
+        generation.RecordFailedSlot(SampleFailedSlot(errorCode));
+        generation.Complete();
+        return generation;
+    }
+
+    private static EditorialPlanFailedSlot SampleFailedSlot(string errorCode) =>
+        new(
             new DateOnly(2026, 11, 2),
             new DateTime(2026, 11, 2, 13, 0, 0, DateTimeKind.Utc),
             ContentPillar.Authority,
             OrganicPlatform.Instagram,
             OrganicPostFormat.FeedImage,
             errorCode,
-            "erro"));
-        generation.Complete();
-        return generation;
-    }
+            "erro");
 }

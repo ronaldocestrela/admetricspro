@@ -114,6 +114,34 @@ public sealed class GenerateEditorialPlanCommandTests
     }
 
     /// <summary>
+    /// Nova geração com mesma chave reprocessa apenas slots falhos sem duplicar rascunhos.
+    /// </summary>
+    [Fact]
+    public async Task Handle_ComFalhaParcialERetry_DeveMaterializarSomenteSlotFalho()
+    {
+        SeedBrandVoice();
+        SeedAllPlatformConnections();
+        _generator.SetDefaultSuccess("Ok", ["a"], [], []);
+        _generator.FailOnCall(3, SocialErrors.CopyGenerationFailed);
+
+        var handler = CreateHandler();
+        var command = DefaultCommand();
+
+        var first = await handler.Handle(command, CancellationToken.None);
+        first.Value.CreatedPostIds.Should().HaveCount(4);
+        first.Value.FailedSlots.Should().ContainSingle();
+        var callsAfterFirst = _generator.CallCount;
+
+        var second = await handler.Handle(command, CancellationToken.None);
+
+        second.IsSuccess.Should().BeTrue();
+        second.Value.CreatedPostIds.Should().HaveCount(5);
+        second.Value.FailedSlots.Should().BeEmpty();
+        _generator.CallCount.Should().Be(callsAfterFirst + 1);
+        _postRepository.AllPosts.Should().HaveCount(5);
+    }
+
+    /// <summary>
     /// Reexecução com mesma chave não duplica posts nem chama o gerador.
     /// </summary>
     [Fact]

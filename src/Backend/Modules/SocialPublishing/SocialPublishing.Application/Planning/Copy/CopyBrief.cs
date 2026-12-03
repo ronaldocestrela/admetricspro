@@ -215,7 +215,12 @@ public sealed class CopyBrief
         sb.AppendLine($"Formato: {Format}");
         sb.AppendLine($"Emoji: {EmojiPolicy}");
         sb.AppendLine($"Teto legenda: {MaxCaptionLength}");
+        var networkHashtagLimit = HashtagGroup.GetNetworkHashtagLimit(Platform);
+        var effectiveHashtagLimit = Math.Min(HashtagLimit, networkHashtagLimit);
         sb.AppendLine($"Teto hashtags (perfil): {HashtagLimit}");
+        sb.AppendLine($"Teto hashtags (rede {Platform}): {networkHashtagLimit}");
+        sb.AppendLine($"Teto hashtags efetivo: {effectiveHashtagLimit}");
+        sb.AppendLine("Hashtags: uma palavra por tag, sem espaços; não repetir a mesma tag entre brand, niche e reach.");
         sb.AppendLine($"Termos proibidos: {string.Join(", ", ForbiddenTerms)}");
         sb.AppendLine($"Links obrigatórios: {string.Join(", ", MandatoryLinks)}");
         sb.AppendLine($"Instrução de formato: {FormatInstruction}");

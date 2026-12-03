@@ -27,9 +27,9 @@ Requisitos:
 
 1. **`CopyBriefBuilder`** e **`CopyFormatInstructions`**: instruções distintas por rede/formato (carrossel, Reel/TikTok, feed Instagram vs Facebook Page).
 
-2. **`ISocialCreativeGenerator`** na Application; **`HttpSocialCreativeGenerator`** na Infrastructure (`POST …/chat/completions`, JSON de resposta com `caption` e `hashtags.{brand,niche,reach}`).
+2. **`ISocialCreativeGenerator`** na Application; **`HttpSocialCreativeGenerator`** na Infrastructure (`POST …/chat/completions`, `response_format: json_object`, uma retentativa em falhas transitórias, JSON de resposta com `caption` e `hashtags.{brand,niche,reach}`).
 
-3. **`CopyAcceptanceGate`**: termos proibidos, teto de legenda, `HashtagGroup.Create` sobre a união dos três grupos; **`warnings`** para links obrigatórios ausentes (não bloqueante).
+3. **`AiHashtagDraftSanitizer`** + **`CopyAcceptanceGate`**: saneia hashtags da IA (deduplicação entre grupos, tokens inválidos, truncagem no teto efetivo); depois termos proibidos, teto de legenda, `HashtagGroup.Create` sobre a união dos três grupos; **`warnings`** para links obrigatórios ausentes (não bloqueante).
 
 4. **`GenerateSlotCopyCommand`**: MediatR + `social.copilot.generate`; **sem rota HTTP** nesta subfase.
 
@@ -45,7 +45,7 @@ Requisitos:
 
 2. **`OrganicPost.CreateEditorialDraft`**: rascunhos editoriais **sem exigir mídia** (Reel, carrossel e TikTok nascem vazios até anexação na UI). Publicação continua bloqueada na Fase 4 sem mídia válida.
 
-3. **Idempotência**: agregado **`EditorialPlanGeneration`** em `social.EditorialPlanGenerations`, chave **`workspaceId + rangeStart + rangeEnd + seed`**. Replay devolve snapshot **`Completed`** quando já há posts; plano **`Completed`** sem posts e só com `Social.AiConfigurationMissing`, `Social.CopyGenerationFailed` ou `Social.ConnectionRequired` pode ser **reaberto** na mesma chave. A cópia é gerada mesmo sem conexão orgânica (`connectionId` vazio no rascunho). Corrida com registro **`InProgress`** → `Social.PlanGenerationInProgress` (409).
+3. **Idempotência**: agregado **`EditorialPlanGeneration`** em `social.EditorialPlanGenerations`, chave **`workspaceId + rangeStart + rangeEnd + seed`**. Replay devolve snapshot **`Completed`** quando não há `failedSlots` retentáveis. Plano **`Completed`** com posts e `failedSlots` retentáveis **reprocessa só os falhos** na mesma chave. Plano **`Completed`** sem posts e só com `Social.AiConfigurationMissing`, `Social.CopyGenerationFailed` ou `Social.ConnectionRequired` pode ser **reaberto** integralmente. A cópia é gerada mesmo sem conexão orgânica (`connectionId` vazio no rascunho). Corrida com registro **`InProgress`** → `Social.PlanGenerationInProgress` (409).
 
 4. **HTTP**: `POST /api/v1/social/plans:generate`, `GET /api/v1/social/posts?workspaceId&from&to` (UTC inclusivo).
 

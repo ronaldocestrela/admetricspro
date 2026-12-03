@@ -81,6 +81,11 @@ public sealed class GenerateEditorialPlanCommandHandler : ICommandHandler<Genera
                 return Result<GeneratedPlanDto>.Failure(SocialErrors.PlanGenerationInProgress);
             }
 
+            if (existing.Status == EditorialPlanGenerationStatus.Completed && existing.IsPartialRetriableCompletion())
+            {
+                return await RetryFailedSlotsAsync(request, existing, cancellationToken);
+            }
+
             if (existing.Status == EditorialPlanGenerationStatus.Completed && !existing.IsRetriableEmptyCompletion())
             {
                 return Result<GeneratedPlanDto>.Success(EditorialPlanMapping.ToDto(existing));
@@ -160,6 +165,27 @@ public sealed class GenerateEditorialPlanCommandHandler : ICommandHandler<Genera
         await _unitOfWork.CommitAsync(cancellationToken);
 
         return await MaterializeSlotsAsync(request, generation, slotsResolution.Value.Slots, cancellationToken);
+    }
+
+    private async Task<Result<GeneratedPlanDto>> RetryFailedSlotsAsync(
+        GenerateEditorialPlanCommand request,
+        EditorialPlanGeneration generation,
+        CancellationToken cancellationToken)
+    {
+        var slotsToRetry = generation.FailedSlots
+            .Select(f => new EditorialSlot(f.LocalDate, f.UtcInstant, f.Pillar, f.Platform, f.Format))
+            .ToList();
+
+        var reopenResult = generation.ReopenForPartialFailedSlotRetry();
+        if (reopenResult.IsFailure)
+        {
+            return Result<GeneratedPlanDto>.Failure(reopenResult.Error);
+        }
+
+        await _planGenerationRepository.UpdateAsync(generation, cancellationToken);
+        await _unitOfWork.CommitAsync(cancellationToken);
+
+        return await MaterializeSlotsAsync(request, generation, slotsToRetry, cancellationToken);
     }
 
     private async Task<Result<GeneratedPlanDto>> MaterializeSlotsAsync(

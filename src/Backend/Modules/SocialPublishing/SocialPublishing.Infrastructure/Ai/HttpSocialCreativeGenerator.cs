@@ -1,8 +1,11 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BuildingBlocks.Domain.Primitives;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Options;
@@ -16,6 +19,9 @@ namespace SocialPublishing.Infrastructure.Ai;
 /// </summary>
 public sealed class HttpSocialCreativeGenerator : ISocialCreativeGenerator
 {
+    private const int MaxAttempts = 2;
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(500);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -24,6 +30,7 @@ public sealed class HttpSocialCreativeGenerator : ISocialCreativeGenerator
 
     private readonly HttpClient _httpClient;
     private readonly SocialAiOptions _options;
+    private readonly ILogger<HttpSocialCreativeGenerator> _logger;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="HttpSocialCreativeGenerator"/>.
@@ -31,9 +38,24 @@ public sealed class HttpSocialCreativeGenerator : ISocialCreativeGenerator
     /// <param name="httpClient">Cliente HTTP nomeado.</param>
     /// <param name="options">Opções do provedor SocialAi.</param>
     public HttpSocialCreativeGenerator(HttpClient httpClient, IOptions<SocialAiOptions> options)
+        : this(httpClient, options, NullLogger<HttpSocialCreativeGenerator>.Instance)
+    {
+    }
+
+    /// <summary>
+    /// Inicializa uma nova instância de <see cref="HttpSocialCreativeGenerator"/> com log estruturado.
+    /// </summary>
+    /// <param name="httpClient">Cliente HTTP nomeado.</param>
+    /// <param name="options">Opções do provedor SocialAi.</param>
+    /// <param name="logger">Logger para falhas de transporte e parse.</param>
+    public HttpSocialCreativeGenerator(
+        HttpClient httpClient,
+        IOptions<SocialAiOptions> options,
+        ILogger<HttpSocialCreativeGenerator> logger)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <inheritdoc />
@@ -60,6 +82,7 @@ public sealed class HttpSocialCreativeGenerator : ISocialCreativeGenerator
             Model = _options.Model,
             Temperature = _options.Temperature,
             MaxTokens = _options.MaxTokens,
+            ResponseFormat = new ResponseFormatPayload("json_object"),
             Messages =
             [
                 new ChatMessage("system", systemPrompt),
@@ -67,6 +90,30 @@ public sealed class HttpSocialCreativeGenerator : ISocialCreativeGenerator
             ],
         };
 
+        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+        {
+            var attemptResult = await SendCompletionAttemptAsync(payload, attempt, cancellationToken);
+            if (attemptResult.Draft is not null)
+            {
+                return Result<GeneratedCopyDraft>.Success(attemptResult.Draft);
+            }
+
+            if (!attemptResult.ShouldRetry || attempt == MaxAttempts)
+            {
+                return Result<GeneratedCopyDraft>.Failure(SocialErrors.CopyGenerationFailed);
+            }
+
+            await Task.Delay(RetryDelay, cancellationToken);
+        }
+
+        return Result<GeneratedCopyDraft>.Failure(SocialErrors.CopyGenerationFailed);
+    }
+
+    private async Task<CompletionAttemptResult> SendCompletionAttemptAsync(
+        ChatCompletionRequest payload,
+        int attempt,
+        CancellationToken cancellationToken)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post, "chat/completions")
         {
             Content = JsonContent.Create(payload, options: JsonOptions),
@@ -79,21 +126,36 @@ public sealed class HttpSocialCreativeGenerator : ISocialCreativeGenerator
             using var response = await _httpClient.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
-                return Result<GeneratedCopyDraft>.Failure(SocialErrors.CopyGenerationFailed);
+                _logger.LogWarning(
+                    "Social copy generation HTTP {StatusCode} on attempt {Attempt}",
+                    (int)response.StatusCode,
+                    attempt);
+
+                var shouldRetry = IsRetriableStatusCode(response.StatusCode);
+                return CompletionAttemptResult.Failure(shouldRetry);
             }
 
             var envelope = await response.Content.ReadFromJsonAsync<ChatCompletionResponse>(JsonOptions, cancellationToken);
-            var content = envelope?.Choices?.FirstOrDefault()?.Message?.Content;
+            var choice = envelope?.Choices?.FirstOrDefault();
+            var content = choice?.Message?.Content;
             if (string.IsNullOrWhiteSpace(content))
             {
-                return Result<GeneratedCopyDraft>.Failure(SocialErrors.CopyGenerationFailed);
+                _logger.LogWarning("Social copy generation empty content on attempt {Attempt}", attempt);
+                return CompletionAttemptResult.Failure(shouldRetry: true);
             }
 
-            var json = StripMarkdownFence(content);
+            if (string.Equals(choice?.FinishReason, "length", StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning("Social copy generation truncated (finish_reason=length) on attempt {Attempt}", attempt);
+                return CompletionAttemptResult.Failure(shouldRetry: true);
+            }
+
+            var json = ExtractJsonObject(content);
             var parsed = JsonSerializer.Deserialize<ModelCopyPayload>(json, JsonOptions);
             if (parsed is null || string.IsNullOrWhiteSpace(parsed.Caption) || parsed.Hashtags is null)
             {
-                return Result<GeneratedCopyDraft>.Failure(SocialErrors.CopyGenerationFailed);
+                _logger.LogWarning("Social copy generation invalid JSON payload on attempt {Attempt}", attempt);
+                return CompletionAttemptResult.Failure(shouldRetry: true);
             }
 
             var draft = new GeneratedCopyDraft(
@@ -102,20 +164,39 @@ public sealed class HttpSocialCreativeGenerator : ISocialCreativeGenerator
                 parsed.Hashtags.Niche ?? [],
                 parsed.Hashtags.Reach ?? []);
 
-            return Result<GeneratedCopyDraft>.Success(draft);
+            return CompletionAttemptResult.Success(draft);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return Result<GeneratedCopyDraft>.Failure(SocialErrors.CopyGenerationFailed);
+            _logger.LogWarning("Social copy generation timed out on attempt {Attempt}", attempt);
+            return CompletionAttemptResult.Failure(shouldRetry: true);
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex)
         {
-            return Result<GeneratedCopyDraft>.Failure(SocialErrors.CopyGenerationFailed);
+            _logger.LogWarning(ex, "Social copy generation transport error on attempt {Attempt}", attempt);
+            return CompletionAttemptResult.Failure(shouldRetry: true);
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
-            return Result<GeneratedCopyDraft>.Failure(SocialErrors.CopyGenerationFailed);
+            _logger.LogWarning(ex, "Social copy generation JSON parse error on attempt {Attempt}", attempt);
+            return CompletionAttemptResult.Failure(shouldRetry: true);
         }
+    }
+
+    private static bool IsRetriableStatusCode(HttpStatusCode statusCode) =>
+        statusCode == HttpStatusCode.TooManyRequests || (int)statusCode >= 500;
+
+    internal static string ExtractJsonObject(string content)
+    {
+        var stripped = StripMarkdownFence(content);
+        var start = stripped.IndexOf('{');
+        var end = stripped.LastIndexOf('}');
+        if (start < 0 || end <= start)
+        {
+            return stripped;
+        }
+
+        return stripped[start..(end + 1)];
     }
 
     private static string StripMarkdownFence(string content)
@@ -141,6 +222,13 @@ public sealed class HttpSocialCreativeGenerator : ISocialCreativeGenerator
         return string.Join('\n', inner).Trim();
     }
 
+    private sealed record CompletionAttemptResult(GeneratedCopyDraft? Draft, bool ShouldRetry)
+    {
+        public static CompletionAttemptResult Success(GeneratedCopyDraft draft) => new(draft, false);
+
+        public static CompletionAttemptResult Failure(bool shouldRetry) => new(null, shouldRetry);
+    }
+
     private sealed class ChatCompletionRequest
     {
         public string Model { get; set; } = string.Empty;
@@ -149,8 +237,12 @@ public sealed class HttpSocialCreativeGenerator : ISocialCreativeGenerator
 
         public int MaxTokens { get; set; }
 
+        public ResponseFormatPayload? ResponseFormat { get; set; }
+
         public IReadOnlyList<ChatMessage> Messages { get; set; } = [];
     }
+
+    private sealed record ResponseFormatPayload(string Type);
 
     private sealed record ChatMessage(string Role, string Content);
 
@@ -162,6 +254,8 @@ public sealed class HttpSocialCreativeGenerator : ISocialCreativeGenerator
     private sealed class ChatChoice
     {
         public ChatChoiceMessage? Message { get; set; }
+
+        public string? FinishReason { get; set; }
     }
 
     private sealed class ChatChoiceMessage

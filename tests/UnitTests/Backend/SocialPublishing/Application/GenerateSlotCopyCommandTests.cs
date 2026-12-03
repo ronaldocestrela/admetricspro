@@ -142,18 +142,44 @@ public sealed class GenerateSlotCopyCommandTests
     }
 
     /// <summary>
-    /// Duplicata entre grupos viola política de hashtags.
+    /// Duplicata entre grupos é saneada e a cópia é aceita.
     /// </summary>
     [Fact]
-    public async Task Handle_ComHashtagDuplicadaEntreGrupos_RetornaHashtagPolicyViolated()
+    public async Task Handle_ComHashtagDuplicadaEntreGrupos_SanitizaEAceitaCopia()
     {
         _repository.Seed(CreateProfile(hashtagLimit: 10));
         _generator.SetSuccess("Legenda ok", ["dup"], ["dup"], []);
 
         var result = await CreateHandler().Handle(DefaultCommand(), CancellationToken.None);
 
-        result.IsFailure.Should().BeTrue();
-        result.Error.Code.Should().Be(SocialErrors.HashtagPolicyViolated.Code);
+        result.IsSuccess.Should().BeTrue();
+        result.Value.HashtagGroups.Brand.Should().Contain("dup");
+        result.Value.HashtagGroups.Niche.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Excesso de hashtags no TikTok é truncado ao teto da rede.
+    /// </summary>
+    [Fact]
+    public async Task Handle_TikTokComMuitasHashtags_TruncaNoTetoDaRede()
+    {
+        _repository.Seed(CreateProfile(hashtagLimit: 30));
+        var many = Enumerable.Range(1, 12).Select(i => $"tag{i}").ToList();
+        _generator.SetSuccess("Legenda ok", [], [], many);
+
+        var command = DefaultCommand() with
+        {
+            Platform = OrganicPlatform.TikTok,
+            Format = OrganicPostFormat.TikTokVideo,
+        };
+
+        var result = await CreateHandler().Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var total = result.Value.HashtagGroups.Brand.Count
+            + result.Value.HashtagGroups.Niche.Count
+            + result.Value.HashtagGroups.Reach.Count;
+        total.Should().Be(8);
     }
 
     /// <summary>

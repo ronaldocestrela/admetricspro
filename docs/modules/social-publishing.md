@@ -625,9 +625,10 @@ Comando MediatR **`GenerateSlotCopyCommand`** (permissão `social.copilot.genera
 
 1. Carrega `BrandVoiceProfile` do workspace (`Social.BrandVoiceNotFound` se ausente).
 2. Monta **`CopyBrief`** determinístico (`CopyBriefBuilder` + `CopyFormatInstructions`) — persona, tom, termos proibidos, links, pilar, rede, formato e instrução específica (carrossel → sequência de cards; Reel/TikTok → gancho falado; feed Instagram vs Facebook Page distintos). **Nenhum token OAuth** entra no brief.
-3. Chama **`ISocialCreativeGenerator`** (`HttpSocialCreativeGenerator`: `POST {BaseUrl}/chat/completions`, API compatível com OpenAI).
-4. **`CopyAcceptanceGate`** valida legenda (`CaptionLimits`, termos proibidos) e hashtags unificadas (`HashtagGroup.Create` com teto `min(perfil, rede)`).
-5. Retorna **`GeneratedCopyDto`**; falhas não persistem post.
+3. Chama **`ISocialCreativeGenerator`** (`HttpSocialCreativeGenerator`: `POST {BaseUrl}/chat/completions`, API compatível com OpenAI; `response_format: json_object`, até **duas tentativas** em 429/5xx/timeout/JSON inválido ou `finish_reason=length`; extração do primeiro objeto JSON quando o modelo envolver texto extra).
+4. **`AiHashtagDraftSanitizer`** ajusta hashtags da IA (remove duplicatas entre grupos, descarta tokens com espaço, trunca no teto efetivo `min(perfil, rede)`).
+5. **`CopyAcceptanceGate`** valida legenda (`CaptionLimits`, termos proibidos) e hashtags unificadas (`HashtagGroup.Create` com teto `min(perfil, rede)`).
+6. Retorna **`GeneratedCopyDto`**; falhas não persistem post.
 
 ### Configuração (`SocialAi` / ADR 0018)
 
@@ -657,7 +658,7 @@ Em **Docker Compose**, defina as chaves no `.env` do host e use `docker compose 
 
 ### Brief lógico (campos inspecionáveis em teste)
 
-O texto enviado ao modelo agrega: persona, tom, idioma, **data civil do slot** (`localDate`, com instrução de legenda única por dia), pilar, rede, formato, política de emoji, tetos de legenda/hashtag, termos proibidos, links obrigatórios, `formatInstruction` e, quando informados no Brand Voice, resumo do negócio, público-alvo, oferta principal, diferenciais e paleta de cores. O adaptador instrui o modelo a usar esse contexto sem inventar dados ausentes. O modelo deve responder JSON:
+O texto enviado ao modelo agrega: persona, tom, idioma, **data civil do slot** (`localDate`, com instrução de legenda única por dia), pilar, rede, formato, política de emoji, tetos de legenda, teto do perfil, **teto da rede**, **teto efetivo**, regra de hashtag única entre grupos, termos proibidos, links obrigatórios, `formatInstruction` e, quando informados no Brand Voice, resumo do negócio, público-alvo, oferta principal, diferenciais e paleta de cores. O adaptador instrui o modelo a usar esse contexto sem inventar dados ausentes. O modelo deve responder JSON:
 
 ```json
 {
@@ -757,7 +758,7 @@ Proposta JSON esperada do modelo:
 
 ### Idempotência
 
-Chave lógica: **`workspaceId` + `rangeStart` + `rangeEnd` + `seed`**. Persistida em `social.EditorialPlanGenerations` (índice único). Reexecução com a mesma chave devolve o **`GeneratedPlanDto`** já gravado, sem novas chamadas de IA nem posts duplicados, **desde que** o snapshot tenha pelo menos um post criado. Se o plano concluiu **sem posts** e todos os `failedSlots` são `Social.AiConfigurationMissing`, `Social.CopyGenerationFailed` ou `Social.ConnectionRequired`, uma nova chamada **reabre** o registro, limpa as falhas e volta a invocar a LLM por slot. `postsPerWeek` e `timeZoneId` **não** entram na chave.
+Chave lógica: **`workspaceId` + `rangeStart` + `rangeEnd` + `seed`**. Persistida em `social.EditorialPlanGenerations` (índice único). Reexecução com a mesma chave devolve o **`GeneratedPlanDto`** já gravado quando o plano concluiu **sem** `failedSlots` retentáveis. Se o plano concluiu **com posts e `failedSlots`** cujos códigos são retentáveis (`Social.CopyGenerationFailed`, `Social.HashtagPolicyViolated`, `Social.AiConfigurationMissing`, `Social.ConnectionRequired`, `Social.CopyContainsForbiddenTerm`, `Social.CaptionTooLong`), uma nova chamada **reprocessa somente os slots falhos**, mantém `createdPostIds` e não duplica rascunhos. Se concluiu **sem posts** e só com `Social.AiConfigurationMissing`, `Social.CopyGenerationFailed` ou `Social.ConnectionRequired`, **reabre** o plano inteiro. `postsPerWeek` e `timeZoneId` **não** entram na chave.
 
 ### Fluxo por slot
 
@@ -802,7 +803,8 @@ Chave lógica: **`workspaceId` + `rangeStart` + `rangeEnd` + `seed`**. Persistid
 | :--- | :---: | :--- |
 | Brand Voice ausente | **404** | Nenhum post criado; nenhum `CommitAsync` de slot. |
 | Provedor indisponível no meio do plano | **200** | Slots anteriores permanecem; falha listada em `failedSlots`. |
-| Chave de idempotência repetida (com posts ou falha não retentável) | **200** | Mesmo `createdPostIds` / `failedSlots` do snapshot; sem duplicar. |
+| Chave de idempotência repetida (com posts e sem `failedSlots` retentáveis) | **200** | Mesmo `createdPostIds` / `failedSlots` do snapshot; sem duplicar. |
+| Mesma chave após sucesso parcial (posts + `failedSlots` retentáveis) | **200** | Reinvoca a LLM só nos slots falhos; atualiza `createdPostIds` sem duplicar posts existentes. |
 | Mesma chave após falha total de IA/config (`createdPostIds` vazio) | **200** | Reabre materialização e chama o provedor novamente (configure `SocialAi` no `webapi` antes). |
 | Geração concorrente mesma chave (registro `InProgress`) | **409** | `Social.PlanGenerationInProgress`. |
 | `to` &lt; `from` no GET | **422** | `Social.PostsRangeInvalid`. |

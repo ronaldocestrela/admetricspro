@@ -61,7 +61,12 @@ public sealed class GenerateSlotCopyCommandHandler : ICommandHandler<GenerateSlo
             return Result<GeneratedCopyDto>.Failure(generated.Error);
         }
 
-        var accepted = CopyAcceptanceGate.Validate(brandVoice, request.Platform, generated.Value);
+        var sanitizedDraft = AiHashtagDraftSanitizer.Sanitize(
+            request.Platform,
+            brandVoice.HashtagLimit,
+            generated.Value);
+
+        var accepted = CopyAcceptanceGate.Validate(brandVoice, request.Platform, sanitizedDraft);
         if (accepted.IsFailure)
         {
             return Result<GeneratedCopyDto>.Failure(accepted.Error);
@@ -72,9 +77,9 @@ public sealed class GenerateSlotCopyCommandHandler : ICommandHandler<GenerateSlo
         var dto = new GeneratedCopyDto(
             caption,
             new GeneratedHashtagGroupsDto(
-                NormalizeTags(generated.Value.BrandHashtags),
-                NormalizeTags(generated.Value.NicheHashtags),
-                NormalizeTags(generated.Value.ReachHashtags)),
+                NormalizeTags(sanitizedDraft.BrandHashtags),
+                NormalizeTags(sanitizedDraft.NicheHashtags),
+                NormalizeTags(sanitizedDraft.ReachHashtags)),
             request.Platform,
             request.Pillar,
             warnings);
