@@ -1,0 +1,42 @@
+# 0055 — Bounded context Agents e banco dedicado por tenant
+
+## Status
+
+Aceito em 2026-12-14.
+
+## Contexto
+
+A plataforma AdMetricsPro passa a hospedar agentes de aquisição (SEO, GEO, estratégia, conteúdo e mídia paga). Dossiê, execução, proposta, aprovação, handoff e cota precisam de um dono próprio. Ideias, posts, imagens e vídeos continuam em SocialPublishing. Campanhas e métricas continuam em Integrations e Analytics.
+
+O monólito modular já adota database-per-tenant (ADR 0002), mensageria in-memory MediatR (ADR 0009), outbox transacional (ADR 0052), frontend estritamente via API (ADR 0020) e o bounded context SocialPublishing com histórico de migração separado (ADR 0043). O agente editorial existente (ADR 0054) permanece no SocialPublishing como fallback; ele não é este módulo.
+
+## Decisão
+
+1. **Novo bounded context `Agents`** com quatro assemblies: `Domain`, `Contracts`, `Application` e `Infrastructure`, registrados na solution sob a pasta `Modules/Agents` e compostos pela `WebApi` (Application + Infrastructure apenas). `WebApp` e `BackofficeApp` **não** referenciam `Agents.Infrastructure`.
+
+2. **Limites de referência:**
+   - `Domain`: somente `BuildingBlocks.Domain`; sem EF Core, ASP.NET Core, MassTransit, `RabbitMQ.Client`, AWSSDK ou `*.Infrastructure`.
+   - `Contracts`: somente `BuildingBlocks.Domain` e `BuildingBlocks.Application`.
+   - `Application`: `Domain`, `Contracts` e `BuildingBlocks.Application`; sem `Agents.Infrastructure`, `WebApi`, `Integrations.*`, `Analytics.*`, `SocialPublishing.Infrastructure`, `Tenants.Infrastructure` ou qualquer `*.Infrastructure`. Não referencia `Tenants.Application`: workspace, Brand Voice e métricas entram por consulta MediatR disparada na raiz `WebApi`, e o handler recebe um dossiê já montado.
+   - `Infrastructure`: `Application` e `BuildingBlocks.Infrastructure`.
+
+3. **Composição:** `AddAgentsModule(IServiceCollection, IConfiguration)` registra `AddMessaging` no assembly `Agents.Application`. Uma única chamada em `Program.cs`. O handler HTTP não publica no broker antes de `CommitAsync`.
+
+4. **Persistência (subfase 1.3, decidida aqui):** dados do módulo no SQL Server do tenant, com histórico exclusivo `agents.__EFMigrationsHistory` e schema `agents`. Proibido ler `SocialPublishingDbContext`, `TenantOperationalDbContext` ou o cofre OAuth por LINQ. O host aplica a migração; Master não referencia repositório de Agents.
+
+5. **Efeito externo:** a porta devolve uma proposta. Um gate de domínio aceita ou recusa. Publicar, criar campanha ou alterar orçamento só corre no comando MediatR já existente, depois da aprovação humana e do commit. Payload de outbox não carrega token, connection string, chave de modelo nem corpo de e-mail.
+
+## Consequências
+
+### Positivas
+
+- Os agentes compartilham dossiê, execução, aprovação e cota sem acoplar o `DbContext` de SocialPublishing, Integrations ou Analytics.
+- O histórico `agents.__EFMigrationsHistory` não colide com `social` nem com `dbo`.
+- Testes de conformidade (`AgentsArchitectureComplianceTests`, `XmlDocumentationComplianceTests`) impedem regressão de fronteiras.
+
+### Negativas / mitigações
+
+- Mais um contexto EF no banco do tenant.
+  - *Mitigação:* aplicar `MigrateAsync` no provisionamento e no hosted service de startup, no mesmo desenho do SocialPublishing (subfase 1.3), alinhado ao ADR 0008.
+- Handlers na WebApi precisam montar o dossiê com dados de outros módulos.
+  - *Mitigação:* a orquestração fica na raiz de composição; Agents não abre o `DbContext` alheio.

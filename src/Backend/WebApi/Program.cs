@@ -20,6 +20,7 @@ using Analytics.Infrastructure.DependencyInjection;
 using Automations.Application.DependencyInjection;
 using Automations.Infrastructure.DependencyInjection;
 using SocialPublishing.Infrastructure.DependencyInjection;
+using Agents.Infrastructure.DependencyInjection;
 using WebApi.Extensions;
 
 // Carrega variáveis do arquivo .env no ambiente de processo e no pipeline de configuração
@@ -111,6 +112,7 @@ builder.Services.AddAnalyticsInfrastructure(builder.Configuration);
 builder.Services.AddAutomationsApplication();
 builder.Services.AddAutomationsInfrastructure(builder.Configuration);
 builder.Services.AddSocialPublishingModule(builder.Configuration);
+builder.Services.AddAgentsModule(builder.Configuration);
 builder.Services.RemoveAll<SocialPublishing.Application.Abstractions.IEditorialPlanningAgentPolicy>();
 builder.Services.AddScoped<SocialPublishing.Application.Abstractions.IEditorialPlanningAgentPolicy, WebApi.Social.EditorialPlanningAgentFeaturePolicy>();
 builder.Services.AddOrganicMediaVolumeMigration(builder.Configuration);

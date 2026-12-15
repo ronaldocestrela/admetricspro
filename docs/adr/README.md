@@ -64,6 +64,7 @@ Este repositório registra todas as decisões arquiteturais fundamentais adotada
 | [0052](0052-rabbitmq-integration-events-and-transactional-outbox.md) | Eventos de integração duráveis com RabbitMQ e outbox transacional | Aceito | 2026-11-25 |
 | [0053](0053-minio-object-storage.md) | Armazenamento de objetos com MinIO e fronteira SQL × byte | Aceito | 2026-11-25 |
 | [0054](0054-editorial-planning-agent.md) | Agente de IA para proposta de cronograma editorial com gate de domínio | Aceito | 2026-11-30 |
+| [0055](0055-agents-studio-bounded-context.md) | Bounded context Agents e banco dedicado por tenant | Aceito | 2026-12-14 |
 
 ---
 
