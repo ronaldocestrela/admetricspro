@@ -4,7 +4,7 @@
 
 O bounded context **Agents** é a plataforma compartilhada dos agentes de aquisição. Ele guarda dossiê, execução, proposta, aprovação, handoff e cota. Os donos atuais permanecem nos seus módulos: ideias, posts, imagens e vídeos em **SocialPublishing**; campanhas em **Integrations**; métricas em **Analytics**. Estratégia é agregado de Agents porque é o artefato que os outros agentes citam.
 
-O módulo persiste execução, proposta e decisão no schema `agents` do banco do tenant (subfase 1.3). A subfase 1.4 expõe `GET /api/v1/agents/status`. Ainda não há outbox nem efeito externo. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha.
+O módulo persiste execução, proposta e decisão no schema `agents` do banco do tenant (subfase 1.3). A subfase 1.4 expõe `GET /api/v1/agents/status`. O dossiê do cliente existe como agregado de domínio (subfase 2.1) e ainda não tem tabela, comando nem rota: isso entra nas subfases 2.2 e 2.3. Ainda não há outbox nem efeito externo. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha.
 
 Stack e limites (detalhados no ADR 0055):
 
@@ -18,13 +18,13 @@ Stack e limites (detalhados no ADR 0055):
 
 ## 2. Catálogo de erros de negócio
 
-Códigos estáveis da plataforma. O modelo desta subfase emite `Agents.WorkspaceRequired`, `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. Os demais entram nas subfases seguintes. Nenhum handler desta subfase os emite.
+Códigos estáveis da plataforma. O modelo emite `Agents.WorkspaceRequired`, `Agents.ProposalSuperseded`, `Agents.InvalidTransition`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. Os demais entram nas subfases seguintes. Nenhum handler emite esses códigos: o dossiê ainda não tem comando.
 
 | Código | Quando |
 | :--- | :--- |
 | `Agents.WorkspaceRequired` | `WorkspaceId` vazio. |
-| `Agents.DossierNotFound` | Workspace sem dossiê persistido. |
-| `Agents.DossierInvalid` | URL do site, orçamento ou canal fora do contrato. |
+| `Agents.DossierNotFound` | `SelectCurrent` sem revisão vigente: sequência vazia ou só com revisões `Superseded`. A consulta HTTP de workspace sem linha entra na subfase 2.2 e reutiliza este código. |
+| `Agents.DossierInvalid` | URL, oferta, ICP, orçamento, canal, praça ou restrição fora do contrato. Também ao chamar `Replace` numa revisão que já está `Superseded`. |
 | `Agents.RunNotFound` | Execução inexistente no workspace. |
 | `Agents.RunInProgress` | Já existe execução ativa da mesma chave idempotente. |
 | `Agents.InvalidTransition` | Transição de status da execução não permitida pela máquina de estados. |
@@ -49,7 +49,8 @@ Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não la
 
 ## 4. Fora de escopo desta subfase
 
-- Comando de enfileirar execução, outbox, gate de proposta, rotas de aprovar e recusar, handoff, cota, kill switch e estúdio Blazor: fases 2 a 7 do roadmap 00.
+- Comando, repositório, migração, `PUT`/`GET` e tela do dossiê: subfases 2.2 e 2.3. O agregado já existe.
+- Comando de enfileirar execução, outbox, gate de proposta, rotas de aprovar e recusar, handoff, cota, kill switch e estúdio Blazor: fases 3 a 7 do roadmap 00.
 - Crawl, relatório de SEO, relatório de GEO e texto de estratégia: roadmap 01.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
 - Criar, editar ou pausar campanha: roadmap 03.
@@ -66,8 +67,14 @@ Implementação em `Agents.Domain`, sem Entity Framework. Fábricas estáticas d
 | `AgentRun` | Execução por workspace, kind, chave idempotente opaca e `correlationId`. A fila grava tentativa `1`. |
 | `AgentProposal` | Proposta versionada. A versão 1 nasce em `PendingApproval`. `Supersede` copia workspace, kind e `runId`. |
 | `ApprovalDecision` | Entidade da decisão (usuário, instante UTC, comentário opcional). Não é agregado. A recusa ainda não exige comentário; essa regra entra na subfase 4.2, na mesma assinatura de `Reject`. |
+| `ClientDossier` | Briefing versionado por workspace. Cada revisão é uma instância. `Create` abre a versão 1; `Replace` abre a seguinte. |
+| `AcquisitionChannel` | `OrganicInstagram`, `OrganicFacebook`, `OrganicTikTok`, `MetaAds`, `GoogleAds`, `TikTokAds`, `MicrosoftAds`. |
+| `DossierStatus` | `Current` ou `Superseded`. |
+| `DossierMarket` | País obrigatório e cidade opcional. |
+| `DossierRestrictions` | Termos proibidos extras, concorrentes e promessas que não podem ser feitas. |
+| `DossierLimits` | Tetos públicos do contrato. |
 
-`Queue` e `Create` com `workspaceId` vazio devolvem `Agents.WorkspaceRequired`.
+`Queue` e `Create` de execução ou proposta com `workspaceId` vazio devolvem `Agents.WorkspaceRequired`. `ClientDossier.Create` com `workspaceId` vazio devolve o mesmo código.
 
 ### Transições de `AgentRun`
 
@@ -94,9 +101,61 @@ Implementação em `Agents.Domain`, sem Entity Framework. Fábricas estáticas d
 
 `Supersede` a partir de `Rejected` ou `Superseded` devolve `Agents.ProposalSuperseded` e não cria sucessora. `Approve` e `Reject` em `Approved`, `Rejected` ou `Superseded` devolvem o mesmo código e não trocam status nem a decisão já gravada. `Agents.ApprovalRequired` não sai destes métodos.
 
+### Dossiê do cliente
+
+`ClientDossier.Create` nasce na versão 1 com status `Current`. `Replace` valida o payload novo antes de alterar a revisão atual: se o payload falha, a revisão permanece `Current` com o conteúdo anterior. Se o payload passa, a revisão atual fica `Superseded` (os campos antigos continuam nela) e a sucessora nasce com outro `Id`, o mesmo `WorkspaceId`, versão incrementada e status `Current`. `Replace` numa revisão já `Superseded` devolve `Agents.DossierInvalid` e não cria sucessora.
+
+`SelectCurrent` percorre a sequência e devolve a de maior `Version` cujo status não é `Superseded`. Sequência vazia, nula ou só com revisões substituídas devolve `Agents.DossierNotFound`.
+
+| De | Para | Método |
+| :--- | :--- | :--- |
+| — | `Current` versão 1 | `Create` |
+| `Current` | `Superseded`, e nasce versão + 1 em `Current` | `Replace` com payload válido |
+| `Superseded` | `Superseded` | `Replace` de novo (`Agents.DossierInvalid`, sem sucessora) |
+
+Contrato. Texto é aparado. `null` nas três listas de restrição vira lista vazia. Lista de canais vazia é válida; `null` não é.
+
+| Campo | Regra |
+| :--- | :--- |
+| `siteUrl` | Absoluta, esquema `https` sem diferenciar maiúsculas, host não vazio, no máximo 2048 caracteres. Grava a string aparada, sem reescrever o caminho. `http`, relativa, vazia ou sem host falham. |
+| `offer` | Obrigatória, no máximo 1000 caracteres. |
+| `icp` | Obrigatório, no máximo 1000 caracteres. |
+| `monthlyMediaBudget` | `decimal` `>= 0`. Zero passa. Sem moeda e sem teto superior. |
+| `channels` | Só os valores de `AcquisitionChannel`, sem duplicata. Valor fora do enum falha. |
+| `market.country` | Obrigatório, 1 a 80 caracteres. Texto livre, sem código ISO. |
+| `market.city` | Opcional, até 80 caracteres. `null` ou só espaços viram ausência. Cidade com país vazio falha. |
+| `restrictions.*` | Até 20 itens por lista. Cada item, após aparar, tem de 1 a 120 caracteres. Item vazio ou duplicata na mesma lista (sem diferenciar maiúsculas) falha. |
+
+Os tetos estão em `DossierLimits`.
+
+Exemplo do corpo do dossiê vigente. Ainda não é o envelope HTTP; a rota entra na subfase 2.2.
+
+```json
+{
+  "id": "3f1c2a4e-8b7d-4e1a-9c2f-6d5e4b3a2910",
+  "workspaceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "version": 1,
+  "status": "Current",
+  "siteUrl": "https://cliente.example/oferta",
+  "offer": "Consultoria de tráfego pago",
+  "icp": "Agências de médio porte no Brasil",
+  "monthlyMediaBudget": 5000.00,
+  "channels": ["OrganicInstagram", "MetaAds"],
+  "market": {
+    "country": "Brasil",
+    "city": "São Paulo"
+  },
+  "restrictions": {
+    "forbiddenTerms": ["garantido"],
+    "competitors": ["Concorrente A"],
+    "disallowedClaims": ["resultado em 7 dias"]
+  }
+}
+```
+
 ## 6. Persistência
 
-Banco do tenant, schema `agents`, histórico exclusivo `agents.__EFMigrationsHistory`. A migração inicial é `Initial_AgentsSchema`. O contexto não mapeia `Workspace`, o cofre OAuth nem o branding. Nenhuma coluna guarda token, segredo, senha, chave de API, connection string, prompt ou credencial. `PayloadJson` é o JSON opaco da proposta.
+Banco do tenant, schema `agents`, histórico exclusivo `agents.__EFMigrationsHistory`. A migração inicial é `Initial_AgentsSchema`. O contexto não mapeia `ClientDossier` (subfase 2.2), `Workspace`, o cofre OAuth nem o branding. Nenhuma coluna guarda token, segredo, senha, chave de API, connection string, prompt ou credencial. `PayloadJson` é o JSON opaco da proposta.
 
 O host chama `IAgentsSchemaMigrator` depois das migrações operacional, social e analytics: no provisionamento de um tenant novo e, no startup, para tenants `Active` e `Trial` quando `DatabaseMigrations:ApplyMasterMigrationsOnStartup` está ligado e o papel do processo é `Api` ou `All`. Fora do ambiente `Testing`.
 

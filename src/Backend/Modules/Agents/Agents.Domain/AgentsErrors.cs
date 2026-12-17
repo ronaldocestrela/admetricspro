@@ -14,6 +14,18 @@ public static class AgentsErrors
         Error.Validation("Agents.WorkspaceRequired", "O identificador do workspace é obrigatório.");
 
     /// <summary>
+    /// Erro quando o dossiê está fora do contrato ou a revisão já foi substituída.
+    /// </summary>
+    public static Error DossierInvalid { get; } =
+        Error.Validation("Agents.DossierInvalid", "O dossiê está fora do contrato.");
+
+    /// <summary>
+    /// Erro quando não há revisão vigente do dossiê.
+    /// </summary>
+    public static Error DossierNotFound { get; } =
+        Error.NotFound("Agents.DossierNotFound", "Não há dossiê vigente para este workspace.");
+
+    /// <summary>
     /// Erro quando a proposta já foi decidida ou substituída e não aceita nova decisão ou sucessora.
     /// </summary>
     public static Error ProposalSuperseded { get; } =
