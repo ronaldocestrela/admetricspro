@@ -1,0 +1,204 @@
+using Agents.Application.Abstractions;
+using Agents.Domain.Proposals;
+using Agents.Domain.Runs;
+using Agents.Infrastructure.Persistence;
+using Agents.Infrastructure.Persistence.Repositories;
+using BuildingBlocks.Application.MultiTenancy;
+using BuildingBlocks.Domain.Primitives;
+using FluentAssertions;
+using IntegrationTests.Infrastructure;
+
+namespace IntegrationTests.Agents;
+
+/// <summary>
+/// Testes de integração dos repositórios de execução e proposta e do commit.
+/// </summary>
+[Collection(SqlServerCollection.Name)]
+public sealed class AgentRepositoryTests(SqlServerFixture fixture)
+{
+    /// <summary>
+    /// Persiste uma execução, atualiza o status e relê o agregado.
+    /// </summary>
+    [Fact]
+    public async Task RunRepository_Should_Add_Update_And_Read()
+    {
+        var tenantId = Guid.NewGuid();
+        var connectionString = await CreateMigratedDatabaseAsync(tenantId);
+        await using var scope = OpenScope(connectionString, tenantId);
+
+        var missing = await scope.Runs.GetByIdAsync(Guid.NewGuid(), CancellationToken.None);
+        missing.Should().BeNull();
+
+        var queued = AgentRun.Queue(Guid.NewGuid(), AgentKind.Geo, "run-key", Guid.NewGuid());
+        queued.IsSuccess.Should().BeTrue();
+        var run = queued.Value;
+
+        await scope.Runs.AddAsync(run, CancellationToken.None);
+        await scope.UnitOfWork.CommitAsync(CancellationToken.None);
+
+        var stored = await scope.Runs.GetByIdAsync(run.Id, CancellationToken.None);
+        stored.Should().NotBeNull();
+        stored!.Status.Should().Be(AgentRunStatus.Queued);
+
+        stored.MarkRunning().IsSuccess.Should().BeTrue();
+        await scope.Runs.UpdateAsync(stored, CancellationToken.None);
+        await scope.UnitOfWork.CommitAsync(CancellationToken.None);
+
+        var updated = await scope.Runs.GetByIdAsync(run.Id, CancellationToken.None);
+        updated.Should().NotBeNull();
+        updated!.Status.Should().Be(AgentRunStatus.Running);
+        updated.Attempt.Should().Be(1);
+    }
+
+    /// <summary>
+    /// Persiste a proposta e a decisão humana na tabela própria.
+    /// </summary>
+    [Fact]
+    public async Task ProposalRepository_Should_PersistApprovalDecision()
+    {
+        var tenantId = Guid.NewGuid();
+        var connectionString = await CreateMigratedDatabaseAsync(tenantId);
+        await using var scope = OpenScope(connectionString, tenantId);
+
+        var created = AgentProposal.Create(Guid.NewGuid(), AgentKind.Strategist, Guid.NewGuid(), """{"ok":true}""");
+        created.IsSuccess.Should().BeTrue();
+        var proposal = created.Value;
+
+        await scope.Proposals.AddAsync(proposal, CancellationToken.None);
+        await scope.UnitOfWork.CommitAsync(CancellationToken.None);
+
+        var pending = await scope.Proposals.GetByIdAsync(proposal.Id, CancellationToken.None);
+        pending.Should().NotBeNull();
+        pending!.Status.Should().Be(ProposalStatus.PendingApproval);
+        pending.Decision.Should().BeNull();
+        pending.PayloadJson.Should().Be("""{"ok":true}""");
+
+        var decidedAtUtc = new DateTime(2026, 12, 16, 18, 0, 0, DateTimeKind.Utc);
+        var userId = Guid.NewGuid();
+        var decision = pending.Approve(userId, decidedAtUtc, "segue");
+        decision.IsSuccess.Should().BeTrue();
+
+        await scope.Proposals.UpdateAsync(pending, CancellationToken.None);
+        await scope.UnitOfWork.CommitAsync(CancellationToken.None);
+
+        var approved = await scope.Proposals.GetByIdAsync(proposal.Id, CancellationToken.None);
+        approved.Should().NotBeNull();
+        approved!.Status.Should().Be(ProposalStatus.Approved);
+        approved.Version.Should().Be(1);
+        approved.Decision.Should().NotBeNull();
+        approved.Decision!.ProposalId.Should().Be(proposal.Id);
+        approved.Decision.DecidedByUserId.Should().Be(userId);
+        approved.Decision.DecidedAtUtc.Should().Be(decidedAtUtc);
+        approved.Decision.DecidedAtUtc.Kind.Should().Be(DateTimeKind.Utc);
+        approved.Decision.Comment.Should().Be("segue");
+    }
+
+    /// <summary>
+    /// Token já cancelado interrompe o repositório e o commit antes de abrir o contexto.
+    /// </summary>
+    [Fact]
+    public async Task Repositories_Should_Throw_WhenCancellationTokenAlreadyCanceled()
+    {
+        var resolver = new BlockingTenantConnectionResolver();
+        var factory = new AgentsDbContextFactory(resolver);
+        var accessor = new AgentsDbContextAccessor(factory);
+        var runs = new AgentRunRepository(accessor);
+        var proposals = new AgentProposalRepository(accessor);
+        var unitOfWork = new AgentsUnitOfWork(accessor);
+        var canceled = new CancellationToken(canceled: true);
+
+        var run = AgentRun.Queue(Guid.NewGuid(), AgentKind.Seo, "canceled", Guid.NewGuid()).Value;
+        var proposal = AgentProposal.Create(Guid.NewGuid(), AgentKind.Seo, Guid.NewGuid(), "{}").Value;
+
+        await AssertCanceledAsync(() => runs.GetByIdAsync(run.Id, canceled));
+        await AssertCanceledAsync(() => runs.AddAsync(run, canceled));
+        await AssertCanceledAsync(() => runs.UpdateAsync(run, canceled));
+        await AssertCanceledAsync(() => proposals.GetByIdAsync(proposal.Id, canceled));
+        await AssertCanceledAsync(() => proposals.AddAsync(proposal, canceled));
+        await AssertCanceledAsync(() => proposals.UpdateAsync(proposal, canceled));
+        await AssertCanceledAsync(() => unitOfWork.CommitAsync(canceled));
+
+        resolver.WasCalled.Should().BeFalse();
+    }
+
+    private async Task<string> CreateMigratedDatabaseAsync(Guid tenantId)
+    {
+        var databaseName = $"Tenant_AgentsRepo_{Guid.NewGuid():N}";
+        var connectionString = AgentsTestDatabase.WithDatabase(fixture.ConnectionString, databaseName);
+        await AgentsTestDatabase.EnsureDatabaseCreatedAsync(connectionString);
+        var migrator = new AgentsSchemaMigrator(new FakeTenantConnectionResolver(new Dictionary<Guid, string>
+        {
+            [tenantId] = connectionString,
+        }));
+        var applied = await migrator.ApplyAsync(connectionString, CancellationToken.None);
+        applied.IsSuccess.Should().BeTrue(applied.Error.Description);
+        return connectionString;
+    }
+
+    private static PersistenceScope OpenScope(string connectionString, Guid tenantId)
+    {
+        var resolver = new FakeTenantConnectionResolver(new Dictionary<Guid, string>
+        {
+            [tenantId] = connectionString,
+        });
+        resolver.SetCurrentTenant(tenantId);
+        var factory = new AgentsDbContextFactory(resolver);
+        var accessor = new AgentsDbContextAccessor(factory);
+        return new PersistenceScope(
+            new AgentRunRepository(accessor),
+            new AgentProposalRepository(accessor),
+            new AgentsUnitOfWork(accessor),
+            accessor);
+    }
+
+    private static async Task AssertCanceledAsync(Func<Task> action)
+    {
+        var thrown = await action.Should().ThrowAsync<OperationCanceledException>();
+        thrown.Which.Should().BeOfType<OperationCanceledException>();
+    }
+
+    private sealed class PersistenceScope(
+        IAgentRunRepository runs,
+        IAgentProposalRepository proposals,
+        IAgentsUnitOfWork unitOfWork,
+        AgentsDbContextAccessor accessor) : IAsyncDisposable
+    {
+        public IAgentRunRepository Runs { get; } = runs;
+
+        public IAgentProposalRepository Proposals { get; } = proposals;
+
+        public IAgentsUnitOfWork UnitOfWork { get; } = unitOfWork;
+
+        public ValueTask DisposeAsync() => accessor.DisposeAsync();
+    }
+
+    /// <summary>
+    /// Resolvedor que falha se o contexto for aberto. O teste de cancelamento não pode chegar aqui.
+    /// </summary>
+    private sealed class BlockingTenantConnectionResolver : ITenantConnectionResolver
+    {
+        public bool WasCalled { get; private set; }
+
+        public Task<Result<string>> ResolveConnectionStringAsync(Guid tenantId, CancellationToken cancellationToken = default)
+        {
+            WasCalled = true;
+            throw new InvalidOperationException("O contexto não deve ser aberto com token já cancelado.");
+        }
+
+        public Task<Result<string>> ResolveConnectionStringBySubdomainAsync(string subdomain, CancellationToken cancellationToken = default)
+        {
+            WasCalled = true;
+            throw new InvalidOperationException("O contexto não deve ser aberto com token já cancelado.");
+        }
+
+        public Task<Result<string>> ResolveCurrentTenantConnectionStringAsync(CancellationToken cancellationToken = default)
+        {
+            WasCalled = true;
+            throw new InvalidOperationException("O contexto não deve ser aberto com token já cancelado.");
+        }
+
+        public void InvalidateCache(Guid tenantId) => WasCalled = true;
+
+        public void InvalidateCacheBySubdomain(string subdomain) => WasCalled = true;
+    }
+}

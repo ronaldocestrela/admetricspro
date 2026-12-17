@@ -4,7 +4,7 @@
 
 O bounded context **Agents** é a plataforma compartilhada dos agentes de aquisição. Ele guarda dossiê, execução, proposta, aprovação, handoff e cota. Os donos atuais permanecem nos seus módulos: ideias, posts, imagens e vídeos em **SocialPublishing**; campanhas em **Integrations**; métricas em **Analytics**. Estratégia é agregado de Agents porque é o artefato que os outros agentes citam.
 
-Nesta subfase (1.2) o módulo tem o modelo de execução e proposta em `Agents.Domain`. Ainda não há persistência, rota HTTP, outbox nem efeito externo. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha.
+Nesta subfase (1.3) o módulo persiste execução, proposta e decisão no schema `agents` do banco do tenant. Ainda não há rota HTTP, outbox nem efeito externo. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha.
 
 Stack e limites (detalhados no ADR 0055):
 
@@ -14,7 +14,7 @@ Stack e limites (detalhados no ADR 0055):
 - `Agents.Infrastructure` referencia `Agents.Application` e `BuildingBlocks.Infrastructure`.
 - `WebApi` referencia Application e Infrastructure e chama `AddAgentsModule` uma vez. `WebApp` e `BackofficeApp` não referenciam `Agents.Infrastructure`.
 
-`AddAgentsModule` registra o pipeline MediatR (`AddMessaging`) do assembly `Agents.Application`. Não registra `DbContext`, repositório, hosted service nem cliente de modelo.
+`AddAgentsModule` registra o pipeline MediatR (`AddMessaging`) do assembly `Agents.Application`, o `AgentsDbContext`, os repositórios, o `IAgentsUnitOfWork` e o `IAgentsSchemaMigrator`. Não registra hosted service nem cliente de modelo. O host aplica a migração no provisionamento e no startup, no mesmo laço do Social Publishing. Master não referencia repositório de Agents.
 
 ## 2. Catálogo de erros de negócio
 
@@ -38,16 +38,24 @@ Códigos estáveis da plataforma. O modelo desta subfase emite `Agents.Workspace
 | `Agents.DispatchKilled` | Kill switch de dispatch ligado. |
 | `Agents.PaidMutationsKilled` | Kill switch de escrita em mídia paga ligado. |
 
-## 3. Fora de escopo desta subfase
+## 3. Erros operacionais do migrador
 
-- Persistência no schema `agents` e histórico `agents.__EFMigrationsHistory`: subfase 1.3.
+Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não lança exceção de fluxo.
+
+| Código | Quando |
+| :--- | :--- |
+| `Agents.ConnectionStringRequired` | Connection string do tenant vazia em `ApplyAsync`. |
+| `Agents.MigrationFailed` | `MigrateAsync` falhou ou foi cancelado. A falha de execução inclui a mensagem da exceção. |
+
+## 4. Fora de escopo desta subfase
+
 - `GET /api/v1/agents/status` e permissão `agents.read`: subfase 1.4.
 - Comando de enfileirar execução, outbox, gate de proposta, rotas de aprovar e recusar, handoff, cota, kill switch e estúdio Blazor: fases 2 a 7 do roadmap 00.
 - Crawl, relatório de SEO, relatório de GEO e texto de estratégia: roadmap 01.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
 - Criar, editar ou pausar campanha: roadmap 03.
 
-## 4. Modelo
+## 5. Modelo
 
 Implementação em `Agents.Domain`, sem Entity Framework. Fábricas estáticas devolvem `Result` / `Result<T>`. Regras de negócio não lançam exceção. O payload da proposta é uma string opaca: esta subfase não interpreta JSON e aceita string vazia. O gate que aplica `Agents.ProposalInvalid` entra na fase 4.
 
@@ -86,3 +94,50 @@ Implementação em `Agents.Domain`, sem Entity Framework. Fábricas estáticas d
 | `Approved` | `Superseded`, e nasce versão + 1 em `PendingApproval` | `Supersede` |
 
 `Supersede` a partir de `Rejected` ou `Superseded` devolve `Agents.ProposalSuperseded` e não cria sucessora. `Approve` e `Reject` em `Approved`, `Rejected` ou `Superseded` devolvem o mesmo código e não trocam status nem a decisão já gravada. `Agents.ApprovalRequired` não sai destes métodos.
+
+## 6. Persistência
+
+Banco do tenant, schema `agents`, histórico exclusivo `agents.__EFMigrationsHistory`. A migração inicial é `Initial_AgentsSchema`. O contexto não mapeia `Workspace`, o cofre OAuth nem o branding. Nenhuma coluna guarda token, segredo, senha, chave de API, connection string, prompt ou credencial. `PayloadJson` é o JSON opaco da proposta.
+
+O host chama `IAgentsSchemaMigrator` depois das migrações operacional, social e analytics: no provisionamento de um tenant novo e, no startup, para tenants `Active` e `Trial` quando `DatabaseMigrations:ApplyMasterMigrationsOnStartup` está ligado e o papel do processo é `Api` ou `All`. Fora do ambiente `Testing`.
+
+### `agents.AgentRuns`
+
+| Coluna | Tipo | Notas |
+| :--- | :--- | :--- |
+| `Id` | `uniqueidentifier` | Chave primária, gerada pelo agregado. |
+| `WorkspaceId` | `uniqueidentifier` | Obrigatório. |
+| `Kind` | `nvarchar(32)` | Nome do enum `AgentKind`. |
+| `IdempotencyKey` | `nvarchar(256)` | Chave opaca. Pode repetir: a fase 3 abre outra linha quando a anterior está `Failed`. |
+| `CorrelationId` | `uniqueidentifier` | Obrigatório. |
+| `Status` | `nvarchar(32)` | Nome do enum `AgentRunStatus`. |
+| `Attempt` | `int` | A fila grava 1. |
+| `FailureCode` | `nvarchar(128)` | Nulo até a falha. |
+| `FailureDescription` | `nvarchar(1024)` | Nulo até a falha. |
+| `QueuedAtUtc` | `datetime2` | Relido com `DateTimeKind.Utc`. |
+
+Índice não único em `(WorkspaceId, Kind, IdempotencyKey)`.
+
+### `agents.AgentProposals`
+
+| Coluna | Tipo | Notas |
+| :--- | :--- | :--- |
+| `Id` | `uniqueidentifier` | Chave primária. |
+| `WorkspaceId` | `uniqueidentifier` | Obrigatório. |
+| `Kind` | `nvarchar(32)` | Nome do enum `AgentKind`. |
+| `RunId` | `uniqueidentifier` | Execução de origem. |
+| `PayloadJson` | `nvarchar(max)` | JSON opaco. String vazia é aceita. |
+| `Version` | `int` | A primeira é 1. |
+| `Status` | `nvarchar(32)` | Nome do enum `ProposalStatus`. |
+
+### `agents.ApprovalDecisions`
+
+| Coluna | Tipo | Notas |
+| :--- | :--- | :--- |
+| `Id` | `uniqueidentifier` | Chave primária. |
+| `ProposalId` | `uniqueidentifier` | Único. Chave estrangeira para `AgentProposals`, com cascade. |
+| `DecidedByUserId` | `uniqueidentifier` | Obrigatório. |
+| `DecidedAtUtc` | `datetime2` | Relido com `DateTimeKind.Utc`. |
+| `Comment` | `nvarchar(2000)` | Opcional. |
+
+A leitura da proposta inclui a decisão quando a linha existe. Ausência de agregado é `null` no repositório; a regra de negócio continua no agregado.

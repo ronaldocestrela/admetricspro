@@ -1,5 +1,9 @@
 using System.Reflection;
+using Agents.Application.Abstractions;
+using Agents.Infrastructure.Persistence;
+using Agents.Infrastructure.Persistence.Repositories;
 using BuildingBlocks.Application.DependencyInjection;
+using BuildingBlocks.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -11,7 +15,7 @@ namespace Agents.Infrastructure.DependencyInjection;
 public static class AgentsModuleServiceExtensions
 {
     /// <summary>
-    /// Registra MediatR, validadores FluentValidation e behaviors do módulo Agents.
+    /// Registra MediatR, validadores, persistência do schema agents e o migrador do módulo.
     /// </summary>
     /// <param name="services">Coleção de serviços da aplicação.</param>
     /// <param name="configuration">Configuração da aplicação, reservada para opções futuras do módulo.</param>
@@ -22,6 +26,15 @@ public static class AgentsModuleServiceExtensions
         ArgumentNullException.ThrowIfNull(configuration);
 
         services.AddMessaging(Assembly.Load(new AssemblyName("Agents.Application")));
+
+        services.AddScoped<AgentsDbContextFactory>();
+        services.AddScoped<ITenantDbContextFactory<AgentsDbContext>>(sp =>
+            sp.GetRequiredService<AgentsDbContextFactory>());
+        services.AddScoped<AgentsDbContextAccessor>();
+        services.AddScoped<IAgentRunRepository, AgentRunRepository>();
+        services.AddScoped<IAgentProposalRepository, AgentProposalRepository>();
+        services.AddScoped<IAgentsUnitOfWork, AgentsUnitOfWork>();
+        services.AddScoped<IAgentsSchemaMigrator, AgentsSchemaMigrator>();
 
         return services;
     }

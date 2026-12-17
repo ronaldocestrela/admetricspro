@@ -32,11 +32,12 @@ O monólito modular já adota database-per-tenant (ADR 0002), mensageria in-memo
 
 - Os agentes compartilham dossiê, execução, aprovação e cota sem acoplar o `DbContext` de SocialPublishing, Integrations ou Analytics.
 - O histórico `agents.__EFMigrationsHistory` não colide com `social` nem com `dbo`.
+- A migração inicial do schema `agents` é aplicada pelo host no provisionamento de um tenant novo e no startup para tenants Active e Trial. Master não referencia o repositório de Agents.
 - Testes de conformidade (`AgentsArchitectureComplianceTests`, `XmlDocumentationComplianceTests`) impedem regressão de fronteiras.
 
 ### Negativas / mitigações
 
 - Mais um contexto EF no banco do tenant.
-  - *Mitigação:* aplicar `MigrateAsync` no provisionamento e no hosted service de startup, no mesmo desenho do SocialPublishing (subfase 1.3), alinhado ao ADR 0008.
+  - *Mitigação:* o host aplica `MigrateAsync` no provisionamento e no hosted service de startup, no mesmo desenho do SocialPublishing, alinhado ao ADR 0008. Master não referencia o repositório.
 - Handlers na WebApi precisam montar o dossiê com dados de outros módulos.
   - *Mitigação:* a orquestração fica na raiz de composição; Agents não abre o `DbContext` alheio.

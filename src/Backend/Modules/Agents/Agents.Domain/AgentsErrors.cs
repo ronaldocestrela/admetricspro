@@ -3,7 +3,7 @@ using BuildingBlocks.Domain.Primitives;
 namespace Agents.Domain;
 
 /// <summary>
-/// Catálogo estável de erros de negócio do bounded context Agents emitidos pelo modelo de execução e proposta.
+/// Catálogo estável de erros do bounded context Agents.
 /// </summary>
 public static class AgentsErrors
 {
@@ -26,4 +26,16 @@ public static class AgentsErrors
     /// </summary>
     public static Error InvalidTransition { get; } =
         Error.Conflict("Agents.InvalidTransition", "A transição de status da execução não é permitida.");
+
+    /// <summary>
+    /// Erro operacional quando a connection string do tenant não foi informada ao migrador.
+    /// </summary>
+    public static Error ConnectionStringRequired { get; } =
+        Error.Validation("Agents.ConnectionStringRequired", "A connection string do tenant é obrigatória.");
+
+    /// <summary>
+    /// Erro operacional quando a migração do schema agents falha ou é cancelada.
+    /// </summary>
+    public static Error MigrationFailed { get; } =
+        Error.Failure("Agents.MigrationFailed", "Falha ao aplicar migrações do schema agents no banco do tenant.");
 }
