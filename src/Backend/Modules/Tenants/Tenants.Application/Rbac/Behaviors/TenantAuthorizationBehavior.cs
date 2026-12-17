@@ -4,7 +4,6 @@ using System.Reflection;
 using BuildingBlocks.Application.Security;
 using BuildingBlocks.Domain.Primitives;
 using MediatR;
-using Tenants.Application.Rbac.Attributes;
 using Tenants.Application.Rbac.Models;
 using Tenants.Application.Rbac.Services;
 
@@ -22,7 +21,9 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse> : IPipeline
 {
     private static readonly ConcurrentDictionary<Type, Func<Error, object>> GenericFailureFactoryCache = new();
     private static readonly IReadOnlyList<RequireTenantPermissionAttribute> RequiredAttributes =
-        typeof(TRequest).GetCustomAttributes<RequireTenantPermissionAttribute>(inherit: true).ToList();
+        typeof(TRequest).GetCustomAttributes(inherit: true)
+            .OfType<RequireTenantPermissionAttribute>()
+            .ToList();
 
     private readonly ICurrentUserContext _currentUserContext;
     private readonly IPermissionEvaluator _permissionEvaluator;

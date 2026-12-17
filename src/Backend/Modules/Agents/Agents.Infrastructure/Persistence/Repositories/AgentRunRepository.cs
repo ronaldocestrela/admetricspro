@@ -58,6 +58,16 @@ public sealed class AgentRunRepository : IAgentRunRepository
         context.Entry(run).State = EntityState.Modified;
     }
 
+    /// <inheritdoc />
+    public async Task<int> CountByWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await RequireContextAsync(cancellationToken);
+        return await context.AgentRuns
+            .AsNoTracking()
+            .CountAsync(run => run.WorkspaceId == workspaceId, cancellationToken);
+    }
+
     private async Task<AgentsDbContext> RequireContextAsync(CancellationToken cancellationToken)
     {
         var contextResult = await _contextAccessor.GetDbContextAsync(cancellationToken);

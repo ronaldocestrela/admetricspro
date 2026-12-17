@@ -6,7 +6,7 @@ using BuildingBlocks.Domain.Tenants;
 using FluentAssertions;
 using MediatR;
 using NSubstitute;
-using Tenants.Application.Rbac.Attributes;
+using RequireTenantPermissionAttribute = Tenants.Application.Rbac.Attributes.RequireTenantPermissionAttribute;
 using Tenants.Application.Rbac.Behaviors;
 using Tenants.Application.Rbac.Models;
 using Tenants.Application.Rbac.Services;

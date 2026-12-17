@@ -37,7 +37,8 @@ public sealed class TenantPermissionEvaluator : IPermissionEvaluator
             TenantPermission.SocialRead,
             TenantPermission.SocialConnectionsManage,
             TenantPermission.SocialMediaManage,
-            TenantPermission.SocialCopilotGenerate
+            TenantPermission.SocialCopilotGenerate,
+            TenantPermission.AgentsRead
         ],
         [TenantRole.Admin] =
         [
@@ -54,7 +55,8 @@ public sealed class TenantPermissionEvaluator : IPermissionEvaluator
             TenantPermission.SocialRead,
             TenantPermission.SocialConnectionsManage,
             TenantPermission.SocialMediaManage,
-            TenantPermission.SocialCopilotGenerate
+            TenantPermission.SocialCopilotGenerate,
+            TenantPermission.AgentsRead
         ],
         [TenantRole.SquadLeader] =
         [
@@ -69,7 +71,8 @@ public sealed class TenantPermissionEvaluator : IPermissionEvaluator
             TenantPermission.SocialRead,
             TenantPermission.SocialConnectionsManage,
             TenantPermission.SocialMediaManage,
-            TenantPermission.SocialCopilotGenerate
+            TenantPermission.SocialCopilotGenerate,
+            TenantPermission.AgentsRead
         ],
         [TenantRole.MediaManager] =
         [
@@ -80,19 +83,22 @@ public sealed class TenantPermissionEvaluator : IPermissionEvaluator
             TenantPermission.SocialRead,
             TenantPermission.SocialConnectionsManage,
             TenantPermission.SocialMediaManage,
-            TenantPermission.SocialCopilotGenerate
+            TenantPermission.SocialCopilotGenerate,
+            TenantPermission.AgentsRead
         ],
         [TenantRole.Analyst] =
         [
             TenantPermission.ViewCampaigns,
             TenantPermission.ExportReports,
-            TenantPermission.SocialRead
+            TenantPermission.SocialRead,
+            TenantPermission.AgentsRead
         ],
         [TenantRole.Guest] =
         [
             TenantPermission.ViewCampaigns,
             TenantPermission.ExportReports,
-            TenantPermission.SocialRead
+            TenantPermission.SocialRead,
+            TenantPermission.AgentsRead
         ]
     };
 

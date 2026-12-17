@@ -12,7 +12,7 @@ using SocialPublishing.Domain.Approvals;
 using SocialPublishing.Domain.Connections;
 using SocialPublishing.Domain.Posts;
 using SocialPublishing.Domain.Publications;
-using Tenants.Application.Rbac.Attributes;
+using RequireTenantPermissionAttribute = Tenants.Application.Rbac.Attributes.RequireTenantPermissionAttribute;
 
 namespace UnitTests.Backend.SocialPublishing.Application;
 

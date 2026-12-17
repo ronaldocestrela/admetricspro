@@ -494,4 +494,71 @@ public sealed class TenantPermissionEvaluatorTests
         allowed.Value.Should().BeTrue();
         blocked.Value.Should().BeFalse();
     }
+
+    /// <summary>
+    /// Valida que a permissão AgentsRead (alias agents.read) está definida no catálogo canônico.
+    /// </summary>
+    [Fact]
+    public void AgentsRead_DeveExistirNoEnumTenantPermission()
+    {
+        Enum.IsDefined(typeof(TenantPermission), TenantPermission.AgentsRead).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Valida que os papéis operacionais incluem AgentsRead na matriz canônica.
+    /// </summary>
+    [Theory]
+    [InlineData(TenantRole.Owner)]
+    [InlineData(TenantRole.Admin)]
+    [InlineData(TenantRole.SquadLeader)]
+    [InlineData(TenantRole.MediaManager)]
+    [InlineData(TenantRole.Analyst)]
+    [InlineData(TenantRole.Guest)]
+    public void GetPermissionsForRole_DeveIncluirAgentsRead(TenantRole role)
+    {
+        var permissions = _evaluator.GetPermissionsForRole(role);
+        permissions.Should().Contain(TenantPermission.AgentsRead);
+    }
+
+    /// <summary>
+    /// Valida isolamento de carteira para AgentsRead (Analista dentro e fora do workspace).
+    /// </summary>
+    [Fact]
+    public async Task HasPermission_AgentsRead_QuandoAnalista_DeveRespeitarCarteira()
+    {
+        var analystId = Guid.NewGuid();
+        var workspaceIn = Guid.NewGuid();
+        var workspaceOut = Guid.NewGuid();
+        var analyst = TenantUser.Create(analystId, "Analista", "a@test.com", null, "hash", TenantRole.Analyst).Value;
+        _userRepository.GetByIdAsync(analystId, Arg.Any<CancellationToken>()).Returns(analyst);
+        _portfolioService.HasAccessToWorkspaceAsync(analystId, workspaceIn, Arg.Any<CancellationToken>())
+            .Returns(Result<bool>.Success(true));
+        _portfolioService.HasAccessToWorkspaceAsync(analystId, workspaceOut, Arg.Any<CancellationToken>())
+            .Returns(Result<bool>.Success(false));
+
+        var allowed = await _evaluator.HasPermissionAsync(
+            analystId,
+            TenantPermission.AgentsRead,
+            new PermissionContext(WorkspaceId: workspaceIn));
+        var blocked = await _evaluator.HasPermissionAsync(
+            analystId,
+            TenantPermission.AgentsRead,
+            new PermissionContext(WorkspaceId: workspaceOut));
+
+        allowed.Value.Should().BeTrue();
+        blocked.Value.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Valida que a matriz RBAC exposta pela API inclui AgentsRead em allPermissions.
+    /// </summary>
+    [Fact]
+    public async Task GetTenantRbacMatrix_DeveIncluirAgentsReadEmAllPermissions()
+    {
+        var handler = new GetTenantRbacMatrixQueryHandler(_evaluator);
+        var result = await handler.Handle(new GetTenantRbacMatrixQuery(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AllPermissions.Should().Contain("AgentsRead");
+    }
 }

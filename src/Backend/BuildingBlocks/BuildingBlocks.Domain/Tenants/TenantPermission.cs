@@ -79,5 +79,10 @@ public enum TenantPermission
     /// <summary>
     /// Gravar DNA de marca e gerar cronograma/cópia com o copiloto social (alias: social.copilot.generate).
     /// </summary>
-    SocialCopilotGenerate = 15
+    SocialCopilotGenerate = 15,
+
+    /// <summary>
+    /// Leitura do módulo Agents: dossiê, execuções e aprovações (alias de produto: agents.read).
+    /// </summary>
+    AgentsRead = 16
 }

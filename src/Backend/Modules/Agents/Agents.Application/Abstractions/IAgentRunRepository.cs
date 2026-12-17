@@ -30,4 +30,12 @@ public interface IAgentRunRepository
     /// <param name="cancellationToken">Token de cancelamento.</param>
     /// <returns>Tarefa de conclusão.</returns>
     Task UpdateAsync(AgentRun run, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Conta as execuções persistidas de um workspace.
+    /// </summary>
+    /// <param name="workspaceId">Identificador do workspace.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Quantidade de execuções do workspace.</returns>
+    Task<int> CountByWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default);
 }

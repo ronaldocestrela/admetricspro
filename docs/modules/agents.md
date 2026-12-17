@@ -4,7 +4,7 @@
 
 O bounded context **Agents** é a plataforma compartilhada dos agentes de aquisição. Ele guarda dossiê, execução, proposta, aprovação, handoff e cota. Os donos atuais permanecem nos seus módulos: ideias, posts, imagens e vídeos em **SocialPublishing**; campanhas em **Integrations**; métricas em **Analytics**. Estratégia é agregado de Agents porque é o artefato que os outros agentes citam.
 
-Nesta subfase (1.3) o módulo persiste execução, proposta e decisão no schema `agents` do banco do tenant. Ainda não há rota HTTP, outbox nem efeito externo. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha.
+O módulo persiste execução, proposta e decisão no schema `agents` do banco do tenant (subfase 1.3). A subfase 1.4 expõe `GET /api/v1/agents/status`. Ainda não há outbox nem efeito externo. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha.
 
 Stack e limites (detalhados no ADR 0055):
 
@@ -49,7 +49,6 @@ Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não la
 
 ## 4. Fora de escopo desta subfase
 
-- `GET /api/v1/agents/status` e permissão `agents.read`: subfase 1.4.
 - Comando de enfileirar execução, outbox, gate de proposta, rotas de aprovar e recusar, handoff, cota, kill switch e estúdio Blazor: fases 2 a 7 do roadmap 00.
 - Crawl, relatório de SEO, relatório de GEO e texto de estratégia: roadmap 01.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
@@ -141,3 +140,35 @@ O host chama `IAgentsSchemaMigrator` depois das migrações operacional, social 
 | `Comment` | `nvarchar(2000)` | Opcional. |
 
 A leitura da proposta inclui a decisão quando a linha existe. Ausência de agregado é `null` no repositório; a regra de negócio continua no agregado.
+
+## 7. HTTP — resumo do módulo (Subfase 1.4)
+
+### `GET /api/v1/agents/status`
+
+- **Autenticação:** esquema `Tenant` (JWT). Tenant ausente cai na autorização já padronizada (`Auth.Unauthorized`).
+- **Autorização:** `TenantPermission.AgentsRead` (`agents.read`), com validação de carteira quando o papel exige. A consulta declara a permissão com o atributo de `BuildingBlocks.Application`. Agents não grava a tabela de permissões e não referencia `Tenants.Application`.
+- **Query:** `workspaceId` (GUID obrigatório).
+
+O controller só traduz `Result` em status HTTP. Não consulta o workspace em Tenants: identificador vazio falha no handler com `Agents.WorkspaceRequired`; identificador preenchido devolve as contagens do schema `agents`, mesmo quando ainda não há linhas.
+
+`runs` é a quantidade de linhas em `agents.AgentRuns` daquele workspace. `pendingApprovals` é a quantidade de propostas em `PendingApproval`. Proposta aprovada, recusada ou substituída não entra nessa contagem.
+
+#### Exemplo de resposta (`200 OK`)
+
+```json
+{
+  "isSuccess": true,
+  "isFailure": false,
+  "error": { "code": "", "description": "", "type": 0 },
+  "value": {
+    "runs": 0,
+    "pendingApprovals": 0
+  }
+}
+```
+
+| Código | HTTP | Quando |
+| :--- | :---: | :--- |
+| `Auth.Unauthorized` | 401 | JWT ausente ou inválido |
+| `Auth.Forbidden` | 403 | Usuário sem `AgentsRead` ou fora da carteira |
+| `Agents.WorkspaceRequired` | 400 | `workspaceId` vazio |

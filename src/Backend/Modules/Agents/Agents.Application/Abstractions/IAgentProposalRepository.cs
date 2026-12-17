@@ -30,4 +30,16 @@ public interface IAgentProposalRepository
     /// <param name="cancellationToken">Token de cancelamento.</param>
     /// <returns>Tarefa de conclusão.</returns>
     Task UpdateAsync(AgentProposal proposal, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Conta as propostas de um workspace em um status.
+    /// </summary>
+    /// <param name="workspaceId">Identificador do workspace.</param>
+    /// <param name="status">Status a filtrar.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Quantidade de propostas do workspace nesse status.</returns>
+    Task<int> CountByWorkspaceAndStatusAsync(
+        Guid workspaceId,
+        ProposalStatus status,
+        CancellationToken cancellationToken = default);
 }

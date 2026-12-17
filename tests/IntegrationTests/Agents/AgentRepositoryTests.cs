@@ -94,6 +94,40 @@ public sealed class AgentRepositoryTests(SqlServerFixture fixture)
     }
 
     /// <summary>
+    /// Conta execuções do workspace e só propostas ainda pendentes de aprovação.
+    /// </summary>
+    [Fact]
+    public async Task Repositories_Should_CountRunsAndPendingApprovalsByWorkspace()
+    {
+        var tenantId = Guid.NewGuid();
+        var connectionString = await CreateMigratedDatabaseAsync(tenantId);
+        await using var scope = OpenScope(connectionString, tenantId);
+
+        var workspaceId = Guid.NewGuid();
+        var otherWorkspaceId = Guid.NewGuid();
+        var run = AgentRun.Queue(workspaceId, AgentKind.Seo, "count-key", Guid.NewGuid()).Value;
+        var pending = AgentProposal.Create(workspaceId, AgentKind.Seo, run.Id, "{}").Value;
+        var approved = AgentProposal.Create(workspaceId, AgentKind.Seo, run.Id, "{}").Value;
+        approved.Approve(Guid.NewGuid(), DateTime.UtcNow, null).IsSuccess.Should().BeTrue();
+
+        await scope.Runs.AddAsync(run, CancellationToken.None);
+        await scope.Proposals.AddAsync(pending, CancellationToken.None);
+        await scope.Proposals.AddAsync(approved, CancellationToken.None);
+        await scope.UnitOfWork.CommitAsync(CancellationToken.None);
+
+        (await scope.Runs.CountByWorkspaceAsync(workspaceId, CancellationToken.None)).Should().Be(1);
+        (await scope.Runs.CountByWorkspaceAsync(otherWorkspaceId, CancellationToken.None)).Should().Be(0);
+        (await scope.Proposals.CountByWorkspaceAndStatusAsync(
+            workspaceId,
+            ProposalStatus.PendingApproval,
+            CancellationToken.None)).Should().Be(1);
+        (await scope.Proposals.CountByWorkspaceAndStatusAsync(
+            otherWorkspaceId,
+            ProposalStatus.PendingApproval,
+            CancellationToken.None)).Should().Be(0);
+    }
+
+    /// <summary>
     /// Token já cancelado interrompe o repositório e o commit antes de abrir o contexto.
     /// </summary>
     [Fact]
@@ -116,6 +150,11 @@ public sealed class AgentRepositoryTests(SqlServerFixture fixture)
         await AssertCanceledAsync(() => proposals.GetByIdAsync(proposal.Id, canceled));
         await AssertCanceledAsync(() => proposals.AddAsync(proposal, canceled));
         await AssertCanceledAsync(() => proposals.UpdateAsync(proposal, canceled));
+        await AssertCanceledAsync(() => runs.CountByWorkspaceAsync(Guid.NewGuid(), canceled));
+        await AssertCanceledAsync(() => proposals.CountByWorkspaceAndStatusAsync(
+            Guid.NewGuid(),
+            ProposalStatus.PendingApproval,
+            canceled));
         await AssertCanceledAsync(() => unitOfWork.CommitAsync(canceled));
 
         resolver.WasCalled.Should().BeFalse();
