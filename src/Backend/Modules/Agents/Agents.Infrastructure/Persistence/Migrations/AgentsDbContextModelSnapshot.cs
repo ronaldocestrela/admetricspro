@@ -23,6 +23,60 @@ namespace Agents.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Agents.Domain.Dossiers.ClientDossier", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Icp")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<decimal>("MonthlyMediaBudget")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Offer")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("SiteUrl")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("_channels")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("ChannelsJson");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ClientDossiers_Workspace_Current")
+                        .HasFilter("[Status] = N'Current'");
+
+                    b.HasIndex("WorkspaceId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("ClientDossiers", "agents");
+                });
+
             modelBuilder.Entity("Agents.Domain.Proposals.AgentProposal", b =>
                 {
                     b.Property<Guid>("Id")
@@ -130,6 +184,67 @@ namespace Agents.Infrastructure.Persistence.Migrations
                     b.HasIndex("WorkspaceId", "Kind", "IdempotencyKey");
 
                     b.ToTable("AgentRuns", "agents");
+                });
+
+            modelBuilder.Entity("Agents.Domain.Dossiers.ClientDossier", b =>
+                {
+                    b.OwnsOne("Agents.Domain.Dossiers.DossierMarket", "Market", b1 =>
+                        {
+                            b1.Property<Guid>("ClientDossierId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("City")
+                                .HasMaxLength(80)
+                                .HasColumnType("nvarchar(80)")
+                                .HasColumnName("City");
+
+                            b1.Property<string>("Country")
+                                .IsRequired()
+                                .HasMaxLength(80)
+                                .HasColumnType("nvarchar(80)")
+                                .HasColumnName("Country");
+
+                            b1.HasKey("ClientDossierId");
+
+                            b1.ToTable("ClientDossiers", "agents");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ClientDossierId");
+                        });
+
+                    b.OwnsOne("Agents.Domain.Dossiers.DossierRestrictions", "Restrictions", b1 =>
+                        {
+                            b1.Property<Guid>("ClientDossierId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("_competitors")
+                                .IsRequired()
+                                .HasColumnType("nvarchar(max)")
+                                .HasColumnName("CompetitorsJson");
+
+                            b1.Property<string>("_disallowedClaims")
+                                .IsRequired()
+                                .HasColumnType("nvarchar(max)")
+                                .HasColumnName("DisallowedClaimsJson");
+
+                            b1.Property<string>("_forbiddenTerms")
+                                .IsRequired()
+                                .HasColumnType("nvarchar(max)")
+                                .HasColumnName("ForbiddenTermsJson");
+
+                            b1.HasKey("ClientDossierId");
+
+                            b1.ToTable("ClientDossiers", "agents");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ClientDossierId");
+                        });
+
+                    b.Navigation("Market")
+                        .IsRequired();
+
+                    b.Navigation("Restrictions")
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Agents.Domain.Proposals.ApprovalDecision", b =>

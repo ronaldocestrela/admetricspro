@@ -84,5 +84,10 @@ public enum TenantPermission
     /// <summary>
     /// Leitura do módulo Agents: dossiê, execuções e aprovações (alias de produto: agents.read).
     /// </summary>
-    AgentsRead = 16
+    AgentsRead = 16,
+
+    /// <summary>
+    /// Gravação do dossiê do cliente no módulo Agents (alias de produto: agents.dossier.write).
+    /// </summary>
+    AgentsDossierWrite = 17
 }

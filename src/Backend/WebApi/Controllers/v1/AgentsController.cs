@@ -1,5 +1,10 @@
+using Agents.Application.Dossiers.Commands.UpsertClientDossier;
+using Agents.Application.Dossiers.DTOs;
+using Agents.Application.Dossiers.Queries.GetClientDossier;
 using Agents.Application.Status.DTOs;
 using Agents.Application.Status.Queries.GetAgentsModuleStatus;
+using Agents.Domain;
+using Agents.Domain.Dossiers;
 using BuildingBlocks.Domain.Primitives;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -44,17 +49,124 @@ public sealed class AgentsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await _sender.Send(new GetAgentsModuleStatusQuery(workspaceId), cancellationToken);
-        if (result.IsFailure)
+        return Map(result);
+    }
+
+    /// <summary>
+    /// Cria a primeira revisão do dossiê ou substitui a vigente por uma nova versão.
+    /// </summary>
+    /// <param name="workspaceId">Identificador do workspace cliente.</param>
+    /// <param name="request">Briefing a gravar. Versão e status são definidos pelo agregado.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A revisão vigente após a gravação, ou falha de contrato ou autorização.</returns>
+    [HttpPut("dossiers/{workspaceId:guid}")]
+    [EndpointSummary("Cria ou substitui o dossiê vigente de um workspace")]
+    [ProducesResponseType(typeof(Result<ClientDossierDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<ClientDossierDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<ClientDossierDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<ClientDossierDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<ClientDossierDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Result<ClientDossierDto>>> UpsertDossier(
+        Guid workspaceId,
+        [FromBody] UpsertClientDossierRequest? request,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
         {
-            return result.Error.Type switch
-            {
-                ErrorType.Unauthorized => Unauthorized(result),
-                ErrorType.Forbidden => StatusCode(StatusCodes.Status403Forbidden, result),
-                ErrorType.NotFound => NotFound(result),
-                _ => BadRequest(result)
-            };
+            return BadRequest(Result<ClientDossierDto>.Failure(AgentsErrors.WorkspaceRequired));
         }
 
-        return Ok(result);
+        if (request is null)
+        {
+            return BadRequest(Result<ClientDossierDto>.Failure(AgentsErrors.DossierInvalid));
+        }
+
+        var channels = ParseChannels(request.Channels);
+        if (channels.IsFailure)
+        {
+            return BadRequest(Result<ClientDossierDto>.Failure(channels.Error));
+        }
+
+        var result = await _sender.Send(
+            new UpsertClientDossierCommand(
+                workspaceId,
+                request.SiteUrl,
+                request.Offer,
+                request.Icp,
+                request.MonthlyMediaBudget,
+                channels.Value,
+                request.Market?.Country,
+                request.Market?.City,
+                request.Restrictions?.ForbiddenTerms,
+                request.Restrictions?.Competitors,
+                request.Restrictions?.DisallowedClaims),
+            cancellationToken);
+
+        return Map(result);
+    }
+
+    /// <summary>
+    /// Obtém a revisão vigente do dossiê do workspace.
+    /// </summary>
+    /// <param name="workspaceId">Identificador do workspace cliente.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A revisão vigente, ou falha quando não há dossiê, o workspace é vazio ou a autorização falta.</returns>
+    [HttpGet("dossiers/{workspaceId:guid}")]
+    [EndpointSummary("Obtém o dossiê vigente de um workspace")]
+    [ProducesResponseType(typeof(Result<ClientDossierDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<ClientDossierDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<ClientDossierDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<ClientDossierDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<ClientDossierDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Result<ClientDossierDto>>> GetDossier(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<ClientDossierDto>.Failure(AgentsErrors.WorkspaceRequired));
+        }
+
+        var result = await _sender.Send(new GetClientDossierQuery(workspaceId), cancellationToken);
+        return Map(result);
+    }
+
+    private static Result<IReadOnlyList<AcquisitionChannel>> ParseChannels(IReadOnlyList<string>? channels)
+    {
+        if (channels is null)
+        {
+            return Result<IReadOnlyList<AcquisitionChannel>>.Failure(AgentsErrors.DossierInvalid);
+        }
+
+        var parsed = new List<AcquisitionChannel>(channels.Count);
+        foreach (var channel in channels)
+        {
+            if (string.IsNullOrWhiteSpace(channel)
+                || !Enum.TryParse(channel, ignoreCase: false, out AcquisitionChannel value)
+                || !Enum.IsDefined(value))
+            {
+                return Result<IReadOnlyList<AcquisitionChannel>>.Failure(AgentsErrors.DossierInvalid);
+            }
+
+            parsed.Add(value);
+        }
+
+        return Result<IReadOnlyList<AcquisitionChannel>>.Success(parsed);
+    }
+
+    private ActionResult<Result<T>> Map<T>(Result<T> result)
+    {
+        if (result.IsSuccess)
+        {
+            return Ok(result);
+        }
+
+        return result.Error.Type switch
+        {
+            ErrorType.Unauthorized => Unauthorized(result),
+            ErrorType.Forbidden => StatusCode(StatusCodes.Status403Forbidden, result),
+            ErrorType.NotFound => NotFound(result),
+            _ => BadRequest(result)
+        };
     }
 }

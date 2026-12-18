@@ -35,6 +35,7 @@ O monólito modular já adota database-per-tenant (ADR 0002), mensageria in-memo
 - A migração inicial do schema `agents` é aplicada pelo host no provisionamento de um tenant novo e no startup para tenants Active e Trial. Master não referencia o repositório de Agents.
 - Testes de conformidade (`AgentsArchitectureComplianceTests`, `XmlDocumentationComplianceTests`) impedem regressão de fronteiras.
 - A permissão `agents.read` é declarada na consulta com o atributo de `BuildingBlocks.Application`. `Agents.Application` não referencia `Tenants.Application`. O behavior de autorização lê esse atributo base, e o atributo de Tenants continua como especialização para os call sites já existentes.
+- A subfase 2.2 persiste o briefing em `agents.ClientDossiers` (migração `AddClientDossiers`), uma linha por revisão, com no máximo uma vigente por workspace. A gravação exige `agents.dossier.write` (`TenantPermission.AgentsDossierWrite`); a leitura da vigente reutiliza `agents.read`.
 
 ### Negativas / mitigações
 

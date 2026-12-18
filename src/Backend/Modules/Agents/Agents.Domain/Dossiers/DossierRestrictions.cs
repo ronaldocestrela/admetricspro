@@ -9,30 +9,44 @@ namespace Agents.Domain.Dossiers;
 /// </summary>
 public sealed class DossierRestrictions : ValueObject
 {
+    private readonly List<string> _forbiddenTerms;
+    private readonly List<string> _competitors;
+    private readonly List<string> _disallowedClaims;
+
+    /// <summary>
+    /// Construtor vazio. As listas começam vazias e são preenchidas em seguida.
+    /// </summary>
+    private DossierRestrictions()
+    {
+        _forbiddenTerms = [];
+        _competitors = [];
+        _disallowedClaims = [];
+    }
+
     private DossierRestrictions(
         IReadOnlyList<string> forbiddenTerms,
         IReadOnlyList<string> competitors,
         IReadOnlyList<string> disallowedClaims)
     {
-        ForbiddenTerms = forbiddenTerms;
-        Competitors = competitors;
-        DisallowedClaims = disallowedClaims;
+        _forbiddenTerms = [.. forbiddenTerms];
+        _competitors = [.. competitors];
+        _disallowedClaims = [.. disallowedClaims];
     }
 
     /// <summary>
     /// Obtém os termos proibidos extras, além do Brand Voice.
     /// </summary>
-    public IReadOnlyList<string> ForbiddenTerms { get; }
+    public IReadOnlyList<string> ForbiddenTerms => _forbiddenTerms;
 
     /// <summary>
     /// Obtém os concorrentes que o briefing nomeia.
     /// </summary>
-    public IReadOnlyList<string> Competitors { get; }
+    public IReadOnlyList<string> Competitors => _competitors;
 
     /// <summary>
     /// Obtém as promessas que não podem ser feitas.
     /// </summary>
-    public IReadOnlyList<string> DisallowedClaims { get; }
+    public IReadOnlyList<string> DisallowedClaims => _disallowedClaims;
 
     /// <summary>
     /// Cria as três listas. <c>null</c> vira lista vazia. Item vazio, duplicata, item acima do teto

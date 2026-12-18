@@ -33,6 +33,7 @@ public static class AgentsModuleServiceExtensions
         services.AddScoped<AgentsDbContextAccessor>();
         services.AddScoped<IAgentRunRepository, AgentRunRepository>();
         services.AddScoped<IAgentProposalRepository, AgentProposalRepository>();
+        services.AddScoped<IClientDossierRepository, ClientDossierRepository>();
         services.AddScoped<IAgentsUnitOfWork, AgentsUnitOfWork>();
         services.AddScoped<IAgentsSchemaMigrator, AgentsSchemaMigrator>();
 

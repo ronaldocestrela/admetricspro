@@ -561,4 +561,82 @@ public sealed class TenantPermissionEvaluatorTests
         result.IsSuccess.Should().BeTrue();
         result.Value.AllPermissions.Should().Contain("AgentsRead");
     }
+
+    /// <summary>
+    /// Valida que a permissão AgentsDossierWrite (alias agents.dossier.write) está no catálogo, com valor estável.
+    /// </summary>
+    [Fact]
+    public void AgentsDossierWrite_DeveExistirNoEnumTenantPermission()
+    {
+        Enum.IsDefined(typeof(TenantPermission), TenantPermission.AgentsDossierWrite).Should().BeTrue();
+        ((int)TenantPermission.AgentsDossierWrite).Should().Be(17);
+    }
+
+    /// <summary>
+    /// Valida que os papéis de gestão incluem AgentsDossierWrite.
+    /// </summary>
+    [Theory]
+    [InlineData(TenantRole.Owner)]
+    [InlineData(TenantRole.Admin)]
+    [InlineData(TenantRole.SquadLeader)]
+    [InlineData(TenantRole.MediaManager)]
+    public void GetPermissionsForRole_DeveIncluirAgentsDossierWrite(TenantRole role)
+    {
+        var permissions = _evaluator.GetPermissionsForRole(role);
+        permissions.Should().Contain(TenantPermission.AgentsDossierWrite);
+    }
+
+    /// <summary>
+    /// Valida que Analyst e Guest não gravam dossiê.
+    /// </summary>
+    [Theory]
+    [InlineData(TenantRole.Analyst)]
+    [InlineData(TenantRole.Guest)]
+    public void GetPermissionsForRole_NaoDeveIncluirAgentsDossierWriteParaLeitura(TenantRole role)
+    {
+        var permissions = _evaluator.GetPermissionsForRole(role);
+        permissions.Should().NotContain(TenantPermission.AgentsDossierWrite);
+    }
+
+    /// <summary>
+    /// Valida isolamento de carteira para AgentsDossierWrite no MediaManager.
+    /// </summary>
+    [Fact]
+    public async Task HasPermission_AgentsDossierWrite_QuandoMediaManager_DeveRespeitarCarteira()
+    {
+        var userId = Guid.NewGuid();
+        var workspaceIn = Guid.NewGuid();
+        var workspaceOut = Guid.NewGuid();
+        var user = TenantUser.Create(userId, "Gestor", "m@test.com", null, "hash", TenantRole.MediaManager).Value;
+        _userRepository.GetByIdAsync(userId, Arg.Any<CancellationToken>()).Returns(user);
+        _portfolioService.HasAccessToWorkspaceAsync(userId, workspaceIn, Arg.Any<CancellationToken>())
+            .Returns(Result<bool>.Success(true));
+        _portfolioService.HasAccessToWorkspaceAsync(userId, workspaceOut, Arg.Any<CancellationToken>())
+            .Returns(Result<bool>.Success(false));
+
+        var allowed = await _evaluator.HasPermissionAsync(
+            userId,
+            TenantPermission.AgentsDossierWrite,
+            new PermissionContext(WorkspaceId: workspaceIn));
+        var blocked = await _evaluator.HasPermissionAsync(
+            userId,
+            TenantPermission.AgentsDossierWrite,
+            new PermissionContext(WorkspaceId: workspaceOut));
+
+        allowed.Value.Should().BeTrue();
+        blocked.Value.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Valida que a matriz RBAC exposta pela API inclui AgentsDossierWrite em allPermissions.
+    /// </summary>
+    [Fact]
+    public async Task GetTenantRbacMatrix_DeveIncluirAgentsDossierWriteEmAllPermissions()
+    {
+        var handler = new GetTenantRbacMatrixQueryHandler(_evaluator);
+        var result = await handler.Handle(new GetTenantRbacMatrixQuery(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AllPermissions.Should().Contain("AgentsDossierWrite");
+    }
 }

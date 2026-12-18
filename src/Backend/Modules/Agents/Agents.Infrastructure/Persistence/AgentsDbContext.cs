@@ -1,3 +1,4 @@
+using Agents.Domain.Dossiers;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
 using Microsoft.EntityFrameworkCore;
@@ -35,6 +36,11 @@ public sealed class AgentsDbContext : DbContext
     public DbSet<ApprovalDecision> ApprovalDecisions => Set<ApprovalDecision>();
 
     /// <summary>
+    /// Obtém o conjunto de revisões do dossiê do cliente.
+    /// </summary>
+    public DbSet<ClientDossier> ClientDossiers => Set<ClientDossier>();
+
+    /// <summary>
     /// Cria opções SQL Server com schema padrão <c>agents</c> e histórico de migrações isolado.
     /// </summary>
     /// <param name="connectionString">Connection string do banco do tenant.</param>
@@ -58,6 +64,70 @@ public sealed class AgentsDbContext : DbContext
             .HaveConversion<UtcDateTimeValueConverter>();
         configurationBuilder.Properties<DateTime?>()
             .HaveConversion<NullableUtcDateTimeValueConverter>();
+    }
+
+    /// <inheritdoc />
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
+        SaveChangesAsync(acceptAllChangesOnSuccess: true, cancellationToken);
+
+    /// <inheritdoc />
+    public override async Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        var pendingAdds = ChangeTracker.Entries<ClientDossier>()
+            .Where(entry => entry.State == EntityState.Added)
+            .Select(entry => entry.Entity)
+            .ToList();
+        var supersedesCurrent = ChangeTracker.Entries<ClientDossier>()
+            .Any(entry => entry.State == EntityState.Modified && entry.Entity.Status == DossierStatus.Superseded);
+
+        if (pendingAdds.Count == 0 || !supersedesCurrent)
+        {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+
+        foreach (var dossier in pendingAdds)
+        {
+            Entry(dossier).State = EntityState.Detached;
+        }
+
+        var ownsTransaction = Database.CurrentTransaction is null;
+        var transaction = ownsTransaction
+            ? await Database.BeginTransactionAsync(cancellationToken)
+            : Database.CurrentTransaction;
+        try
+        {
+            var affected = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+            foreach (var dossier in pendingAdds)
+            {
+                Add(dossier);
+            }
+
+            affected += await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+            if (ownsTransaction && transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            return affected;
+        }
+        catch
+        {
+            if (ownsTransaction && transaction is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+            }
+
+            throw;
+        }
+        finally
+        {
+            if (ownsTransaction && transaction is not null)
+            {
+                await transaction.DisposeAsync();
+            }
+        }
     }
 
     /// <inheritdoc />
