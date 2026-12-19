@@ -36,6 +36,85 @@ public sealed class AgentRunTests
     }
 
     /// <summary>
+    /// Valida que a fila grava a tentativa informada quando ela é positiva.
+    /// </summary>
+    [Fact]
+    public void Queue_ComTentativaInformada_DeveGravarAttempt()
+    {
+        var result = AgentRun.Queue(WorkspaceId, AgentKind.Seo, IdempotencyKey, CorrelationId, attempt: 3);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Attempt.Should().Be(3);
+        result.Value.Status.Should().Be(AgentRunStatus.Queued);
+    }
+
+    /// <summary>
+    /// Valida que tentativa menor que 1 não cria execução.
+    /// </summary>
+    [Fact]
+    public void Queue_ComTentativaMenorQueUm_DeveRetornarInvalidTransition()
+    {
+        var result = AgentRun.Queue(WorkspaceId, AgentKind.Seo, IdempotencyKey, CorrelationId, attempt: 0);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.InvalidTransition.Code);
+        result.Error.Type.Should().Be(ErrorType.Conflict);
+    }
+
+    /// <summary>
+    /// Valida a composição da chave idempotente a partir do workspace, do kind e do hash.
+    /// </summary>
+    [Fact]
+    public void IdempotencyKey_ComHashValido_DeveMontarChave()
+    {
+        var result = AgentRunIdempotencyKey.Create(WorkspaceId, AgentKind.Seo, "  abc123  ");
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be($"{WorkspaceId:D}:Seo:abc123");
+    }
+
+    /// <summary>
+    /// Valida que hash vazio, com separador ou longo demais fica fora do contrato.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("ab:c")]
+    public void IdempotencyKey_ComHashInvalido_DeveFalhar(string? inputHash)
+    {
+        var result = AgentRunIdempotencyKey.Create(WorkspaceId, AgentKind.PaidMeta, inputHash);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.IdempotencyKeyInvalid.Code);
+        result.Error.Type.Should().Be(ErrorType.Validation);
+    }
+
+    /// <summary>
+    /// Valida o teto de 128 caracteres do hash de entrada.
+    /// </summary>
+    [Fact]
+    public void IdempotencyKey_ComHashLongoDemais_DeveFalhar()
+    {
+        var result = AgentRunIdempotencyKey.Create(WorkspaceId, AgentKind.Seo, new string('a', 129));
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.IdempotencyKeyInvalid.Code);
+    }
+
+    /// <summary>
+    /// Valida que workspace vazio recusa a chave antes de olhar o hash.
+    /// </summary>
+    [Fact]
+    public void IdempotencyKey_ComWorkspaceVazio_DeveRetornarWorkspaceRequired()
+    {
+        var result = AgentRunIdempotencyKey.Create(Guid.Empty, AgentKind.Seo, "abc123");
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.WorkspaceRequired.Code);
+    }
+
+    /// <summary>
     /// Valida que workspace vazio recusa a fila.
     /// </summary>
     [Fact]

@@ -186,6 +186,13 @@ public sealed class AgentsStatusEndpointTests : IClassFixture<WebApplicationFact
         public Task<AgentRun?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult<AgentRun?>(null);
 
+        public Task<AgentRun?> GetLatestByIdempotencyKeyAsync(
+            Guid workspaceId,
+            AgentKind kind,
+            string idempotencyKey,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<AgentRun?>(null);
+
         public Task AddAsync(AgentRun run, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 

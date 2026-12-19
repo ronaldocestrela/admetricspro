@@ -1,6 +1,7 @@
 using Agents.Domain.Dossiers;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
+using BuildingBlocks.Domain.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
@@ -39,6 +40,11 @@ public sealed class AgentsDbContext : DbContext
     /// Obtém o conjunto de revisões do dossiê do cliente.
     /// </summary>
     public DbSet<ClientDossier> ClientDossiers => Set<ClientDossier>();
+
+    /// <summary>
+    /// Obtém a outbox compartilhada do schema <c>messaging</c>, gravada na mesma transação da corrida.
+    /// </summary>
+    public DbSet<IntegrationOutboxMessage> IntegrationOutboxMessages => Set<IntegrationOutboxMessage>();
 
     /// <summary>
     /// Cria opções SQL Server com schema padrão <c>agents</c> e histórico de migrações isolado.

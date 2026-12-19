@@ -88,16 +88,23 @@ public sealed class AgentRun : AggregateRoot<Guid>
     /// <param name="kind">Tipo de agente.</param>
     /// <param name="idempotencyKey">Chave idempotente opaca.</param>
     /// <param name="correlationId">Correlação da execução.</param>
-    /// <returns>A execução criada ou <see cref="Agents.Domain.AgentsErrors.WorkspaceRequired"/>.</returns>
+    /// <param name="attempt">Número da tentativa. A primeira é 1. Menor que 1 devolve <see cref="Agents.Domain.AgentsErrors.InvalidTransition"/>.</param>
+    /// <returns>A execução criada, <see cref="Agents.Domain.AgentsErrors.WorkspaceRequired"/> ou <see cref="Agents.Domain.AgentsErrors.InvalidTransition"/>.</returns>
     public static Result<AgentRun> Queue(
         Guid workspaceId,
         AgentKind kind,
         string idempotencyKey,
-        Guid correlationId)
+        Guid correlationId,
+        int attempt = 1)
     {
         if (workspaceId == Guid.Empty)
         {
             return Result<AgentRun>.Failure(AgentsErrors.WorkspaceRequired);
+        }
+
+        if (attempt < 1)
+        {
+            return Result<AgentRun>.Failure(AgentsErrors.InvalidTransition);
         }
 
         var run = new AgentRun(
@@ -107,7 +114,7 @@ public sealed class AgentRun : AggregateRoot<Guid>
             idempotencyKey ?? string.Empty,
             correlationId,
             AgentRunStatus.Queued,
-            attempt: 1,
+            attempt,
             DateTime.UtcNow);
 
         return Result<AgentRun>.Success(run);

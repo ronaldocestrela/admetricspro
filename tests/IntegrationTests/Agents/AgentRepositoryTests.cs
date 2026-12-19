@@ -128,6 +128,39 @@ public sealed class AgentRepositoryTests(SqlServerFixture fixture)
     }
 
     /// <summary>
+    /// A leitura da chave devolve a execução de maior tentativa.
+    /// </summary>
+    [Fact]
+    public async Task RunRepository_Should_ReturnLatestAttemptForIdempotencyKey()
+    {
+        var tenantId = Guid.NewGuid();
+        var connectionString = await CreateMigratedDatabaseAsync(tenantId);
+        await using var scope = OpenScope(connectionString, tenantId);
+
+        var workspaceId = Guid.NewGuid();
+        var correlationId = Guid.NewGuid();
+        const string key = "same-key";
+        var older = AgentRun.Queue(workspaceId, AgentKind.Seo, key, correlationId, attempt: 1).Value;
+        var newer = AgentRun.Queue(workspaceId, AgentKind.Seo, key, correlationId, attempt: 3).Value;
+        var otherKey = AgentRun.Queue(workspaceId, AgentKind.Seo, "other-key", correlationId, attempt: 9).Value;
+
+        await scope.Runs.AddAsync(older, CancellationToken.None);
+        await scope.Runs.AddAsync(newer, CancellationToken.None);
+        await scope.Runs.AddAsync(otherKey, CancellationToken.None);
+        await scope.UnitOfWork.CommitAsync(CancellationToken.None);
+
+        var latest = await scope.Runs.GetLatestByIdempotencyKeyAsync(
+            workspaceId,
+            AgentKind.Seo,
+            key,
+            CancellationToken.None);
+
+        latest.Should().NotBeNull();
+        latest!.Id.Should().Be(newer.Id);
+        latest.Attempt.Should().Be(3);
+    }
+
+    /// <summary>
     /// Token já cancelado interrompe o repositório e o commit antes de abrir o contexto.
     /// </summary>
     [Fact]
@@ -145,6 +178,11 @@ public sealed class AgentRepositoryTests(SqlServerFixture fixture)
         var proposal = AgentProposal.Create(Guid.NewGuid(), AgentKind.Seo, Guid.NewGuid(), "{}").Value;
 
         await AssertCanceledAsync(() => runs.GetByIdAsync(run.Id, canceled));
+        await AssertCanceledAsync(() => runs.GetLatestByIdempotencyKeyAsync(
+            run.WorkspaceId,
+            run.Kind,
+            run.IdempotencyKey,
+            canceled));
         await AssertCanceledAsync(() => runs.AddAsync(run, canceled));
         await AssertCanceledAsync(() => runs.UpdateAsync(run, canceled));
         await AssertCanceledAsync(() => proposals.GetByIdAsync(proposal.Id, canceled));

@@ -196,6 +196,22 @@ HTTP **200** com `Result<UserInitiatedJobDto>` e `Status = Accepted` nos POSTs a
 
 Payload da mensagem: apenas `tenantId` e `jobId`. Parâmetros mínimos ficam em `ParametersJson` no SQL. Inbox por `EventId` impede reexecução do provedor em reentrega.
 
+### 4.7 Corrida de agentes (tenant)
+
+O status vive em `agents.AgentRuns`, não em `messaging.UserInitiatedJobs`. O publicador usa o `messageType` como routing key.
+
+| Item | Valor |
+| :--- | :--- |
+| Tipo / routing key | `agents.run.requested.v1` |
+| Fila | `admetricspro.agents.run-requested` |
+| Consumidor | `AgentRunRequestedConsumer` (`WebApi/Messaging`) → `ExecuteAgentRunCommand` |
+| Payload | `tenantId` e `runId`. Sem token, senha, connection string, prompt ou hash |
+| Prefetch | `Messaging:Consumers:AgentRun:Prefetch` (padrão 1, máx. 4) |
+| Sem `tenantId` | `Messaging.TenantRequired`; dead-letter; não abre `AgentsDbContext` |
+| Ack | `IntegrationResultDisposition`. `Agents.RunNotFound` é acknowledge com inbox |
+| Transitório | `ITransientIntegrationFailure` chama `ScheduleForConsumerRetry` na mesma linha (`Pending` + `NextAttemptAtUtc`), sem inbox |
+| `Messaging__Enabled=false` | Depois do commit da linha nova, `EnqueueAgentRunCommand` envia `ExecuteAgentRunCommand` no processo. A outbox permanece `Pending`. Replay de sucesso e conflito ativo não executam de novo |
+
 ## 5. Fluxo alvo (referência)
 
 ```mermaid

@@ -1,3 +1,4 @@
+using Agents.Domain.Runs;
 using BuildingBlocks.Domain.Primitives;
 
 namespace Agents.Domain;
@@ -24,6 +25,25 @@ public static class AgentsErrors
     /// </summary>
     public static Error DossierNotFound { get; } =
         Error.NotFound("Agents.DossierNotFound", "Não há dossiê vigente para este workspace.");
+
+    /// <summary>
+    /// Erro quando o hash de entrada da chave idempotente está vazio, traz o separador ou passa do teto.
+    /// </summary>
+    public static Error IdempotencyKeyInvalid { get; } =
+        Error.Validation("Agents.IdempotencyKeyInvalid", "A chave idempotente da execução está fora do contrato.");
+
+    /// <summary>
+    /// Cria o conflito de uma execução já ativa para a mesma chave, carregando o identificador existente.
+    /// </summary>
+    /// <param name="runId">Identificador da execução <c>Queued</c> ou <c>Running</c>.</param>
+    /// <returns>Erro <c>Agents.RunInProgress</c> com o <paramref name="runId"/>.</returns>
+    public static AgentRunInProgressError RunInProgress(Guid runId) => new(runId);
+
+    /// <summary>
+    /// Erro quando a execução não existe no banco do tenant.
+    /// </summary>
+    public static Error RunNotFound { get; } =
+        Error.NotFound("Agents.RunNotFound", "A execução do agente não foi localizada.");
 
     /// <summary>
     /// Erro quando a proposta já foi decidida ou substituída e não aceita nova decisão ou sucessora.

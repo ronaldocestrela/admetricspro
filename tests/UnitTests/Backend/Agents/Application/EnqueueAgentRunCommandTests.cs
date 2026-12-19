@@ -1,0 +1,511 @@
+using Agents.Application.Abstractions;
+using Agents.Application.Messaging;
+using Agents.Application.Runs.Commands.EnqueueAgentRun;
+using Agents.Application.Runs.Commands.ExecuteAgentRun;
+using Agents.Domain;
+using Agents.Domain.Dossiers;
+using Agents.Domain.Runs;
+using BuildingBlocks.Application.Messaging;
+using BuildingBlocks.Application.MultiTenancy;
+using BuildingBlocks.Application.Security;
+using BuildingBlocks.Domain.Tenants;
+using BuildingBlocks.Domain.Messaging;
+using BuildingBlocks.Domain.Primitives;
+using BuildingBlocks.Infrastructure.MultiTenancy;
+using FluentAssertions;
+using MediatR;
+using NSubstitute;
+using Xunit;
+
+namespace UnitTests.Backend.Agents.Application;
+
+/// <summary>
+/// Testes do comando que enfileira uma execução com dossiê vigente e outbox na mesma transação.
+/// </summary>
+public sealed class EnqueueAgentRunCommandTests
+{
+    private readonly Guid _workspaceId = Guid.Parse("7c9e6679-7425-40de-944b-e07fc1f90ae7");
+    private readonly Guid _tenantId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private readonly Guid _correlationId = Guid.Parse("3fa85f64-5717-4562-b3fc-2c963f66afa6");
+    private const string InputHash = "dossier-input-hash";
+    private readonly InMemoryClientDossierRepository _dossiers = new();
+    private readonly InMemoryAgentRunRepository _runs = new();
+    private readonly RecordingCommitter _committer = new();
+    private readonly ITenantContextAccessor _tenants = Substitute.For<ITenantContextAccessor>();
+    private readonly IMessagingFeatureGate _messaging = Substitute.For<IMessagingFeatureGate>();
+    private readonly ISender _sender = Substitute.For<ISender>();
+
+    /// <summary>
+    /// Inicializa o tenant resolvido usado pelos caminhos que gravam outbox.
+    /// </summary>
+    public EnqueueAgentRunCommandTests()
+    {
+        _tenants.TenantContext.Returns(TenantContext.Create(_tenantId, null, TenantResolutionSource.Header));
+        _messaging.IsEnabled.Returns(true);
+    }
+
+    /// <summary>
+    /// O comando exige agents.runs.write no workspace informado.
+    /// </summary>
+    [Fact]
+    public void Command_DeveExigirPermissaoAgentsRunsWrite()
+    {
+        var attribute = typeof(EnqueueAgentRunCommand)
+            .GetCustomAttributes(typeof(RequireTenantPermissionAttribute), inherit: true)
+            .Cast<RequireTenantPermissionAttribute>()
+            .Single();
+
+        attribute.Permission.Should().Be(TenantPermission.AgentsRunsWrite);
+        attribute.WorkspaceIdProperty.Should().Be(nameof(EnqueueAgentRunCommand.WorkspaceId));
+    }
+
+    /// <summary>
+    /// Com messaging desligado, a linha nova é executada no processo depois do commit.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoMessagingDesligado_DeveExecutarNoProcessoDepoisDoCommit()
+    {
+        await SeedDossierAsync();
+        _messaging.IsEnabled.Returns(false);
+        _sender.Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var command = call.Arg<ExecuteAgentRunCommand>();
+                var run = _committer.Commits.Single(item => item.Run.Id == command.RunId).Run;
+                run.MarkRunning().IsSuccess.Should().BeTrue();
+                run.Complete().IsSuccess.Should().BeTrue();
+                return Task.FromResult(Result.Success());
+            });
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(AgentRunStatus.Succeeded);
+        await _sender.Received(1).Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
+        _committer.Commits.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Com messaging ligado, o handler não executa a corrida no processo.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoMessagingLigado_NaoDeveExecutarNoProcesso()
+    {
+        await SeedDossierAsync();
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(AgentRunStatus.Queued);
+        await _sender.DidNotReceive().Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Replay de sucesso e conflito ativo não disparam o executor in-process.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoReplayOuConflito_NaoDeveExecutarNoProcesso()
+    {
+        await SeedRunAsync(AgentRunStatus.Succeeded, attempt: 1);
+        _messaging.IsEnabled.Returns(false);
+        var handler = CreateHandler();
+
+        await handler.Handle(ValidCommand(), CancellationToken.None);
+        await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        await _sender.DidNotReceive().Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Workspace vazio falha sem consultar repositório nem gravar outbox.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoWorkspaceVazio_DeveFalharSemRepositorioNemCommit()
+    {
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand() with { WorkspaceId = Guid.Empty }, CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.WorkspaceRequired.Code);
+        _dossiers.GetCalls.Should().Be(0);
+        _runs.GetLatestCalls.Should().Be(0);
+        _committer.Commits.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Hash fora do contrato falha antes de consultar o dossiê ou a corrida.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoHashInvalido_DeveFalharSemRepositorioNemCommit()
+    {
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand() with { InputHash = "ab:c" }, CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.IdempotencyKeyInvalid.Code);
+        _dossiers.GetCalls.Should().Be(0);
+        _runs.GetLatestCalls.Should().Be(0);
+        _committer.Commits.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Sem dossiê vigente e sem corrida anterior, a fila não abre.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoDossieAusente_DeveRetornarDossierNotFoundSemCommit()
+    {
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.DossierNotFound.Code);
+        result.Error.Type.Should().Be(ErrorType.NotFound);
+        _committer.Commits.Should().BeEmpty();
+        _runs.All.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Corrida já enfileirada ou em andamento devolve o mesmo identificador e não abre outra linha.
+    /// </summary>
+    [Theory]
+    [InlineData(AgentRunStatus.Queued)]
+    [InlineData(AgentRunStatus.Running)]
+    public async Task Handle_QuandoChaveAtiva_DeveRetornarRunInProgressComMesmoRunId(AgentRunStatus status)
+    {
+        var existing = await SeedRunAsync(status, attempt: 2);
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Agents.RunInProgress");
+        result.Error.Type.Should().Be(ErrorType.Conflict);
+        var conflict = result.Error.Should().BeOfType<AgentRunInProgressError>().Subject;
+        conflict.RunId.Should().Be(existing.Id);
+        _dossiers.GetCalls.Should().Be(0);
+        _committer.Commits.Should().BeEmpty();
+        _runs.All.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// A linha de maior tentativa decide o conflito, mesmo que uma anterior tenha falhado.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoUltimaTentativaEstaAtiva_DeveDevolverORunIdDela()
+    {
+        await SeedRunAsync(AgentRunStatus.Failed, attempt: 1);
+        var active = await SeedRunAsync(AgentRunStatus.Running, attempt: 4);
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Should().BeOfType<AgentRunInProgressError>().Which.RunId.Should().Be(active.Id);
+        _committer.Commits.Should().BeEmpty();
+        _runs.All.Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// Corrida já sucedida devolve o snapshot e não grava segunda linha nem outbox.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoChaveSuccedida_DeveDevolverSnapshotSemSegundaLinha()
+    {
+        var existing = await SeedRunAsync(AgentRunStatus.Succeeded, attempt: 2);
+        _tenants.TenantContext.Returns(TenantContext.Empty);
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand() with { CorrelationId = Guid.NewGuid() }, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.RunId.Should().Be(existing.Id);
+        result.Value.Status.Should().Be(AgentRunStatus.Succeeded);
+        result.Value.Attempt.Should().Be(2);
+        _dossiers.GetCalls.Should().Be(0);
+        _committer.Commits.Should().BeEmpty();
+        _runs.All.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Corrida falha abre outra tentativa, conserva a anterior e grava outbox só com tenant e run.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoUltimaCorridaFalhou_DeveAbrirNovaTentativaEOutbox()
+    {
+        await SeedDossierAsync();
+        var failed = await SeedRunAsync(AgentRunStatus.Failed, attempt: 2);
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.RunId.Should().NotBe(failed.Id);
+        result.Value.Status.Should().Be(AgentRunStatus.Queued);
+        result.Value.Attempt.Should().Be(3);
+        failed.Status.Should().Be(AgentRunStatus.Failed);
+        failed.Attempt.Should().Be(2);
+
+        _committer.Commits.Should().ContainSingle();
+        var (run, message) = _committer.Commits[0];
+        run.Id.Should().Be(result.Value.RunId);
+        run.Attempt.Should().Be(3);
+        run.CorrelationId.Should().Be(_correlationId);
+        run.IdempotencyKey.Should().Be(ExpectedKey());
+        message.MessageType.Should().Be(AgentsIntegrationMessageTypes.RunRequested);
+        message.TenantId.Should().Be(_tenantId);
+        AssertOutboxHasNoSecrets(message, result.Value.RunId);
+    }
+
+    /// <summary>
+    /// Sem dossiê vigente, uma corrida já falha não autoriza nova tentativa.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoDossieAusenteECorridaFalhou_DeveRetornarDossierNotFound()
+    {
+        var failed = await SeedRunAsync(AgentRunStatus.Failed, attempt: 1);
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.DossierNotFound.Code);
+        failed.Status.Should().Be(AgentRunStatus.Failed);
+        _committer.Commits.Should().BeEmpty();
+        _runs.All.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// A primeira fila exige dossiê vigente, tenant resolvido e uma única linha de outbox.
+    /// </summary>
+    [Fact]
+    public async Task Handle_PrimeiraChamada_DeveEnfileirarTentativa1ComOutbox()
+    {
+        await SeedDossierAsync();
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(AgentRunStatus.Queued);
+        result.Value.Attempt.Should().Be(1);
+        _committer.Commits.Should().ContainSingle();
+        _committer.Commits[0].Run.Id.Should().Be(result.Value.RunId);
+        _committer.Commits[0].Run.Kind.Should().Be(AgentKind.Seo);
+        AssertOutboxHasNoSecrets(_committer.Commits[0].Message, result.Value.RunId);
+    }
+
+    /// <summary>
+    /// Sem tenant resolvido a criação não grava corrida nem outbox.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoTenantAusenteNaCriacao_DeveFalharSemCommit()
+    {
+        await SeedDossierAsync();
+        _tenants.TenantContext.Returns(TenantContext.Empty);
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(MessagingErrors.TenantRequired.Code);
+        _committer.Commits.Should().BeEmpty();
+    }
+
+    private void AssertOutboxHasNoSecrets(IntegrationOutboxMessage message, Guid runId)
+    {
+        var envelope = IntegrationEventEnvelopeSerializer.Deserialize(message.PayloadJson);
+        envelope.IsSuccess.Should().BeTrue(envelope.IsFailure ? envelope.Error.Description : string.Empty);
+        envelope.Value.MessageType.Should().Be(AgentsIntegrationMessageTypes.RunRequested);
+        envelope.Value.CorrelationId.Should().Be(_correlationId);
+        envelope.Value.TenantId.Should().Be(_tenantId);
+        envelope.Value.Payload.TryGetProperty("runId", out var runIdProperty).Should().BeTrue();
+        runIdProperty.GetGuid().Should().Be(runId);
+        envelope.Value.Payload.TryGetProperty("tenantId", out var tenantProperty).Should().BeTrue();
+        tenantProperty.GetGuid().Should().Be(_tenantId);
+        envelope.Value.Payload.EnumerateObject().Select(property => property.Name)
+            .Should().BeEquivalentTo(["tenantId", "runId"]);
+
+        var json = message.PayloadJson;
+        json.Should().NotContain(InputHash);
+        json.Contains("prompt", StringComparison.OrdinalIgnoreCase).Should().BeFalse();
+        json.Contains("token", StringComparison.OrdinalIgnoreCase).Should().BeFalse();
+        json.Contains("connectionString", StringComparison.OrdinalIgnoreCase).Should().BeFalse();
+        json.Contains("password", StringComparison.OrdinalIgnoreCase).Should().BeFalse();
+        json.Contains("apiKey", StringComparison.OrdinalIgnoreCase).Should().BeFalse();
+    }
+
+    private EnqueueAgentRunCommandHandler CreateHandler() =>
+        new(_dossiers, _runs, _committer, _tenants, _messaging, _sender);
+
+    private EnqueueAgentRunCommand ValidCommand() =>
+        new(_workspaceId, AgentKind.Seo, InputHash, _correlationId);
+
+    private string ExpectedKey()
+    {
+        var key = AgentRunIdempotencyKey.Create(_workspaceId, AgentKind.Seo, InputHash);
+        key.IsSuccess.Should().BeTrue();
+        return key.Value;
+    }
+
+    private async Task SeedDossierAsync()
+    {
+        var created = ClientDossier.Create(
+            _workspaceId,
+            "https://cliente.example/oferta",
+            "Consultoria de tráfego pago",
+            "Agências de médio porte no Brasil",
+            5000m,
+            [AcquisitionChannel.MetaAds],
+            "Brasil",
+            "São Paulo",
+            [],
+            [],
+            []);
+        created.IsSuccess.Should().BeTrue();
+        await _dossiers.AddAsync(created.Value, CancellationToken.None);
+    }
+
+    private async Task<AgentRun> SeedRunAsync(AgentRunStatus status, int attempt)
+    {
+        var queued = AgentRun.Queue(_workspaceId, AgentKind.Seo, ExpectedKey(), _correlationId, attempt);
+        queued.IsSuccess.Should().BeTrue();
+        var run = queued.Value;
+        if (status is AgentRunStatus.Running or AgentRunStatus.Succeeded or AgentRunStatus.Failed)
+        {
+            run.MarkRunning().IsSuccess.Should().BeTrue();
+        }
+
+        if (status == AgentRunStatus.Succeeded)
+        {
+            run.Complete().IsSuccess.Should().BeTrue();
+        }
+
+        if (status == AgentRunStatus.Failed)
+        {
+            run.Fail(Error.Failure("Agents.ProposalInvalid", "O payload da proposta veio vazio.")).IsSuccess.Should().BeTrue();
+        }
+
+        await _runs.AddAsync(run, CancellationToken.None);
+        return run;
+    }
+
+    private sealed class RecordingCommitter : IAgentRunEnqueueCommitter
+    {
+        public List<(AgentRun Run, IntegrationOutboxMessage Message)> Commits { get; } = [];
+
+        /// <inheritdoc />
+        public Task<Result> CommitQueuedAsync(
+            AgentRun run,
+            IntegrationOutboxMessage outboxMessage,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Commits.Add((run, outboxMessage));
+            return Task.FromResult(Result.Success());
+        }
+    }
+
+    private sealed class InMemoryAgentRunRepository : IAgentRunRepository
+    {
+        private readonly List<AgentRun> _items = [];
+
+        public int GetLatestCalls { get; private set; }
+
+        public IReadOnlyList<AgentRun> All => _items;
+
+        /// <inheritdoc />
+        public Task<AgentRun?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_items.FirstOrDefault(run => run.Id == id));
+        }
+
+        /// <inheritdoc />
+        public Task<AgentRun?> GetLatestByIdempotencyKeyAsync(
+            Guid workspaceId,
+            AgentKind kind,
+            string idempotencyKey,
+            CancellationToken cancellationToken = default)
+        {
+            GetLatestCalls++;
+            cancellationToken.ThrowIfCancellationRequested();
+            var latest = _items
+                .Where(run => run.WorkspaceId == workspaceId && run.Kind == kind && run.IdempotencyKey == idempotencyKey)
+                .OrderByDescending(run => run.Attempt)
+                .ThenByDescending(run => run.QueuedAtUtc)
+                .FirstOrDefault();
+            return Task.FromResult(latest);
+        }
+
+        /// <inheritdoc />
+        public Task AddAsync(AgentRun run, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _items.Add(run);
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task UpdateAsync(AgentRun run, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task<int> CountByWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_items.Count(run => run.WorkspaceId == workspaceId));
+        }
+    }
+
+    private sealed class InMemoryClientDossierRepository : IClientDossierRepository
+    {
+        private readonly List<ClientDossier> _items = [];
+
+        public int GetCalls { get; private set; }
+
+        /// <inheritdoc />
+        public Task<ClientDossier?> GetCurrentByWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+        {
+            GetCalls++;
+            cancellationToken.ThrowIfCancellationRequested();
+            ClientDossier? current = null;
+            foreach (var item in _items)
+            {
+                if (item.WorkspaceId != workspaceId || item.Status != DossierStatus.Current)
+                {
+                    continue;
+                }
+
+                if (current is null || item.Version > current.Version)
+                {
+                    current = item;
+                }
+            }
+
+            return Task.FromResult(current);
+        }
+
+        /// <inheritdoc />
+        public Task AddAsync(ClientDossier dossier, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _items.Add(dossier);
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task UpdateAsync(ClientDossier dossier, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }
+    }
+}

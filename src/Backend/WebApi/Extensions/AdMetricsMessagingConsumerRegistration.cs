@@ -28,6 +28,7 @@ public static class AdMetricsMessagingConsumerRegistration
         bus.AddConsumer<SocialPostImageJobConsumer>();
         bus.AddConsumer<AnalyticsReportJobConsumer>();
         bus.AddConsumer<BulkCampaignJobConsumer>();
+        bus.AddConsumer<AgentRunRequestedConsumer>();
     }
 
     /// <summary>
@@ -45,6 +46,8 @@ public static class AdMetricsMessagingConsumerRegistration
         var ingestionPrefetch = (ushort)Math.Clamp((int)ingestionOptions.Prefetch, 1, 4);
         var organicPublishOptions = context.GetRequiredService<Microsoft.Extensions.Options.IOptions<OrganicPublishConsumerOptions>>().Value;
         var organicPrefetch = (ushort)Math.Clamp((int)organicPublishOptions.Prefetch, 1, 4);
+        var agentRunOptions = context.GetRequiredService<Microsoft.Extensions.Options.IOptions<AgentRunConsumerOptions>>().Value;
+        var agentRunPrefetch = (ushort)Math.Clamp((int)agentRunOptions.Prefetch, 1, 4);
 
         cfg.ReceiveEndpoint(CatalogEmailIntegrationConsumer.ConsumerName, endpoint =>
         {
@@ -195,6 +198,18 @@ public static class AdMetricsMessagingConsumerRegistration
                 bind.RoutingKey = UserInitiatedJobIntegrationMessageTypes.BulkCampaignMutation;
             });
             endpoint.ConfigureConsumer<BulkCampaignJobConsumer>(context);
+        });
+
+        cfg.ReceiveEndpoint(AgentRunRequestedConsumer.ConsumerName, endpoint =>
+        {
+            endpoint.PrefetchCount = agentRunPrefetch;
+            endpoint.ConfigureConsumeTopology = false;
+            endpoint.Bind("admetricspro.integration", bind =>
+            {
+                bind.ExchangeType = "topic";
+                bind.RoutingKey = Agents.Application.Messaging.AgentsIntegrationMessageTypes.RunRequested;
+            });
+            endpoint.ConfigureConsumer<AgentRunRequestedConsumer>(context);
         });
     }
 }

@@ -639,4 +639,82 @@ public sealed class TenantPermissionEvaluatorTests
         result.IsSuccess.Should().BeTrue();
         result.Value.AllPermissions.Should().Contain("AgentsDossierWrite");
     }
+
+    /// <summary>
+    /// Valida que a permissão AgentsRunsWrite (alias agents.runs.write) está no catálogo, com valor estável.
+    /// </summary>
+    [Fact]
+    public void AgentsRunsWrite_DeveExistirNoEnumTenantPermission()
+    {
+        Enum.IsDefined(typeof(TenantPermission), TenantPermission.AgentsRunsWrite).Should().BeTrue();
+        ((int)TenantPermission.AgentsRunsWrite).Should().Be(18);
+    }
+
+    /// <summary>
+    /// Valida que os papéis de gestão incluem AgentsRunsWrite.
+    /// </summary>
+    [Theory]
+    [InlineData(TenantRole.Owner)]
+    [InlineData(TenantRole.Admin)]
+    [InlineData(TenantRole.SquadLeader)]
+    [InlineData(TenantRole.MediaManager)]
+    public void GetPermissionsForRole_DeveIncluirAgentsRunsWrite(TenantRole role)
+    {
+        var permissions = _evaluator.GetPermissionsForRole(role);
+        permissions.Should().Contain(TenantPermission.AgentsRunsWrite);
+    }
+
+    /// <summary>
+    /// Valida que Analyst e Guest não enfileiram corrida.
+    /// </summary>
+    [Theory]
+    [InlineData(TenantRole.Analyst)]
+    [InlineData(TenantRole.Guest)]
+    public void GetPermissionsForRole_NaoDeveIncluirAgentsRunsWriteParaLeitura(TenantRole role)
+    {
+        var permissions = _evaluator.GetPermissionsForRole(role);
+        permissions.Should().NotContain(TenantPermission.AgentsRunsWrite);
+    }
+
+    /// <summary>
+    /// Valida isolamento de carteira para AgentsRunsWrite no MediaManager.
+    /// </summary>
+    [Fact]
+    public async Task HasPermission_AgentsRunsWrite_QuandoMediaManager_DeveRespeitarCarteira()
+    {
+        var userId = Guid.NewGuid();
+        var workspaceIn = Guid.NewGuid();
+        var workspaceOut = Guid.NewGuid();
+        var user = TenantUser.Create(userId, "Gestor", "m@test.com", null, "hash", TenantRole.MediaManager).Value;
+        _userRepository.GetByIdAsync(userId, Arg.Any<CancellationToken>()).Returns(user);
+        _portfolioService.HasAccessToWorkspaceAsync(userId, workspaceIn, Arg.Any<CancellationToken>())
+            .Returns(Result<bool>.Success(true));
+        _portfolioService.HasAccessToWorkspaceAsync(userId, workspaceOut, Arg.Any<CancellationToken>())
+            .Returns(Result<bool>.Success(false));
+
+        var allowed = await _evaluator.HasPermissionAsync(
+            userId,
+            TenantPermission.AgentsRunsWrite,
+            new PermissionContext(WorkspaceId: workspaceIn));
+        var blocked = await _evaluator.HasPermissionAsync(
+            userId,
+            TenantPermission.AgentsRunsWrite,
+            new PermissionContext(WorkspaceId: workspaceOut));
+
+        allowed.Value.Should().BeTrue();
+        blocked.Value.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Valida que a matriz RBAC exposta pela API inclui AgentsRunsWrite em allPermissions.
+    /// </summary>
+    [Fact]
+    public async Task GetTenantRbacMatrix_DeveIncluirAgentsRunsWriteEmAllPermissions()
+    {
+        var handler = new GetTenantRbacMatrixQueryHandler(_evaluator);
+        var result = await handler.Handle(new GetTenantRbacMatrixQuery(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AllPermissions.Should().Contain("AgentsRunsWrite");
+    }
 }

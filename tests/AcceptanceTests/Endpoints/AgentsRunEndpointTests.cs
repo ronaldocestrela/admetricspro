@@ -1,0 +1,346 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using Agents.Application.Abstractions;
+using Agents.Application.Messaging;
+using Agents.Application.Runs.DTOs;
+using Agents.Domain;
+using Agents.Domain.Dossiers;
+using Agents.Domain.Runs;
+using BuildingBlocks.Application.Messaging;
+using BuildingBlocks.Domain.Messaging;
+using BuildingBlocks.Domain.Primitives;
+using BuildingBlocks.Domain.Tenants;
+using FluentAssertions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using WebApi.Controllers.v1;
+using Xunit;
+
+namespace AcceptanceTests.Endpoints;
+
+/// <summary>
+/// Testes de aceitação para POST /api/v1/agents/runs (Subfase 3.2.3).
+/// </summary>
+public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory<Program>>
+{
+    private readonly WebApplicationFactory<Program> _factory;
+    private static readonly Guid TestTenantId = Guid.NewGuid();
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private const string JwtTestKey = "agents-run-test-jwt-key-minimum-32-characters!!";
+
+    /// <summary>
+    /// Inicializa a suíte com a fábrica Web.
+    /// </summary>
+    /// <param name="factory">Fábrica de aplicação.</param>
+    public AgentsRunEndpointTests(WebApplicationFactory<Program> factory)
+    {
+        _factory = factory;
+    }
+
+    /// <summary>
+    /// Sem autenticação o POST retorna 401.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WithoutAuthentication_ShouldReturnUnauthorized()
+    {
+        var client = _factory.CreateClient();
+        var response = await client.PostAsync("/api/v1/agents/runs", JsonContent(ValidBody(Guid.NewGuid())));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be("Auth.Unauthorized");
+    }
+
+    /// <summary>
+    /// Sem agents.runs.write o POST retorna 403.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WithoutPermission_ShouldReturnForbidden()
+    {
+        var client = CreateClient(allowWrite: false);
+        var response = await client.PostAsync("/api/v1/agents/runs", JsonContent(ValidBody(Guid.NewGuid())));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    /// <summary>
+    /// Workspace vazio retorna 400 Agents.WorkspaceRequired.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WhenWorkspaceEmpty_ShouldReturnBadRequest()
+    {
+        var client = CreateClient(allowWrite: true);
+        var response = await client.PostAsync("/api/v1/agents/runs", JsonContent(ValidBody(Guid.Empty)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be(AgentsErrors.WorkspaceRequired.Code);
+    }
+
+    /// <summary>
+    /// Sem dossiê vigente retorna 404 Agents.DossierNotFound.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WhenDossierMissing_ShouldReturnNotFound()
+    {
+        var client = CreateClient(allowWrite: true);
+        var response = await client.PostAsync("/api/v1/agents/runs", JsonContent(ValidBody(Guid.NewGuid())));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be(AgentsErrors.DossierNotFound.Code);
+    }
+
+    /// <summary>
+    /// Corrida ativa da mesma chave retorna 409 Agents.RunInProgress.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WhenRunInProgress_ShouldReturnConflict()
+    {
+        var workspaceId = Guid.NewGuid();
+        var host = CreateHost(allowWrite: true, seedDossier: true, seedActiveRun: true, workspaceId);
+        var client = host.Client;
+        var response = await client.PostAsync("/api/v1/agents/runs", JsonContent(ValidBody(workspaceId)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be("Agents.RunInProgress");
+        envelope.Error.Should().BeOfType<AgentRunInProgressError>().Which.RunId.Should().Be(host.ActiveRunId);
+    }
+
+    /// <summary>
+    /// Com dossiê vigente o POST devolve 200 com runId e status Queued.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WhenDossierExists_ShouldReturnQueuedRun()
+    {
+        var workspaceId = Guid.NewGuid();
+        var client = CreateHost(allowWrite: true, seedDossier: true, seedActiveRun: false, workspaceId).Client;
+        var response = await client.PostAsync("/api/v1/agents/runs", JsonContent(ValidBody(workspaceId)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions);
+        envelope!.IsSuccess.Should().BeTrue();
+        envelope.Value.RunId.Should().NotBe(Guid.Empty);
+        envelope.Value.Status.Should().Be(AgentRunStatus.Queued);
+        envelope.Value.Attempt.Should().Be(1);
+    }
+
+    /// <summary>
+    /// O POST declara EndpointSummary e os status HTTP do contrato.
+    /// </summary>
+    [Fact]
+    public void EnqueueRun_ShouldDeclareOpenApiAttributes()
+    {
+        var method = typeof(AgentsController).GetMethod(nameof(AgentsController.EnqueueRun));
+        method.Should().NotBeNull();
+        method!.GetCustomAttributes<EndpointSummaryAttribute>().Should().NotBeEmpty();
+        var produces = method.GetCustomAttributes<ProducesResponseTypeAttribute>().ToList();
+        produces.Should().Contain(attribute => attribute.StatusCode == StatusCodes.Status200OK);
+        produces.Should().Contain(attribute => attribute.StatusCode == StatusCodes.Status400BadRequest);
+        produces.Should().Contain(attribute => attribute.StatusCode == StatusCodes.Status401Unauthorized);
+        produces.Should().Contain(attribute => attribute.StatusCode == StatusCodes.Status403Forbidden);
+        produces.Should().Contain(attribute => attribute.StatusCode == StatusCodes.Status404NotFound);
+        produces.Should().Contain(attribute => attribute.StatusCode == StatusCodes.Status409Conflict);
+    }
+
+    private HttpClient CreateClient(bool allowWrite) =>
+        CreateHost(allowWrite, seedDossier: false, seedActiveRun: false, Guid.NewGuid()).Client;
+
+    private RunHost CreateHost(bool allowWrite, bool seedDossier, bool seedActiveRun, Guid workspaceId)
+    {
+        var dossiers = new InMemoryClientDossierRepository();
+        var runs = new InMemoryAgentRunRepository();
+        Guid activeRunId = Guid.Empty;
+        if (seedDossier)
+        {
+            var dossier = ClientDossier.Create(
+                workspaceId,
+                "https://cliente.example/oferta",
+                "Consultoria",
+                "Agências",
+                1000m,
+                [AcquisitionChannel.MetaAds],
+                "Brasil",
+                null,
+                [],
+                [],
+                []).Value;
+            dossiers.AddAsync(dossier, CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        if (seedActiveRun)
+        {
+            var key = AgentRunIdempotencyKey.Create(workspaceId, AgentKind.Seo, "hash-1").Value;
+            var run = AgentRun.Queue(workspaceId, AgentKind.Seo, key, Guid.NewGuid()).Value;
+            activeRunId = run.Id;
+            runs.AddAsync(run, CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        var client = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["TenantJwt:SecretKey"] = JwtTestKey,
+                    ["Messaging:Enabled"] = "true",
+                }));
+            builder.ConfigureServices(services =>
+            {
+                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(_ =>
+                    new TestPermissionEvaluator(allowWrite));
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddSingleton(dossiers);
+                services.AddSingleton(runs);
+                services.AddScoped<IClientDossierRepository>(_ => dossiers);
+                services.AddScoped<IAgentRunRepository>(_ => runs);
+                services.AddScoped<IAgentRunEnqueueCommitter, RecordingCommitter>();
+                services.AddSingleton<IMessagingFeatureGate, EnabledMessagingGate>();
+            });
+        }).CreateClient();
+
+        client.DefaultRequestHeaders.Add("X-Tenant-Id", TestTenantId.ToString());
+        client.DefaultRequestHeaders.Authorization = new("Bearer", CreateJwt());
+        return new RunHost(client, activeRunId);
+    }
+
+    private static object ValidBody(Guid workspaceId) => new
+    {
+        workspaceId,
+        agentKind = "Seo",
+        inputHash = "hash-1",
+        correlationId = Guid.NewGuid(),
+    };
+
+    private static StringContent JsonContent(object body) =>
+        new(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+
+    private static string CreateJwt() => new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+        issuer: "AdMetricsPro.Tenants",
+        audience: "AdMetricsPro.ClientApp",
+        claims:
+        [
+            new Claim("sub", Guid.NewGuid().ToString()),
+            new Claim("tenant_id", TestTenantId.ToString())
+        ],
+        expires: DateTime.UtcNow.AddMinutes(10),
+        signingCredentials: new SigningCredentials(
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(JwtTestKey)),
+            SecurityAlgorithms.HmacSha256)));
+
+    private sealed record RunHost(HttpClient Client, Guid ActiveRunId);
+
+    private sealed class EnabledMessagingGate : IMessagingFeatureGate
+    {
+        public bool IsEnabled => true;
+    }
+
+    private sealed class RecordingCommitter : IAgentRunEnqueueCommitter
+    {
+        public Task<Result> CommitQueuedAsync(
+            AgentRun run,
+            IntegrationOutboxMessage outboxMessage,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(Result.Success());
+        }
+    }
+
+    private sealed class TestPermissionEvaluator(bool allowWrite) : Tenants.Application.Rbac.Services.IPermissionEvaluator
+    {
+        public Task<Result<bool>> HasPermissionAsync(
+            Guid userId,
+            TenantPermission permission,
+            Tenants.Application.Rbac.Models.PermissionContext? context = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<bool>.Success(permission == TenantPermission.AgentsRunsWrite && allowWrite));
+
+        public IReadOnlySet<TenantPermission> GetPermissionsForRole(TenantRole role) =>
+            new HashSet<TenantPermission>();
+
+        public Task<Result<IReadOnlySet<TenantPermission>>> GetPermissionsForUserAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlySet<TenantPermission>>.Success(new HashSet<TenantPermission>()));
+    }
+
+    private sealed class TestPortfolio : Tenants.Application.Squads.Services.IUserPortfolioService
+    {
+        public Task<Result<bool>> HasAccessToWorkspaceAsync(Guid userId, Guid workspaceId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<bool>.Success(true));
+
+        public Task<Result<IReadOnlyList<Guid>>> GetAccessibleWorkspaceIdsAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<Guid>>.Success(Array.Empty<Guid>()));
+    }
+
+    private sealed class InMemoryClientDossierRepository : IClientDossierRepository
+    {
+        private readonly List<ClientDossier> _items = [];
+
+        public Task<ClientDossier?> GetCurrentByWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_items.FirstOrDefault(item =>
+                item.WorkspaceId == workspaceId && item.Status == DossierStatus.Current));
+        }
+
+        public Task AddAsync(ClientDossier dossier, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _items.Add(dossier);
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateAsync(ClientDossier dossier, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class InMemoryAgentRunRepository : IAgentRunRepository
+    {
+        private readonly List<AgentRun> _items = [];
+
+        public Task<AgentRun?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_items.FirstOrDefault(run => run.Id == id));
+        }
+
+        public Task<AgentRun?> GetLatestByIdempotencyKeyAsync(
+            Guid workspaceId,
+            AgentKind kind,
+            string idempotencyKey,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_items
+                .Where(run => run.WorkspaceId == workspaceId && run.Kind == kind && run.IdempotencyKey == idempotencyKey)
+                .OrderByDescending(run => run.Attempt)
+                .FirstOrDefault());
+        }
+
+        public Task AddAsync(AgentRun run, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _items.Add(run);
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateAsync(AgentRun run, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<int> CountByWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_items.Count(run => run.WorkspaceId == workspaceId));
+        }
+    }
+}

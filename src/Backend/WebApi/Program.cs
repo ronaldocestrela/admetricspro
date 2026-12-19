@@ -76,6 +76,8 @@ builder.Services.Configure<WebApi.Configuration.IngestionReactionsConsumerOption
     builder.Configuration.GetSection(WebApi.Configuration.IngestionReactionsConsumerOptions.SectionName));
 builder.Services.Configure<WebApi.Configuration.OrganicPublishConsumerOptions>(
     builder.Configuration.GetSection(WebApi.Configuration.OrganicPublishConsumerOptions.SectionName));
+builder.Services.Configure<WebApi.Configuration.AgentRunConsumerOptions>(
+    builder.Configuration.GetSection(WebApi.Configuration.AgentRunConsumerOptions.SectionName));
 builder.Services.AddScoped<WebApi.Background.IConnectedAdAccountMetaSyncExecutor, WebApi.Background.ConnectedAdAccountMetaSyncExecutor>();
 if (MessagingHostRolePolicy.ShouldRegisterMassTransitConsumers(messagingHostRole))
 {

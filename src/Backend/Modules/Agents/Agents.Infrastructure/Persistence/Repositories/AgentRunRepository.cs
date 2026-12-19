@@ -36,6 +36,30 @@ public sealed class AgentRunRepository : IAgentRunRepository
     }
 
     /// <inheritdoc />
+    public async Task<AgentRun?> GetLatestByIdempotencyKeyAsync(
+        Guid workspaceId,
+        AgentKind kind,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var contextResult = await _contextAccessor.GetDbContextAsync(cancellationToken);
+        if (contextResult.IsFailure)
+        {
+            return null;
+        }
+
+        return await contextResult.Value.AgentRuns
+            .AsNoTracking()
+            .Where(run => run.WorkspaceId == workspaceId
+                && run.Kind == kind
+                && run.IdempotencyKey == idempotencyKey)
+            .OrderByDescending(run => run.Attempt)
+            .ThenByDescending(run => run.QueuedAtUtc)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task AddAsync(AgentRun run, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

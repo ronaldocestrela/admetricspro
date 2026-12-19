@@ -56,6 +56,9 @@ public sealed class AgentsDbContextTests(SqlServerFixture fixture)
 
         var tables = await ReadTableNamesAsync(connectionA, "agents");
         tables.Should().Contain(["AgentRuns", "AgentProposals", "ApprovalDecisions", "ClientDossiers"]);
+        tables.Should().NotContain("IntegrationOutboxMessages");
+        (await ReadTableNamesAsync(connectionA, "messaging"))
+            .Should().NotContain("IntegrationOutboxMessages");
         (await ReadTableNamesAsync(connectionA, "dbo"))
             .Should().NotContain(["AgentRuns", "AgentProposals", "ApprovalDecisions", "ClientDossiers"]);
 

@@ -16,6 +16,20 @@ public interface IAgentRunRepository
     Task<AgentRun?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Obtém a execução de maior tentativa para a chave idempotente no workspace e no kind.
+    /// </summary>
+    /// <param name="workspaceId">Identificador do workspace.</param>
+    /// <param name="kind">Tipo de agente.</param>
+    /// <param name="idempotencyKey">Chave já composta.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A execução mais recente da chave, ou <c>null</c> se não houver.</returns>
+    Task<AgentRun?> GetLatestByIdempotencyKeyAsync(
+        Guid workspaceId,
+        AgentKind kind,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Adiciona uma execução ao contexto.
     /// </summary>
     /// <param name="run">Agregado a persistir.</param>

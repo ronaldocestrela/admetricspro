@@ -89,5 +89,10 @@ public enum TenantPermission
     /// <summary>
     /// Gravação do dossiê do cliente no módulo Agents (alias de produto: agents.dossier.write).
     /// </summary>
-    AgentsDossierWrite = 17
+    AgentsDossierWrite = 17,
+
+    /// <summary>
+    /// Enfileirar uma execução de agente (alias de produto: agents.runs.write).
+    /// </summary>
+    AgentsRunsWrite = 18
 }

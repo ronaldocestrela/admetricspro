@@ -1,10 +1,13 @@
 using Agents.Application.Dossiers.Commands.UpsertClientDossier;
 using Agents.Application.Dossiers.DTOs;
 using Agents.Application.Dossiers.Queries.GetClientDossier;
+using Agents.Application.Runs.Commands.EnqueueAgentRun;
+using Agents.Application.Runs.DTOs;
 using Agents.Application.Status.DTOs;
 using Agents.Application.Status.Queries.GetAgentsModuleStatus;
 using Agents.Domain;
 using Agents.Domain.Dossiers;
+using Agents.Domain.Runs;
 using BuildingBlocks.Domain.Primitives;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -131,6 +134,49 @@ public sealed class AgentsController : ControllerBase
         return Map(result);
     }
 
+    /// <summary>
+    /// Enfileira uma execução de agente para o workspace informado.
+    /// </summary>
+    /// <param name="request">Workspace, kind, hash e correlação opcional.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Identificador e status da execução, ou falha de contrato, autorização ou conflito.</returns>
+    [HttpPost("runs")]
+    [EndpointSummary("Enfileira uma execução de agente")]
+    [ProducesResponseType(typeof(Result<EnqueueAgentRunDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<EnqueueAgentRunDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<EnqueueAgentRunDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<EnqueueAgentRunDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<EnqueueAgentRunDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<EnqueueAgentRunDto>), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<Result<EnqueueAgentRunDto>>> EnqueueRun(
+        [FromBody] EnqueueAgentRunRequest? request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null || request.WorkspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<EnqueueAgentRunDto>.Failure(AgentsErrors.WorkspaceRequired));
+        }
+
+        if (string.IsNullOrWhiteSpace(request.AgentKind)
+            || !Enum.TryParse(request.AgentKind, ignoreCase: false, out AgentKind kind)
+            || !Enum.IsDefined(kind))
+        {
+            return BadRequest(Result<EnqueueAgentRunDto>.Failure(AgentsErrors.IdempotencyKeyInvalid));
+        }
+
+        var result = await _sender.Send(
+            new EnqueueAgentRunCommand(
+                request.WorkspaceId,
+                kind,
+                request.InputHash,
+                request.CorrelationId is null || request.CorrelationId == Guid.Empty
+                    ? Guid.NewGuid()
+                    : request.CorrelationId.Value),
+            cancellationToken);
+
+        return Map(result);
+    }
+
     private static Result<IReadOnlyList<AcquisitionChannel>> ParseChannels(IReadOnlyList<string>? channels)
     {
         if (channels is null)
@@ -166,6 +212,7 @@ public sealed class AgentsController : ControllerBase
             ErrorType.Unauthorized => Unauthorized(result),
             ErrorType.Forbidden => StatusCode(StatusCodes.Status403Forbidden, result),
             ErrorType.NotFound => NotFound(result),
+            ErrorType.Conflict => Conflict(result),
             _ => BadRequest(result)
         };
     }

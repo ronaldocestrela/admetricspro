@@ -44,6 +44,9 @@ public sealed class TenantSidebarTests : BunitTestBase
         // 5. Configurações White-Label
         var whiteLabelLink = cut.Find("a[href='settings/white-label']");
         whiteLabelLink.TextContent.Should().Contain("Configurações White-Label");
+
+        var dossierLink = cut.Find("a[href='agents/dossier']");
+        dossierLink.TextContent.Should().Contain("Dossiê do cliente");
     }
 
     /// <summary>

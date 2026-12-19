@@ -1,5 +1,7 @@
 using System.Reflection;
 using Agents.Application.Abstractions;
+using Agents.Application.Runs;
+using Agents.Domain.Runs;
 using Agents.Infrastructure.Persistence;
 using Agents.Infrastructure.Persistence.Repositories;
 using BuildingBlocks.Application.DependencyInjection;
@@ -25,6 +27,7 @@ public static class AgentsModuleServiceExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
+        AgentRunInProgressErrorJsonRegistration.Register();
         services.AddMessaging(Assembly.Load(new AssemblyName("Agents.Application")));
 
         services.AddScoped<AgentsDbContextFactory>();
@@ -35,6 +38,8 @@ public static class AgentsModuleServiceExtensions
         services.AddScoped<IAgentProposalRepository, AgentProposalRepository>();
         services.AddScoped<IClientDossierRepository, ClientDossierRepository>();
         services.AddScoped<IAgentsUnitOfWork, AgentsUnitOfWork>();
+        services.AddScoped<IAgentRunEnqueueCommitter, AgentRunEnqueueCommitter>();
+        services.AddScoped<IAgentRunExecutor, FakeAgentRunExecutor>();
         services.AddScoped<IAgentsSchemaMigrator, AgentsSchemaMigrator>();
 
         return services;
