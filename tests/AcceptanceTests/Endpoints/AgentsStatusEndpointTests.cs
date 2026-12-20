@@ -208,6 +208,9 @@ public sealed class AgentsStatusEndpointTests : IClassFixture<WebApplicationFact
         public Task<AgentProposal?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult<AgentProposal?>(null);
 
+        public Task<AgentProposal?> GetByRunIdAsync(Guid runId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<AgentProposal?>(null);
+
         public Task AddAsync(AgentProposal proposal, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 

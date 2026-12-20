@@ -37,6 +37,24 @@ public sealed class AgentProposalRepository : IAgentProposalRepository
     }
 
     /// <inheritdoc />
+    public async Task<AgentProposal?> GetByRunIdAsync(Guid runId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var contextResult = await _contextAccessor.GetDbContextAsync(cancellationToken);
+        if (contextResult.IsFailure)
+        {
+            return null;
+        }
+
+        return await contextResult.Value.AgentProposals
+            .AsNoTracking()
+            .Include(proposal => proposal.Decision)
+            .Where(proposal => proposal.RunId == runId)
+            .OrderByDescending(proposal => proposal.Version)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task AddAsync(AgentProposal proposal, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

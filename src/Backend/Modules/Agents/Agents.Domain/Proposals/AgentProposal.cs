@@ -6,7 +6,7 @@ using BuildingBlocks.Domain.Primitives;
 namespace Agents.Domain.Proposals;
 
 /// <summary>
-/// Proposta versionada produzida por uma execução. O payload é JSON opaco nesta fase.
+/// Proposta versionada produzida por uma execução. O payload permanece JSON opaco no agregado; o gate da Application recusa vazio antes da fábrica.
 /// </summary>
 public sealed class AgentProposal : AggregateRoot<Guid>
 {

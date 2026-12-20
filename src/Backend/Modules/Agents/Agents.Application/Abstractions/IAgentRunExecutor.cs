@@ -10,10 +10,10 @@ namespace Agents.Application.Abstractions;
 public interface IAgentRunExecutor
 {
     /// <summary>
-    /// Executa a corrida e devolve sucesso ou falha de negócio ou transitória.
+    /// Executa a corrida e devolve o JSON candidato da proposta, ou falha de negócio ou transitória.
     /// </summary>
     /// <param name="run">Execução já persistida, em <c>Running</c>.</param>
     /// <param name="cancellationToken">Token de cancelamento.</param>
-    /// <returns>Sucesso, falha permanente ou <see cref="ITransientIntegrationFailure"/>.</returns>
-    Task<Result> ExecuteAsync(AgentRun run, CancellationToken cancellationToken = default);
+    /// <returns>JSON candidato, falha permanente ou <see cref="ITransientIntegrationFailure"/>.</returns>
+    Task<Result<string>> ExecuteAsync(AgentRun run, CancellationToken cancellationToken = default);
 }

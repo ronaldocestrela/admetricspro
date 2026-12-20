@@ -16,6 +16,14 @@ public interface IAgentProposalRepository
     Task<AgentProposal?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Obtém a proposta de maior versão originada pela execução informada.
+    /// </summary>
+    /// <param name="runId">Identificador da execução de origem.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A proposta de maior versão da corrida, ou <c>null</c> se não existir.</returns>
+    Task<AgentProposal?> GetByRunIdAsync(Guid runId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Adiciona uma proposta ao contexto.
     /// </summary>
     /// <param name="proposal">Agregado a persistir.</param>

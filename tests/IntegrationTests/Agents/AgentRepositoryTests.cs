@@ -73,6 +73,15 @@ public sealed class AgentRepositoryTests(SqlServerFixture fixture)
         pending.Decision.Should().BeNull();
         pending.PayloadJson.Should().Be("""{"ok":true}""");
 
+        var byRun = await scope.Proposals.GetByRunIdAsync(proposal.RunId, CancellationToken.None);
+        byRun.Should().NotBeNull();
+        byRun!.Id.Should().Be(proposal.Id);
+        byRun.Status.Should().Be(ProposalStatus.PendingApproval);
+        byRun.Version.Should().Be(1);
+
+        var missingRun = await scope.Proposals.GetByRunIdAsync(Guid.NewGuid(), CancellationToken.None);
+        missingRun.Should().BeNull();
+
         var decidedAtUtc = new DateTime(2026, 12, 16, 18, 0, 0, DateTimeKind.Utc);
         var userId = Guid.NewGuid();
         var decision = pending.Approve(userId, decidedAtUtc, "segue");
@@ -211,6 +220,7 @@ public sealed class AgentRepositoryTests(SqlServerFixture fixture)
         await AssertCanceledAsync(() => runs.AddAsync(run, canceled));
         await AssertCanceledAsync(() => runs.UpdateAsync(run, canceled));
         await AssertCanceledAsync(() => proposals.GetByIdAsync(proposal.Id, canceled));
+        await AssertCanceledAsync(() => proposals.GetByRunIdAsync(proposal.RunId, canceled));
         await AssertCanceledAsync(() => proposals.AddAsync(proposal, canceled));
         await AssertCanceledAsync(() => proposals.UpdateAsync(proposal, canceled));
         await AssertCanceledAsync(() => runs.CountByWorkspaceAsync(Guid.NewGuid(), canceled));

@@ -1,4 +1,5 @@
 using Agents.Application.Messaging;
+using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
 using Agents.Infrastructure.DependencyInjection;
 using Agents.Infrastructure.Persistence;
@@ -142,6 +143,13 @@ public sealed class AgentRunRequestedCircuitTests(SqlServerFixture sqlFixture, R
             {
                 var persisted = await verify.AgentRuns.AsNoTracking().SingleAsync(item => item.Id == run.Id);
                 persisted.Status.Should().Be(AgentRunStatus.Succeeded);
+
+                var proposal = await verify.AgentProposals.AsNoTracking().SingleAsync(item => item.RunId == run.Id);
+                proposal.Status.Should().Be(ProposalStatus.PendingApproval);
+                proposal.Version.Should().Be(1);
+                proposal.WorkspaceId.Should().Be(run.WorkspaceId);
+                proposal.Kind.Should().Be(run.Kind);
+                proposal.PayloadJson.Should().Be("""{"schema":"agents.fake.v1"}""");
             }
 
             await using var operationalVerify = CreateOperationalContext(tenantConnection);
@@ -171,6 +179,8 @@ public sealed class AgentRunRequestedCircuitTests(SqlServerFixture sqlFixture, R
             await using var afterRedelivery = new AgentsDbContext(AgentsDbContext.CreateOptions(tenantConnection));
             (await afterRedelivery.AgentRuns.AsNoTracking().SingleAsync(item => item.Id == run.Id))
                 .Status.Should().Be(AgentRunStatus.Succeeded);
+            (await afterRedelivery.AgentProposals.AsNoTracking().CountAsync(item => item.RunId == run.Id))
+                .Should().Be(1);
         }
         finally
         {

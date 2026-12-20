@@ -4,7 +4,7 @@
 
 O bounded context **Agents** é a plataforma compartilhada dos agentes de aquisição. Ele guarda dossiê, execução, proposta, aprovação, handoff e cota. Os donos atuais permanecem nos seus módulos: ideias, posts, imagens e vídeos em **SocialPublishing**; campanhas em **Integrations**; métricas em **Analytics**. Estratégia é agregado de Agents porque é o artefato que os outros agentes citam.
 
-O módulo persiste execução, proposta, decisão e dossiê no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. O executor desta fase é o agente falso, que só marca sucesso. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha.
+O módulo persiste execução, proposta, decisão e dossiê no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha.
 
 Stack e limites (detalhados no ADR 0055):
 
@@ -14,11 +14,11 @@ Stack e limites (detalhados no ADR 0055):
 - `Agents.Infrastructure` referencia `Agents.Application` e `BuildingBlocks.Infrastructure`.
 - `WebApi` referencia Application e Infrastructure e chama `AddAgentsModule` uma vez. `WebApp` referencia `Agents.Application` para o dossiê. `WebApp` e `BackofficeApp` não referenciam `Agents.Infrastructure`.
 
-`AddAgentsModule` registra o pipeline MediatR (`AddMessaging`) do assembly `Agents.Application`, o `AgentsDbContext`, os repositórios, o `IAgentsUnitOfWork`, o `IAgentRunEnqueueCommitter`, o `IAgentRunExecutor` (`FakeAgentRunExecutor`) e o `IAgentsSchemaMigrator`. Não registra hosted service nem cliente de modelo. O host aplica a migração no provisionamento e no startup, no mesmo laço do Social Publishing. Master não referencia repositório de Agents.
+`AddAgentsModule` registra o pipeline MediatR (`AddMessaging`) do assembly `Agents.Application`, o `AgentsDbContext`, os repositórios, o `IAgentsUnitOfWork`, o `IAgentRunEnqueueCommitter`, o `IAgentRunExecutor` (`FakeAgentRunExecutor`), o `IProposalGateRegistry` com o gate genérico para os dez kinds e o `IAgentsSchemaMigrator`. Não registra hosted service nem cliente de modelo. O host aplica a migração no provisionamento e no startup, no mesmo laço do Social Publishing. Master não referencia repositório de Agents.
 
 ## 2. Catálogo de erros de negócio
 
-Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress`, `Agents.IdempotencyKeyInvalid` e, se a releitura do conflito não achar a linha ativa, `Agents.RunEnqueueFailed`. Os demais entram nas subfases seguintes.
+Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress`, `Agents.IdempotencyKeyInvalid` e, se a releitura do conflito não achar a linha ativa, `Agents.RunEnqueueFailed`. O gate da subfase 4.1 emite `Agents.ProposalInvalid`. Os demais entram nas subfases seguintes.
 
 | Código | Quando |
 | :--- | :--- |
@@ -31,7 +31,7 @@ Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Ag
 | `Agents.RunEnqueueFailed` | O commit da corrida falhou por unicidade e a releitura não encontrou a linha ativa. |
 | `Agents.InvalidTransition` | Transição de status da execução não permitida pela máquina de estados. |
 | `Agents.ProposalNotFound` | Proposta inexistente. |
-| `Agents.ProposalInvalid` | O gate de domínio recusou o JSON do modelo. |
+| `Agents.ProposalInvalid` | O gate recusou o JSON (vazio, inválido ou que não é objeto) ou o `AgentKind` não tem gate registrado. |
 | `Agents.ApprovalRequired` | Efeito externo pedido sem proposta aprovada vigente. Não é emitido por `Approve`, `Reject` nem `Supersede`. |
 | `Agents.ProposalSuperseded` | Decisão ou substituição em proposta que não está `PendingApproval` (ou, na substituição, que não está `PendingApproval` nem `Approved`). |
 | `Agents.HandoffStale` | A estratégia citada deixou de ser a vigente. |
@@ -51,14 +51,14 @@ Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não la
 
 ## 4. Fora de escopo desta subfase
 
-- `GET` de status da execução, gate de proposta, rotas de aprovar e recusar, handoff, cota, kill switch e estúdio Blazor: subfases 3.3 em diante do roadmap 00. A tela do dossiê não lista histórico, corridas nem aprovações.
+- `GET` de status da execução, rotas de aprovar e recusar, vigência da proposta aprovada, handoff, cota, kill switch e estúdio Blazor: subfases 3.3 e 4.2 em diante do roadmap 00. A tela do dossiê não lista histórico, corridas nem aprovações.
 - Crawl, relatório de SEO, relatório de GEO e texto de estratégia: roadmap 01.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
 - Criar, editar ou pausar campanha: roadmap 03.
 
 ## 5. Modelo
 
-Implementação em `Agents.Domain`, sem Entity Framework. Fábricas estáticas devolvem `Result` / `Result<T>`. Regras de negócio não lançam exceção. O payload da proposta é uma string opaca: esta subfase não interpreta JSON e aceita string vazia. O gate que aplica `Agents.ProposalInvalid` entra na fase 4.
+Implementação em `Agents.Domain`, sem Entity Framework. Fábricas estáticas devolvem `Result` / `Result<T>`. Regras de negócio não lançam exceção. `AgentProposal.Create` continua opaco e aceita string vazia. A recusa de payload vazio é do gate da Application, antes da fábrica.
 
 ### Tipos
 
@@ -113,7 +113,27 @@ A outbox só nasce com a linha nova. O envelope é operacional, `messageType` `a
 
 Com `Messaging:Enabled=true`, o POST devolve a linha `Queued` e o dispatcher publica depois do commit. Com `Messaging:Enabled=false`, depois de `CommitQueuedAsync` o handler envia `ExecuteAgentRunCommand` no processo. A linha de outbox permanece `Pending`. Replay de `Succeeded` e conflito `Agents.RunInProgress` não disparam essa execução.
 
-`ExecuteAgentRunCommand` devolve `Result`. Corrida inexistente é `Agents.RunNotFound` (ack). `Succeeded` e `Failed` não reabrem a linha. `Queued` passa a `Running` e o `FakeAgentRunExecutor` conclui em `Succeeded`. Falha transitória (`ITransientIntegrationFailure`) deixa a linha em `Running` e o consumidor chama `ScheduleForConsumerRetry` na mesma outbox, sem inbox. O consumidor não abre persistência de Agents sem `tenantId` no envelope (`Messaging.TenantRequired`).
+`ExecuteAgentRunCommand` devolve `Result`. Corrida inexistente é `Agents.RunNotFound` (ack). `Succeeded` e `Failed` não reabrem a linha e não gravam segunda proposta. `Queued` passa a `Running`. O `IAgentRunExecutor` devolve `Result<string>` com o JSON candidato. O `FakeAgentRunExecutor` devolve `{"schema":"agents.fake.v1"}`. Falha transitória (`ITransientIntegrationFailure`) deixa a linha em `Running`, sem proposta, e o consumidor chama `ScheduleForConsumerRetry` na mesma outbox, sem inbox. O consumidor não abre persistência de Agents sem `tenantId` no envelope (`Messaging.TenantRequired`).
+
+### Gate e materialização da proposta (Subfase 4.1)
+
+Contrato: entra JSON, sai `Result<ProposalDocument>`. `ProposalDocument` guarda só o JSON aceito, sem prompt e sem resposta crua extra.
+
+`IProposalGate.Evaluate(payloadJson)` é a porta. `IProposalGateRegistry.Resolve(AgentKind)` devolve o gate do kind. Kind sem gate devolve `Agents.ProposalInvalid`. Nesta subfase o mesmo `NonEmptyJsonProposalGate` está registrado para os dez valores de `AgentKind`. Os roadmaps 01 a 03 substituem o gate do kind quando o schema específico existir.
+
+O gate genérico recusa `null`, string vazia, só espaços, JSON inválido e JSON que não é objeto (`[]`, `"texto"`, número, booleano, `null` JSON). Aceita objeto JSON mínimo. O documento guarda o JSON aparado.
+
+Depois do executor:
+
+| Resultado | Corrida | Proposta |
+| :--- | :--- | :--- |
+| Gate aceita o JSON | `Succeeded` | Uma linha `PendingApproval` versão 1 ligada ao `runId`, no mesmo `CommitAsync` do `Complete`. |
+| Payload recusado ou kind sem gate | `Failed` com `Agents.ProposalInvalid` | Nenhuma linha. |
+| Falha de negócio do executor | `Failed` com o código do executor | Nenhuma linha. |
+| Falha transitória | permanece `Running` | Nenhuma linha. |
+| Retry de `Running` que já tem proposta daquele `runId` | `Succeeded` | Não insere outra. `GetByRunIdAsync` devolve a de maior versão. |
+
+Não há índice único em `RunId`: `Supersede` copia o mesmo `runId` para a versão seguinte. Aprovar, recusar e ler a vigente ficam nas subfases 4.2 e 4.3. Materializar a proposta não publica, não gera mídia e não cria campanha.
 
 ### Transições de `AgentProposal`
 
@@ -398,7 +418,7 @@ Não entram no catálogo de domínio. O cliente devolve `Result` e não lança e
 - **Autorização:** `TenantPermission.AgentsRunsWrite` (`agents.runs.write`), com carteira quando o papel exige. Owner, Admin, SquadLeader e MediaManager enfileiram. Analyst e Guest não têm a permissão. Agents não grava a tabela de permissões.
 - **Corpo:** `workspaceId`, `agentKind` (nome do enum, sem ignorar maiúsculas), `inputHash` e `correlationId` opcional. `correlationId` vazio gera um identificador novo. `workspaceId` vazio devolve `Agents.WorkspaceRequired` antes do MediatR. Kind desconhecido devolve `Agents.IdempotencyKeyInvalid`.
 
-Com o broker ligado, o sucesso é `200` e `status` `Queued`. Com o broker desligado, o agente falso conclui na mesma requisição e o mesmo DTO pode voltar `Succeeded`. O `GET` da corrida fica para a subfase 3.3.
+Com o broker ligado, o sucesso é `200` e `status` `Queued`. Com o broker desligado, o agente falso conclui na mesma requisição e o mesmo DTO pode voltar `Succeeded`. O `GET` da corrida fica para a subfase 3.3. A corrida bem-sucedida desta fase já deixa a proposta pendente descrita na seção do gate.
 
 #### Exemplo de pedido
 

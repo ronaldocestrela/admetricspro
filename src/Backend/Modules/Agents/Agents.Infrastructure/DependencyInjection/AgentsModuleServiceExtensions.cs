@@ -1,5 +1,6 @@
 using System.Reflection;
 using Agents.Application.Abstractions;
+using Agents.Application.Proposals;
 using Agents.Application.Runs;
 using Agents.Domain.Runs;
 using Agents.Infrastructure.Persistence;
@@ -17,7 +18,7 @@ namespace Agents.Infrastructure.DependencyInjection;
 public static class AgentsModuleServiceExtensions
 {
     /// <summary>
-    /// Registra MediatR, validadores, persistência do schema agents e o migrador do módulo.
+    /// Registra MediatR, validadores, persistência do schema agents, o gate de proposta e o migrador do módulo.
     /// </summary>
     /// <param name="services">Coleção de serviços da aplicação.</param>
     /// <param name="configuration">Configuração da aplicação, reservada para opções futuras do módulo.</param>
@@ -40,6 +41,7 @@ public static class AgentsModuleServiceExtensions
         services.AddScoped<IAgentsUnitOfWork, AgentsUnitOfWork>();
         services.AddScoped<IAgentRunEnqueueCommitter, AgentRunEnqueueCommitter>();
         services.AddScoped<IAgentRunExecutor, FakeAgentRunExecutor>();
+        services.AddSingleton<IProposalGateRegistry>(_ => ProposalGateRegistry.CreateDefault());
         services.AddScoped<IAgentsSchemaMigrator, AgentsSchemaMigrator>();
 
         return services;

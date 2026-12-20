@@ -52,6 +52,12 @@ public static class AgentsErrors
         Error.Failure("Agents.RunEnqueueFailed", "Não foi possível gravar a execução do agente.");
 
     /// <summary>
+    /// Erro quando o gate recusa o JSON da proposta ou o kind não tem gate registrado.
+    /// </summary>
+    public static Error ProposalInvalid { get; } =
+        Error.Validation("Agents.ProposalInvalid", "O payload da proposta está fora do contrato.");
+
+    /// <summary>
     /// Erro quando a proposta já foi decidida ou substituída e não aceita nova decisão ou sucessora.
     /// </summary>
     public static Error ProposalSuperseded { get; } =
