@@ -141,6 +141,8 @@ public sealed class AgentRepositoryTests(SqlServerFixture fixture)
         var correlationId = Guid.NewGuid();
         const string key = "same-key";
         var older = AgentRun.Queue(workspaceId, AgentKind.Seo, key, correlationId, attempt: 1).Value;
+        older.MarkRunning().IsSuccess.Should().BeTrue();
+        older.Fail(Error.Failure("Agents.ProposalInvalid", "payload vazio")).IsSuccess.Should().BeTrue();
         var newer = AgentRun.Queue(workspaceId, AgentKind.Seo, key, correlationId, attempt: 3).Value;
         var otherKey = AgentRun.Queue(workspaceId, AgentKind.Seo, "other-key", correlationId, attempt: 9).Value;
 
@@ -158,6 +160,29 @@ public sealed class AgentRepositoryTests(SqlServerFixture fixture)
         latest.Should().NotBeNull();
         latest!.Id.Should().Be(newer.Id);
         latest.Attempt.Should().Be(3);
+    }
+
+    /// <summary>
+    /// Falha ao abrir o contexto não pode parecer ausência de execução.
+    /// </summary>
+    [Fact]
+    public async Task RunRepository_WhenContextResolutionFails_ShouldNotReturnNullAsMissing()
+    {
+        var resolver = new FakeTenantConnectionResolver(new Dictionary<Guid, string>());
+        resolver.SetCurrentTenant(Guid.NewGuid());
+        var accessor = new AgentsDbContextAccessor(new AgentsDbContextFactory(resolver));
+        var runs = new AgentRunRepository(accessor);
+        var run = AgentRun.Queue(Guid.NewGuid(), AgentKind.Seo, "missing-context", Guid.NewGuid()).Value;
+
+        var getById = async () => await runs.GetByIdAsync(run.Id, CancellationToken.None);
+        var getLatest = async () => await runs.GetLatestByIdempotencyKeyAsync(
+            run.WorkspaceId,
+            run.Kind,
+            run.IdempotencyKey,
+            CancellationToken.None);
+
+        await getById.Should().ThrowAsync<InvalidOperationException>();
+        await getLatest.Should().ThrowAsync<InvalidOperationException>();
     }
 
     /// <summary>

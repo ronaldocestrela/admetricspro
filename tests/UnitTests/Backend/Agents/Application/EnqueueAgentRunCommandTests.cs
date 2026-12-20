@@ -300,6 +300,33 @@ public sealed class EnqueueAgentRunCommandTests
     }
 
     /// <summary>
+    /// Conflito de unicidade no commit relê a corrida ativa e devolve o mesmo <c>runId</c>.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoCommitConflitaComCorridaAtiva_DeveRelerERetornarRunInProgress()
+    {
+        await SeedDossierAsync();
+        var winner = AgentRun.Queue(_workspaceId, AgentKind.Seo, ExpectedKey(), _correlationId).Value;
+        var committer = new ConflictingCommitter(_runs, winner);
+        var handler = new EnqueueAgentRunCommandHandler(
+            _dossiers,
+            _runs,
+            committer,
+            _tenants,
+            _messaging,
+            _sender);
+
+        var result = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Agents.RunInProgress");
+        result.Error.Should().BeOfType<AgentRunInProgressError>().Which.RunId.Should().Be(winner.Id);
+        committer.Calls.Should().Be(1);
+        _runs.All.Should().ContainSingle(run => run.Id == winner.Id);
+        await _sender.DidNotReceive().Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
     /// Sem tenant resolvido a criação não grava corrida nem outbox.
     /// </summary>
     [Fact]
@@ -407,6 +434,37 @@ public sealed class EnqueueAgentRunCommandTests
             cancellationToken.ThrowIfCancellationRequested();
             Commits.Add((run, outboxMessage));
             return Task.FromResult(Result.Success());
+        }
+    }
+
+    /// <summary>
+    /// Simula a corrida vencedora já gravada e devolve conflito de unicidade, sem o <c>runId</c>.
+    /// </summary>
+    private sealed class ConflictingCommitter : IAgentRunEnqueueCommitter
+    {
+        private readonly InMemoryAgentRunRepository _runs;
+        private readonly AgentRun _winner;
+
+        public ConflictingCommitter(InMemoryAgentRunRepository runs, AgentRun winner)
+        {
+            _runs = runs;
+            _winner = winner;
+        }
+
+        public int Calls { get; private set; }
+
+        /// <inheritdoc />
+        public async Task<Result> CommitQueuedAsync(
+            AgentRun run,
+            IntegrationOutboxMessage outboxMessage,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Calls++;
+            await _runs.AddAsync(_winner, cancellationToken);
+            return Result.Failure(Error.Conflict(
+                "Agents.ActiveKeyConflict",
+                "Outra requisição gravou a corrida ativa desta chave."));
         }
     }
 

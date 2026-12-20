@@ -46,6 +46,12 @@ public static class AgentsErrors
         Error.NotFound("Agents.RunNotFound", "A execução do agente não foi localizada.");
 
     /// <summary>
+    /// Erro quando o commit da corrida falha por unicidade e a linha ativa não é relida.
+    /// </summary>
+    public static Error RunEnqueueFailed { get; } =
+        Error.Failure("Agents.RunEnqueueFailed", "Não foi possível gravar a execução do agente.");
+
+    /// <summary>
     /// Erro quando a proposta já foi decidida ou substituída e não aceita nova decisão ou sucessora.
     /// </summary>
     public static Error ProposalSuperseded { get; } =

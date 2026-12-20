@@ -15,7 +15,7 @@ public interface IAgentRunEnqueueCommitter
     /// <param name="run">Execução em <see cref="AgentRunStatus.Queued"/>.</param>
     /// <param name="outboxMessage">Linha de outbox pendente, sem segredo.</param>
     /// <param name="cancellationToken">Token de cancelamento.</param>
-    /// <returns>Sucesso do commit ou falha de persistência.</returns>
+    /// <returns>Sucesso do commit, <c>Agents.RunInProgress</c> se outra corrida ativa da mesma chave venceu a disputa, ou falha de persistência.</returns>
     Task<Result> CommitQueuedAsync(
         AgentRun run,
         IntegrationOutboxMessage outboxMessage,

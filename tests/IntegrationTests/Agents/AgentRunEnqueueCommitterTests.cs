@@ -1,7 +1,9 @@
 using Agents.Application.Messaging;
 using Agents.Domain.Runs;
 using Agents.Infrastructure.Persistence;
+using Agents.Infrastructure.Persistence.Repositories;
 using BuildingBlocks.Domain.Messaging;
+using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
 using IntegrationTests.Infrastructure;
 using Master.Infrastructure.Persistence;
@@ -65,6 +67,111 @@ public sealed class AgentRunEnqueueCommitterTests(SqlServerFixture fixture)
         await using var verify = new AgentsDbContext(AgentsDbContext.CreateOptions(connectionString));
         (await verify.AgentRuns.CountAsync()).Should().Be(0);
         (await verify.IntegrationOutboxMessages.CountAsync()).Should().Be(0);
+    }
+
+    /// <summary>
+    /// Duas linhas <c>Queued</c> da mesma chave não podem coexistir. A segunda falha e só a primeira permanece.
+    /// </summary>
+    [Fact]
+    public async Task CommitQueued_QuandoJaExisteQueuedDaMesmaChave_DeveFalharSemSegundaLinha()
+    {
+        var tenantId = Guid.NewGuid();
+        var connectionString = await CreateDatabaseWithOperationalAndAgentsSchemasAsync(tenantId);
+        var workspaceId = Guid.NewGuid();
+        const string key = "active-key";
+        var first = AgentRun.Queue(workspaceId, AgentKind.Seo, key, Guid.NewGuid()).Value;
+        var second = AgentRun.Queue(workspaceId, AgentKind.Seo, key, Guid.NewGuid()).Value;
+        var firstOutbox = AgentRunRequestedOutboxFactory.Create(tenantId, first, DateTime.UtcNow).Value;
+        var secondOutbox = AgentRunRequestedOutboxFactory.Create(tenantId, second, DateTime.UtcNow).Value;
+
+        await using (var scope = OpenScope(connectionString, tenantId))
+        {
+            var committed = await scope.Committer.CommitQueuedAsync(first, firstOutbox, CancellationToken.None);
+            committed.IsSuccess.Should().BeTrue();
+        }
+
+        await using (var scope = OpenScope(connectionString, tenantId))
+        {
+            var conflict = await scope.Committer.CommitQueuedAsync(second, secondOutbox, CancellationToken.None);
+            conflict.IsFailure.Should().BeTrue();
+            conflict.Error.Should().BeOfType<AgentRunInProgressError>().Which.RunId.Should().Be(first.Id);
+        }
+
+        await using var verify = new AgentsDbContext(AgentsDbContext.CreateOptions(connectionString));
+        (await verify.AgentRuns.CountAsync(run => run.IdempotencyKey == key)).Should().Be(1);
+        (await verify.AgentRuns.SingleAsync(run => run.IdempotencyKey == key)).Id.Should().Be(first.Id);
+        (await verify.IntegrationOutboxMessages.CountAsync()).Should().Be(1);
+    }
+
+    /// <summary>
+    /// Uma linha <c>Failed</c> e uma <c>Queued</c> da mesma chave coexistem: o retry abre outra tentativa.
+    /// </summary>
+    [Fact]
+    public async Task CommitQueued_QuandoUltimaEstaFailed_DevePermitirNovaQueuedDaMesmaChave()
+    {
+        var tenantId = Guid.NewGuid();
+        var connectionString = await CreateDatabaseWithOperationalAndAgentsSchemasAsync(tenantId);
+        var workspaceId = Guid.NewGuid();
+        const string key = "retry-key";
+        var failed = AgentRun.Queue(workspaceId, AgentKind.Seo, key, Guid.NewGuid(), attempt: 1).Value;
+        failed.MarkRunning().IsSuccess.Should().BeTrue();
+        failed.Fail(Error.Failure("Agents.ProposalInvalid", "payload vazio")).IsSuccess.Should().BeTrue();
+
+        await using (var seed = new AgentsDbContext(AgentsDbContext.CreateOptions(connectionString)))
+        {
+            await seed.AgentRuns.AddAsync(failed);
+            await seed.SaveChangesAsync();
+        }
+
+        var retry = AgentRun.Queue(workspaceId, AgentKind.Seo, key, Guid.NewGuid(), attempt: 2).Value;
+        var outbox = AgentRunRequestedOutboxFactory.Create(tenantId, retry, DateTime.UtcNow).Value;
+
+        await using (var scope = OpenScope(connectionString, tenantId))
+        {
+            var committed = await scope.Committer.CommitQueuedAsync(retry, outbox, CancellationToken.None);
+            committed.IsSuccess.Should().BeTrue();
+        }
+
+        await using var verify = new AgentsDbContext(AgentsDbContext.CreateOptions(connectionString));
+        (await verify.AgentRuns.CountAsync(run => run.IdempotencyKey == key)).Should().Be(2);
+        (await verify.AgentRuns.CountAsync(run => run.IdempotencyKey == key && run.Status == AgentRunStatus.Queued)).Should().Be(1);
+        (await verify.AgentRuns.CountAsync(run => run.IdempotencyKey == key && run.Status == AgentRunStatus.Failed)).Should().Be(1);
+    }
+
+    /// <summary>
+    /// Uma linha <c>Succeeded</c> e uma <c>Queued</c> da mesma chave coexistem no banco.
+    /// O replay de sucesso continua sendo regra do handler, não do índice.
+    /// </summary>
+    [Fact]
+    public async Task CommitQueued_QuandoUltimaEstaSucceeded_DevePermitirNovaQueuedDaMesmaChave()
+    {
+        var tenantId = Guid.NewGuid();
+        var connectionString = await CreateDatabaseWithOperationalAndAgentsSchemasAsync(tenantId);
+        var workspaceId = Guid.NewGuid();
+        const string key = "succeeded-key";
+        var succeeded = AgentRun.Queue(workspaceId, AgentKind.Geo, key, Guid.NewGuid(), attempt: 1).Value;
+        succeeded.MarkRunning().IsSuccess.Should().BeTrue();
+        succeeded.Complete().IsSuccess.Should().BeTrue();
+
+        await using (var seed = new AgentsDbContext(AgentsDbContext.CreateOptions(connectionString)))
+        {
+            await seed.AgentRuns.AddAsync(succeeded);
+            await seed.SaveChangesAsync();
+        }
+
+        var next = AgentRun.Queue(workspaceId, AgentKind.Geo, key, Guid.NewGuid(), attempt: 2).Value;
+        var outbox = AgentRunRequestedOutboxFactory.Create(tenantId, next, DateTime.UtcNow).Value;
+
+        await using (var scope = OpenScope(connectionString, tenantId))
+        {
+            var committed = await scope.Committer.CommitQueuedAsync(next, outbox, CancellationToken.None);
+            committed.IsSuccess.Should().BeTrue();
+        }
+
+        await using var verify = new AgentsDbContext(AgentsDbContext.CreateOptions(connectionString));
+        (await verify.AgentRuns.CountAsync(run => run.IdempotencyKey == key)).Should().Be(2);
+        (await verify.AgentRuns.CountAsync(run => run.IdempotencyKey == key && run.Status == AgentRunStatus.Succeeded)).Should().Be(1);
+        (await verify.AgentRuns.CountAsync(run => run.IdempotencyKey == key && run.Status == AgentRunStatus.Queued)).Should().Be(1);
     }
 
     /// <summary>
@@ -148,7 +255,12 @@ public sealed class AgentRunEnqueueCommitterTests(SqlServerFixture fixture)
         });
         resolver.SetCurrentTenant(tenantId);
         var accessor = new AgentsDbContextAccessor(new AgentsDbContextFactory(resolver));
-        return new CommitterScope(new AgentRunEnqueueCommitter(accessor, new AgentsUnitOfWork(accessor)), accessor);
+        return new CommitterScope(
+            new AgentRunEnqueueCommitter(
+                accessor,
+                new AgentsUnitOfWork(accessor),
+                new AgentRunRepository(accessor)),
+            accessor);
     }
 
     private sealed class CommitterScope(AgentRunEnqueueCommitter committer, AgentsDbContextAccessor accessor) : IAsyncDisposable

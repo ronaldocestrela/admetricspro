@@ -18,7 +18,7 @@ Stack e limites (detalhados no ADR 0055):
 
 ## 2. Catálogo de erros de negócio
 
-Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress` e `Agents.IdempotencyKeyInvalid`. Os demais entram nas subfases seguintes.
+Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress`, `Agents.IdempotencyKeyInvalid` e, se a releitura do conflito não achar a linha ativa, `Agents.RunEnqueueFailed`. Os demais entram nas subfases seguintes.
 
 | Código | Quando |
 | :--- | :--- |
@@ -27,7 +27,8 @@ Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Ag
 | `Agents.DossierInvalid` | URL, oferta, ICP, orçamento, canal, praça ou restrição fora do contrato. Também ao chamar `Replace` numa revisão que já está `Superseded`. |
 | `Agents.IdempotencyKeyInvalid` | Hash de entrada da execução vazio, com `:` ou acima de 128 caracteres. Extensão mínima da subfase 3.1: o catálogo do roadmap não tinha código para a chave. |
 | `Agents.RunNotFound` | Execução inexistente no workspace. |
-| `Agents.RunInProgress` | Já existe execução `Queued` ou `Running` da mesma chave. O erro carrega o `RunId` dessa linha. Conflito. |
+| `Agents.RunInProgress` | Já existe execução `Queued` ou `Running` da mesma chave, inclusive quando duas requisições concorrentes disputam a mesma chave. O erro carrega o `RunId` dessa linha. Conflito. |
+| `Agents.RunEnqueueFailed` | O commit da corrida falhou por unicidade e a releitura não encontrou a linha ativa. |
 | `Agents.InvalidTransition` | Transição de status da execução não permitida pela máquina de estados. |
 | `Agents.ProposalNotFound` | Proposta inexistente. |
 | `Agents.ProposalInvalid` | O gate de domínio recusou o JSON do modelo. |
@@ -104,6 +105,8 @@ A decisão usa a linha de maior `Attempt` da chave. Empate de tentativa desempat
 | Ausente ou `Failed` | ausente | `Agents.DossierNotFound`. A linha `Failed` permanece. |
 | Ausente ou `Failed` | `Current` | Nova linha `Queued`. A tentativa é `1`, ou a anterior mais um. A linha `Failed` não muda. Outbox na mesma transação. |
 
+O índice único filtrado `IX_AgentRuns_Workspace_Kind_Key_Active` impede duas linhas `Queued` ou `Running` da mesma `(WorkspaceId, Kind, IdempotencyKey)`. Linhas `Failed` e `Succeeded` podem repetir a chave. Se o commit perder a corrida concorrente, o handler relê a linha ativa e devolve `Agents.RunInProgress` com o `RunId` vencedor, sem segunda outbox. Se a releitura não achar linha ativa, devolve `Agents.RunEnqueueFailed`.
+
 Tenant não resolvido nesse caminho de criação devolve `Messaging.TenantRequired` e não commita. Replay de sucesso e conflito de corrida ativa não exigem tenant.
 
 A outbox só nasce com a linha nova. O envelope é operacional, `messageType` `agents.run.requested.v1`, com `eventId`, `correlationId` da corrida, `occurredOnUtc` e `tenantId`. O payload JSON tem só `tenantId` e `runId`. Não leva hash, dossiê, prompt nem segredo. A routing key é o próprio `messageType` (`agents.run.requested.v1`). A fila é `admetricspro.agents.run-requested`.
@@ -178,7 +181,7 @@ Exemplo do corpo do dossiê vigente. O `PUT` envia este objeto sem `id`, `versio
 
 ## 6. Persistência
 
-Banco do tenant, schema `agents`, histórico exclusivo `agents.__EFMigrationsHistory`. As migrações são `Initial_AgentsSchema`, `AddClientDossiers` e `MapSharedIntegrationOutbox`. A última só atualiza o modelo: o `Up` não cria tabela. O contexto mapeia `messaging.IntegrationOutboxMessages` com `ExcludeFromMigrations` e grava essa linha no mesmo `SaveChanges` da corrida. A tabela nasce na migração operacional do tenant, não no histórico `agents`. O contexto não mapeia `Workspace`, o cofre OAuth nem o branding, e não abre `TenantOperationalDbContext`. Nenhuma coluna guarda token, segredo, senha, chave de API, connection string, prompt ou credencial. `PayloadJson` da proposta é JSON opaco. O `PayloadJson` da outbox é o envelope, sem segredo. As listas do dossiê ficam em JSON de texto, não em `varbinary`.
+Banco do tenant, schema `agents`, histórico exclusivo `agents.__EFMigrationsHistory`. As migrações são `Initial_AgentsSchema`, `AddClientDossiers`, `MapSharedIntegrationOutbox` e `AddActiveAgentRunUniqueIndex`. `MapSharedIntegrationOutbox` só atualiza o modelo: o `Up` não cria tabela. `AddActiveAgentRunUniqueIndex` cria o índice único filtrado da corrida ativa. O contexto mapeia `messaging.IntegrationOutboxMessages` com `ExcludeFromMigrations` e grava essa linha no mesmo `SaveChanges` da corrida. A tabela nasce na migração operacional do tenant, não no histórico `agents`. O contexto não mapeia `Workspace`, o cofre OAuth nem o branding, e não abre `TenantOperationalDbContext`. Nenhuma coluna guarda token, segredo, senha, chave de API, connection string, prompt ou credencial. `PayloadJson` da proposta é JSON opaco. O `PayloadJson` da outbox é o envelope, sem segredo. As listas do dossiê ficam em JSON de texto, não em `varbinary`.
 
 O host chama `IAgentsSchemaMigrator` depois das migrações operacional, social e analytics: no provisionamento de um tenant novo e, no startup, para tenants `Active` e `Trial` quando `DatabaseMigrations:ApplyMasterMigrationsOnStartup` está ligado e o papel do processo é `Api` ou `All`. Fora do ambiente `Testing`.
 
@@ -197,7 +200,7 @@ O host chama `IAgentsSchemaMigrator` depois das migrações operacional, social 
 | `FailureDescription` | `nvarchar(1024)` | Nulo até a falha. |
 | `QueuedAtUtc` | `datetime2` | Relido com `DateTimeKind.Utc`. |
 
-Índice não único em `(WorkspaceId, Kind, IdempotencyKey)`.
+Índice não único em `(WorkspaceId, Kind, IdempotencyKey)` para leitura da maior tentativa. Índice único filtrado `IX_AgentRuns_Workspace_Kind_Key_Active` nas mesmas colunas, só para `Status IN ('Queued', 'Running')`.
 
 ### `agents.AgentProposals`
 
@@ -448,4 +451,5 @@ O erro é `Agents.RunInProgress` e o JSON inclui `runId` da linha ativa.
 | `Agents.WorkspaceRequired` | 400 | `workspaceId` vazio |
 | `Agents.IdempotencyKeyInvalid` | 400 | Hash inválido ou `agentKind` desconhecido |
 | `Agents.DossierNotFound` | 404 | Sem dossiê vigente na criação |
-| `Agents.RunInProgress` | 409 | Já existe execução `Queued` ou `Running` da mesma chave |
+| `Agents.RunInProgress` | 409 | Já existe execução `Queued` ou `Running` da mesma chave, inclusive após disputa concorrente |
+| `Agents.RunEnqueueFailed` | 400 | Unicidade no commit sem linha ativa relida |

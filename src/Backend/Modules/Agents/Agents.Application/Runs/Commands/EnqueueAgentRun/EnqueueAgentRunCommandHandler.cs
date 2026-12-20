@@ -13,6 +13,7 @@ namespace Agents.Application.Runs.Commands.EnqueueAgentRun;
 
 /// <summary>
 /// Enfileira uma execução quando há dossiê vigente, ou devolve a corrida já ativa ou sucedida da mesma chave.
+/// Conflito concorrente no commit relê a linha ativa e devolve <c>Agents.RunInProgress</c>.
 /// </summary>
 public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgentRunCommand, EnqueueAgentRunDto>
 {
@@ -113,6 +114,21 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
         var committed = await _committer.CommitQueuedAsync(queued.Value, outbox.Value, cancellationToken);
         if (committed.IsFailure)
         {
+            var latestAfterConflict = await _runs.GetLatestByIdempotencyKeyAsync(
+                request.WorkspaceId,
+                request.Kind,
+                keyResult.Value,
+                cancellationToken);
+            if (latestAfterConflict is { Status: AgentRunStatus.Queued or AgentRunStatus.Running })
+            {
+                return Result<EnqueueAgentRunDto>.Failure(AgentsErrors.RunInProgress(latestAfterConflict.Id));
+            }
+
+            if (latestAfterConflict is { Status: AgentRunStatus.Succeeded })
+            {
+                return Result<EnqueueAgentRunDto>.Success(ToDto(latestAfterConflict));
+            }
+
             return Result<EnqueueAgentRunDto>.Failure(committed.Error);
         }
 

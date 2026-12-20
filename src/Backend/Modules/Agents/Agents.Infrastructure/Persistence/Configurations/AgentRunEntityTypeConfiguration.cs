@@ -33,5 +33,9 @@ public sealed class AgentRunEntityTypeConfiguration : IEntityTypeConfiguration<A
         builder.Property(run => run.QueuedAtUtc).IsRequired();
 
         builder.HasIndex(run => new { run.WorkspaceId, run.Kind, run.IdempotencyKey });
+        builder.HasIndex(run => new { run.WorkspaceId, run.Kind, run.IdempotencyKey })
+            .IsUnique()
+            .HasFilter("[Status] IN (N'Queued', N'Running')")
+            .HasDatabaseName("IX_AgentRuns_Workspace_Kind_Key_Active");
     }
 }

@@ -183,6 +183,11 @@ namespace Agents.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("WorkspaceId", "Kind", "IdempotencyKey");
 
+                    b.HasIndex("WorkspaceId", "Kind", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AgentRuns_Workspace_Kind_Key_Active")
+                        .HasFilter("[Status] IN (N'Queued', N'Running')");
+
                     b.ToTable("AgentRuns", "agents");
                 });
 

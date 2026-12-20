@@ -24,13 +24,8 @@ public sealed class AgentRunRepository : IAgentRunRepository
     public async Task<AgentRun?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var contextResult = await _contextAccessor.GetDbContextAsync(cancellationToken);
-        if (contextResult.IsFailure)
-        {
-            return null;
-        }
-
-        return await contextResult.Value.AgentRuns
+        var context = await RequireContextAsync(cancellationToken);
+        return await context.AgentRuns
             .AsNoTracking()
             .FirstOrDefaultAsync(run => run.Id == id, cancellationToken);
     }
@@ -43,13 +38,8 @@ public sealed class AgentRunRepository : IAgentRunRepository
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var contextResult = await _contextAccessor.GetDbContextAsync(cancellationToken);
-        if (contextResult.IsFailure)
-        {
-            return null;
-        }
-
-        return await contextResult.Value.AgentRuns
+        var context = await RequireContextAsync(cancellationToken);
+        return await context.AgentRuns
             .AsNoTracking()
             .Where(run => run.WorkspaceId == workspaceId
                 && run.Kind == kind
