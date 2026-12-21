@@ -4,7 +4,7 @@
 
 O bounded context **Agents** é a plataforma compartilhada dos agentes de aquisição. Ele guarda dossiê, execução, proposta, aprovação, handoff e cota. Os donos atuais permanecem nos seus módulos: ideias, posts, imagens e vídeos em **SocialPublishing**; campanhas em **Integrations**; métricas em **Analytics**. Estratégia é agregado de Agents porque é o artefato que os outros agentes citam.
 
-O módulo persiste execução, proposta, decisão e dossiê no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha.
+O módulo persiste execução, proposta, decisão e dossiê no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha.
 
 Stack e limites (detalhados no ADR 0055):
 
@@ -18,7 +18,7 @@ Stack e limites (detalhados no ADR 0055):
 
 ## 2. Catálogo de erros de negócio
 
-Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress`, `Agents.IdempotencyKeyInvalid` e, se a releitura do conflito não achar a linha ativa, `Agents.RunEnqueueFailed`. O gate da subfase 4.1 emite `Agents.ProposalInvalid`. Os demais entram nas subfases seguintes.
+Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress`, `Agents.IdempotencyKeyInvalid` e, se a releitura do conflito não achar a linha ativa, `Agents.RunEnqueueFailed`. O gate da subfase 4.1 emite `Agents.ProposalInvalid`. A consulta da subfase 3.3 emite `Agents.RunNotFound`. Os demais entram nas subfases seguintes.
 
 | Código | Quando |
 | :--- | :--- |
@@ -26,7 +26,7 @@ Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Ag
 | `Agents.DossierNotFound` | `SelectCurrent` sem revisão vigente, ou `GET` do workspace sem linha `Current`. |
 | `Agents.DossierInvalid` | URL, oferta, ICP, orçamento, canal, praça ou restrição fora do contrato. Também ao chamar `Replace` numa revisão que já está `Superseded`. |
 | `Agents.IdempotencyKeyInvalid` | Hash de entrada da execução vazio, com `:` ou acima de 128 caracteres. Extensão mínima da subfase 3.1: o catálogo do roadmap não tinha código para a chave. |
-| `Agents.RunNotFound` | Execução inexistente no workspace. |
+| `Agents.RunNotFound` | Execução inexistente neste tenant, `runId` vazio no `GET` (`400`) ou linha de outro workspace (`404`). |
 | `Agents.RunInProgress` | Já existe execução `Queued` ou `Running` da mesma chave, inclusive quando duas requisições concorrentes disputam a mesma chave. O erro carrega o `RunId` dessa linha. Conflito. |
 | `Agents.RunEnqueueFailed` | O commit da corrida falhou por unicidade e a releitura não encontrou a linha ativa. |
 | `Agents.InvalidTransition` | Transição de status da execução não permitida pela máquina de estados. |
@@ -51,7 +51,7 @@ Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não la
 
 ## 4. Fora de escopo desta subfase
 
-- `GET` de status da execução, rotas de aprovar e recusar, vigência da proposta aprovada, handoff, cota, kill switch e estúdio Blazor: subfases 3.3 e 4.2 em diante do roadmap 00. A tela do dossiê não lista histórico, corridas nem aprovações.
+- Rotas de aprovar e recusar, vigência da proposta aprovada, handoff, cota, kill switch e estúdio Blazor: subfases 4.2 em diante do roadmap 00. A tela do dossiê não lista histórico, corridas nem aprovações. O acompanhamento da corrida no Blazor fica na Fase 7.
 - Crawl, relatório de SEO, relatório de GEO e texto de estratégia: roadmap 01.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
 - Criar, editar ou pausar campanha: roadmap 03.
@@ -418,7 +418,7 @@ Não entram no catálogo de domínio. O cliente devolve `Result` e não lança e
 - **Autorização:** `TenantPermission.AgentsRunsWrite` (`agents.runs.write`), com carteira quando o papel exige. Owner, Admin, SquadLeader e MediaManager enfileiram. Analyst e Guest não têm a permissão. Agents não grava a tabela de permissões.
 - **Corpo:** `workspaceId`, `agentKind` (nome do enum, sem ignorar maiúsculas), `inputHash` e `correlationId` opcional. `correlationId` vazio gera um identificador novo. `workspaceId` vazio devolve `Agents.WorkspaceRequired` antes do MediatR. Kind desconhecido devolve `Agents.IdempotencyKeyInvalid`.
 
-Com o broker ligado, o sucesso é `200` e `status` `Queued`. Com o broker desligado, o agente falso conclui na mesma requisição e o mesmo DTO pode voltar `Succeeded`. O `GET` da corrida fica para a subfase 3.3. A corrida bem-sucedida desta fase já deixa a proposta pendente descrita na seção do gate.
+Com o broker ligado, o sucesso é `200` e `status` `Queued`. Com o broker desligado, o agente falso conclui na mesma requisição e o mesmo DTO pode voltar `Succeeded`. O acompanhamento posterior usa o `GET` da subfase 3.3. A corrida bem-sucedida desta fase já deixa a proposta pendente descrita na seção do gate.
 
 #### Exemplo de pedido
 
@@ -473,3 +473,96 @@ O erro é `Agents.RunInProgress` e o JSON inclui `runId` da linha ativa.
 | `Agents.DossierNotFound` | 404 | Sem dossiê vigente na criação |
 | `Agents.RunInProgress` | 409 | Já existe execução `Queued` ou `Running` da mesma chave, inclusive após disputa concorrente |
 | `Agents.RunEnqueueFailed` | 400 | Unicidade no commit sem linha ativa relida |
+
+## 11. HTTP — consultar execução (Subfase 3.3)
+
+### `GET /api/v1/agents/runs/{runId}`
+
+- **Autenticação:** esquema `Tenant` (JWT).
+- **Autorização:** `TenantPermission.AgentsRead` (`agents.read`), com carteira quando o papel exige. A consulta declara a permissão com o atributo de `BuildingBlocks.Application`. Agents não grava a tabela de permissões.
+- **Rota:** `runId` (GUID). Vazio devolve `400` com `Agents.RunNotFound` antes do MediatR.
+- **Query:** `workspaceId` (GUID obrigatório). Vazio devolve `Agents.WorkspaceRequired`. O identificador entra na consulta para a validação de carteira, no mesmo desenho de `GET /api/v1/agents/status`.
+
+O controller só traduz `Result`. A corrida precisa existir no banco do tenant e pertencer ao `workspaceId` informado. Caso contrário, `Agents.RunNotFound`, sem revelar se a linha existe noutro workspace.
+
+O corpo de sucesso é `Result<AgentRunDto>`. `agentKind` e `status` saem pelo nome do enum. `inputHash` é o terceiro segmento da chave `{workspaceId:D}:{AgentKind}:{inputHash}`. `proposalId` é a proposta de maior versão ligada à corrida, ou nulo. O JSON não inclui prompt, `payloadJson` nem resposta crua do modelo.
+
+#### Exemplo de resposta (`200 OK`, `Queued`)
+
+```json
+{
+  "isSuccess": true,
+  "isFailure": false,
+  "error": { "code": "", "description": "", "type": 0 },
+  "value": {
+    "runId": "3f1c2a4e-8b7d-4e1a-9c2f-6d5e4b3a2910",
+    "workspaceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "agentKind": "Seo",
+    "status": "Queued",
+    "attempt": 1,
+    "failureCode": null,
+    "failureDescription": null,
+    "inputHash": "abc123",
+    "idempotencyKey": "7c9e6679-7425-40de-944b-e07fc1f90ae7:Seo:abc123",
+    "correlationId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+    "queuedAtUtc": "2026-12-20T20:00:00Z",
+    "proposalId": null
+  }
+}
+```
+
+#### Exemplo de resposta (`200 OK`, `Succeeded`)
+
+```json
+{
+  "isSuccess": true,
+  "isFailure": false,
+  "error": { "code": "", "description": "", "type": 0 },
+  "value": {
+    "runId": "3f1c2a4e-8b7d-4e1a-9c2f-6d5e4b3a2910",
+    "workspaceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "agentKind": "Seo",
+    "status": "Succeeded",
+    "attempt": 1,
+    "failureCode": null,
+    "failureDescription": null,
+    "inputHash": "abc123",
+    "idempotencyKey": "7c9e6679-7425-40de-944b-e07fc1f90ae7:Seo:abc123",
+    "correlationId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+    "queuedAtUtc": "2026-12-20T20:00:00Z",
+    "proposalId": "a1b2c3d4-e5f6-4789-abcd-ef0123456789"
+  }
+}
+```
+
+#### Exemplo de resposta (`200 OK`, `Failed`)
+
+```json
+{
+  "isSuccess": true,
+  "isFailure": false,
+  "error": { "code": "", "description": "", "type": 0 },
+  "value": {
+    "runId": "3f1c2a4e-8b7d-4e1a-9c2f-6d5e4b3a2910",
+    "workspaceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "agentKind": "Seo",
+    "status": "Failed",
+    "attempt": 1,
+    "failureCode": "Agents.ProposalInvalid",
+    "failureDescription": "O payload da proposta está fora do contrato.",
+    "inputHash": "abc123",
+    "idempotencyKey": "7c9e6679-7425-40de-944b-e07fc1f90ae7:Seo:abc123",
+    "correlationId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+    "queuedAtUtc": "2026-12-20T20:00:00Z",
+    "proposalId": null
+  }
+}
+```
+
+| Código | HTTP | Quando |
+| :--- | :---: | :--- |
+| `Auth.Unauthorized` | 401 | JWT ausente ou inválido |
+| `Auth.Forbidden` | 403 | Sem `AgentsRead` ou fora da carteira |
+| `Agents.WorkspaceRequired` | 400 | `workspaceId` vazio |
+| `Agents.RunNotFound` | 400 | `runId` vazio |
+| `Agents.RunNotFound` | 404 | Execução inexistente neste tenant ou de outro workspace |

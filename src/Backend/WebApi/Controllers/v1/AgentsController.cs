@@ -3,6 +3,7 @@ using Agents.Application.Dossiers.DTOs;
 using Agents.Application.Dossiers.Queries.GetClientDossier;
 using Agents.Application.Runs.Commands.EnqueueAgentRun;
 using Agents.Application.Runs.DTOs;
+using Agents.Application.Runs.Queries.GetAgentRun;
 using Agents.Application.Status.DTOs;
 using Agents.Application.Status.Queries.GetAgentsModuleStatus;
 using Agents.Domain;
@@ -174,6 +175,39 @@ public sealed class AgentsController : ControllerBase
                     : request.CorrelationId.Value),
             cancellationToken);
 
+        return Map(result);
+    }
+
+    /// <summary>
+    /// Obtém o snapshot de uma execução no workspace informado.
+    /// </summary>
+    /// <param name="runId">Identificador da execução.</param>
+    /// <param name="workspaceId">Workspace esperado. Vazio devolve <c>Agents.WorkspaceRequired</c>.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Status, tentativa, falha estável e referências de entrada e saída, ou falha de contrato ou autorização.</returns>
+    [HttpGet("runs/{runId:guid}")]
+    [EndpointSummary("Obtém o status de uma execução de agente")]
+    [ProducesResponseType(typeof(Result<AgentRunDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<AgentRunDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<AgentRunDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<AgentRunDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<AgentRunDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Result<AgentRunDto>>> GetRun(
+        Guid runId,
+        [FromQuery] Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<AgentRunDto>.Failure(AgentsErrors.WorkspaceRequired));
+        }
+
+        if (runId == Guid.Empty)
+        {
+            return BadRequest(Result<AgentRunDto>.Failure(AgentsErrors.RunNotFound));
+        }
+
+        var result = await _sender.Send(new GetAgentRunQuery(runId, workspaceId), cancellationToken);
         return Map(result);
     }
 
