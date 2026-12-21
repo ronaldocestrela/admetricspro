@@ -32,5 +32,10 @@ public sealed class AgentProposalEntityTypeConfiguration : IEntityTypeConfigurat
         builder.HasOne(proposal => proposal.Decision)
             .WithOne()
             .HasForeignKey<ApprovalDecision>(decision => decision.ProposalId);
+
+        builder.HasIndex(proposal => new { proposal.WorkspaceId, proposal.Kind })
+            .IsUnique()
+            .HasFilter("[Status] = N'Approved'")
+            .HasDatabaseName("IX_AgentProposals_Workspace_Kind_Approved");
     }
 }

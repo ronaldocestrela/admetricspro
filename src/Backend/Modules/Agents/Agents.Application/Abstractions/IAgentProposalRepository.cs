@@ -1,4 +1,5 @@
 using Agents.Domain.Proposals;
+using Agents.Domain.Runs;
 
 namespace Agents.Application.Abstractions;
 
@@ -49,5 +50,29 @@ public interface IAgentProposalRepository
     Task<int> CountByWorkspaceAndStatusAsync(
         Guid workspaceId,
         ProposalStatus status,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lista as propostas aprovadas de um workspace e kind, inclusive a decisão humana.
+    /// </summary>
+    /// <param name="workspaceId">Identificador do workspace.</param>
+    /// <param name="kind">Tipo de agente.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>As propostas <see cref="ProposalStatus.Approved"/> do par informado.</returns>
+    Task<IReadOnlyList<AgentProposal>> ListApprovedByWorkspaceAndKindAsync(
+        Guid workspaceId,
+        AgentKind kind,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Obtém a proposta aprovada vigente do workspace e kind: maior versão e, no empate, maior identificador.
+    /// </summary>
+    /// <param name="workspaceId">Identificador do workspace.</param>
+    /// <param name="kind">Tipo de agente.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A vigente ou <c>null</c> se não houver aprovada.</returns>
+    Task<AgentProposal?> GetCurrentApprovedByWorkspaceAndKindAsync(
+        Guid workspaceId,
+        AgentKind kind,
         CancellationToken cancellationToken = default);
 }

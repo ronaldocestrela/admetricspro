@@ -3,6 +3,7 @@ using Agents.Application.Dossiers.DTOs;
 using Agents.Application.Dossiers.Queries.GetClientDossier;
 using Agents.Application.Proposals.Commands.DecideAgentProposal;
 using Agents.Application.Proposals.DTOs;
+using Agents.Application.Proposals.Queries.GetCurrentApprovedProposal;
 using Agents.Application.Runs.Commands.EnqueueAgentRun;
 using Agents.Application.Runs.DTOs;
 using Agents.Application.Runs.Queries.GetAgentRun;
@@ -214,6 +215,41 @@ public sealed class AgentsController : ControllerBase
         }
 
         var result = await _sender.Send(new GetAgentRunQuery(runId, workspaceId), cancellationToken);
+        return Map(result);
+    }
+
+    /// <summary>
+    /// Obtém a proposta aprovada vigente do workspace e kind informados.
+    /// </summary>
+    /// <param name="workspaceId">Workspace esperado. Vazio devolve <c>Agents.WorkspaceRequired</c>.</param>
+    /// <param name="agentKind">Nome do enum <see cref="AgentKind"/>, sem ignorar maiúsculas.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A vigente com o JSON do gate, ou falha de contrato, autorização ou ausência.</returns>
+    [HttpGet("proposals/current")]
+    [EndpointSummary("Obtém a proposta aprovada vigente de um workspace e kind")]
+    [ProducesResponseType(typeof(Result<CurrentApprovedProposalDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<CurrentApprovedProposalDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<CurrentApprovedProposalDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<CurrentApprovedProposalDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<CurrentApprovedProposalDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Result<CurrentApprovedProposalDto>>> GetCurrentApprovedProposal(
+        [FromQuery] Guid workspaceId,
+        [FromQuery] string? agentKind,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<CurrentApprovedProposalDto>.Failure(AgentsErrors.WorkspaceRequired));
+        }
+
+        if (string.IsNullOrWhiteSpace(agentKind)
+            || !Enum.TryParse(agentKind, ignoreCase: false, out AgentKind kind)
+            || !Enum.IsDefined(kind))
+        {
+            return BadRequest(Result<CurrentApprovedProposalDto>.Failure(AgentsErrors.ProposalInvalid));
+        }
+
+        var result = await _sender.Send(new GetCurrentApprovedProposalQuery(workspaceId, kind), cancellationToken);
         return Map(result);
     }
 

@@ -1,5 +1,6 @@
 using Agents.Application.Abstractions;
 using Agents.Domain.Proposals;
+using Agents.Domain.Runs;
 using Microsoft.EntityFrameworkCore;
 
 namespace Agents.Infrastructure.Persistence.Repositories;
@@ -115,6 +116,35 @@ public sealed class AgentProposalRepository : IAgentProposalRepository
             .CountAsync(
                 proposal => proposal.WorkspaceId == workspaceId && proposal.Status == status,
                 cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<AgentProposal>> ListApprovedByWorkspaceAndKindAsync(
+        Guid workspaceId,
+        AgentKind kind,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await RequireContextAsync(cancellationToken);
+        return await context.AgentProposals
+            .AsNoTracking()
+            .Include(proposal => proposal.Decision)
+            .Where(proposal =>
+                proposal.WorkspaceId == workspaceId
+                && proposal.Kind == kind
+                && proposal.Status == ProposalStatus.Approved)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<AgentProposal?> GetCurrentApprovedByWorkspaceAndKindAsync(
+        Guid workspaceId,
+        AgentKind kind,
+        CancellationToken cancellationToken = default)
+    {
+        var approved = await ListApprovedByWorkspaceAndKindAsync(workspaceId, kind, cancellationToken);
+        var current = AgentProposal.SelectCurrentApproved(approved);
+        return current.IsSuccess ? current.Value : null;
     }
 
     private async Task<AgentsDbContext> RequireContextAsync(CancellationToken cancellationToken)

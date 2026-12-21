@@ -183,6 +183,31 @@ public sealed class AgentsProposalDecisionEndpointTests : IClassFixture<WebAppli
     }
 
     /// <summary>
+    /// Aprovar uma pendente aposenta a Approved anterior do mesmo workspace e kind.
+    /// </summary>
+    [Fact]
+    public async Task Approve_WhenPreviousApprovedExists_ShouldSupersedePrevious()
+    {
+        var workspaceId = Guid.NewGuid();
+        var proposals = new InMemoryAgentProposalRepository();
+        var previous = AgentProposal.Create(workspaceId, AgentKind.Seo, Guid.NewGuid(), """{"schema":"agents.fake.v1"}""").Value;
+        previous.Approve(TestUserId, DateTime.UtcNow, "ok").IsSuccess.Should().BeTrue();
+        var next = AgentProposal.Create(workspaceId, AgentKind.Seo, Guid.NewGuid(), """{"schema":"agents.fake.v1"}""").Value;
+        await proposals.AddAsync(previous, CancellationToken.None);
+        await proposals.AddAsync(next, CancellationToken.None);
+
+        var client = CreateClient(allowDecide: true, proposals);
+        var response = await client.PostAsync(
+            ApproveUrl(next.Id, workspaceId),
+            JsonContent(new { comment = "substitui" }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        next.Status.Should().Be(ProposalStatus.Approved);
+        previous.Status.Should().Be(ProposalStatus.Superseded);
+        previous.Decision.Should().NotBeNull();
+    }
+
+    /// <summary>
     /// Approve e reject declaram EndpointSummary e os status HTTP do contrato.
     /// </summary>
     [Fact]
@@ -227,6 +252,12 @@ public sealed class AgentsProposalDecisionEndpointTests : IClassFixture<WebAppli
             proposals.AddAsync(proposal, CancellationToken.None).GetAwaiter().GetResult();
         }
 
+        var client = CreateClient(allowDecide, proposals);
+        return new DecisionHost(client, workspaceId, proposal?.Id ?? Guid.Empty, proposal);
+    }
+
+    private HttpClient CreateClient(bool allowDecide, InMemoryAgentProposalRepository proposals)
+    {
         var client = _factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
@@ -245,7 +276,7 @@ public sealed class AgentsProposalDecisionEndpointTests : IClassFixture<WebAppli
 
         client.DefaultRequestHeaders.Add("X-Tenant-Id", TestTenantId.ToString());
         client.DefaultRequestHeaders.Authorization = new("Bearer", CreateJwt());
-        return new DecisionHost(client, workspaceId, proposal?.Id ?? Guid.Empty, proposal);
+        return client;
     }
 
     private static StringContent JsonContent(object body) =>
@@ -342,5 +373,31 @@ public sealed class AgentsProposalDecisionEndpointTests : IClassFixture<WebAppli
             ProposalStatus status,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(_items.Count(proposal => proposal.WorkspaceId == workspaceId && proposal.Status == status));
+
+        public Task<IReadOnlyList<AgentProposal>> ListApprovedByWorkspaceAndKindAsync(
+            Guid workspaceId,
+            AgentKind kind,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentProposal> approved = _items
+                .Where(proposal =>
+                    proposal.WorkspaceId == workspaceId
+                    && proposal.Kind == kind
+                    && proposal.Status == ProposalStatus.Approved)
+                .ToList();
+            return Task.FromResult(approved);
+        }
+
+        public Task<AgentProposal?> GetCurrentApprovedByWorkspaceAndKindAsync(
+            Guid workspaceId,
+            AgentKind kind,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var current = AgentProposal.SelectCurrentApproved(
+                _items.Where(proposal => proposal.WorkspaceId == workspaceId && proposal.Kind == kind));
+            return Task.FromResult(current.IsSuccess ? current.Value : null);
+        }
     }
 }

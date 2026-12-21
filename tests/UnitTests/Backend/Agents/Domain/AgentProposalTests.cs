@@ -283,6 +283,118 @@ public sealed class AgentProposalTests
         proposal.Decision.Should().BeSameAs(decision);
     }
 
+    /// <summary>
+    /// Aposentar uma proposta aprovada marca Superseded, conserva a decisão e não cria sucessora.
+    /// </summary>
+    [Fact]
+    public void MarkSuperseded_EmApproved_DeveAposentarSemCriarSucessora()
+    {
+        var proposal = ProposalIn(ProposalStatus.Approved);
+        var decision = proposal.Decision;
+        var version = proposal.Version;
+
+        var result = proposal.MarkSuperseded();
+
+        result.IsSuccess.Should().BeTrue();
+        proposal.Status.Should().Be(ProposalStatus.Superseded);
+        proposal.Version.Should().Be(version);
+        proposal.Decision.Should().BeSameAs(decision);
+        proposal.Decision!.Comment.Should().Be("ok");
+    }
+
+    /// <summary>
+    /// Aposentar fora de Approved devolve Agents.ProposalSuperseded e não troca o status.
+    /// </summary>
+    [Theory]
+    [InlineData(ProposalStatus.PendingApproval)]
+    [InlineData(ProposalStatus.Rejected)]
+    [InlineData(ProposalStatus.Superseded)]
+    public void MarkSuperseded_ForaDeApproved_DeveRetornarProposalSuperseded(ProposalStatus status)
+    {
+        var proposal = ProposalIn(status);
+        var decision = proposal.Decision;
+
+        var result = proposal.MarkSuperseded();
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.ProposalSuperseded.Code);
+        result.Error.Type.Should().Be(ErrorType.Conflict);
+        proposal.Status.Should().Be(status);
+        proposal.Decision.Should().BeSameAs(decision);
+    }
+
+    /// <summary>
+    /// Sem proposta aprovada a seleção da vigente devolve Agents.ProposalNotFound.
+    /// </summary>
+    [Fact]
+    public void SelectCurrentApproved_SemAprovada_DeveRetornarProposalNotFound()
+    {
+        var pending = ProposalIn(ProposalStatus.PendingApproval);
+        var rejected = ProposalIn(ProposalStatus.Rejected);
+        var superseded = ProposalIn(ProposalStatus.Superseded);
+
+        var empty = AgentProposal.SelectCurrentApproved([]);
+        var missing = AgentProposal.SelectCurrentApproved(null);
+        var withoutApproved = AgentProposal.SelectCurrentApproved([pending, rejected, superseded, null!]);
+
+        empty.IsFailure.Should().BeTrue();
+        empty.Error.Code.Should().Be(AgentsErrors.ProposalNotFound.Code);
+        empty.Error.Type.Should().Be(ErrorType.NotFound);
+        missing.Error.Code.Should().Be(AgentsErrors.ProposalNotFound.Code);
+        withoutApproved.Error.Code.Should().Be(AgentsErrors.ProposalNotFound.Code);
+    }
+
+    /// <summary>
+    /// Com uma única aprovada a seleção devolve essa linha.
+    /// </summary>
+    [Fact]
+    public void SelectCurrentApproved_ComUmaAprovada_DeveDevolverEssaLinha()
+    {
+        var pending = ProposalIn(ProposalStatus.PendingApproval);
+        var approved = ProposalIn(ProposalStatus.Approved);
+
+        var result = AgentProposal.SelectCurrentApproved([pending, approved]);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().BeSameAs(approved);
+    }
+
+    /// <summary>
+    /// Com duas aprovadas a seleção devolve a de maior versão.
+    /// </summary>
+    [Fact]
+    public void SelectCurrentApproved_ComDuasAprovadas_DeveDevolverMaiorVersao()
+    {
+        var olderApproved = ProposalIn(ProposalStatus.Approved);
+        var lineage = AgentProposal.Create(WorkspaceId, AgentKind.SocialIdeation, Guid.NewGuid(), PayloadJson).Value;
+        var newerApproved = lineage.Supersede("{\"v\":2}").Value;
+        newerApproved.Approve(DecidedByUserId, DecidedAtUtc, "maior").IsSuccess.Should().BeTrue();
+
+        var result = AgentProposal.SelectCurrentApproved([olderApproved, newerApproved]);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().BeSameAs(newerApproved);
+        result.Value.Version.Should().Be(2);
+        olderApproved.Version.Should().Be(1);
+    }
+
+    /// <summary>
+    /// Empate de versão entre aprovadas desempata pelo identificador descendente.
+    /// </summary>
+    [Fact]
+    public void SelectCurrentApproved_ComEmpateDeVersao_DeveDesempatarPorIdDescendente()
+    {
+        var first = ProposalIn(ProposalStatus.Approved);
+        var second = ProposalIn(ProposalStatus.Approved);
+        first.Version.Should().Be(second.Version);
+
+        var expected = first.Id.CompareTo(second.Id) > 0 ? first : second;
+        var result = AgentProposal.SelectCurrentApproved([first, second]);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().BeSameAs(expected);
+    }
+
     private static AgentProposal CreateProposal()
     {
         var result = AgentProposal.Create(WorkspaceId, AgentKind.SocialIdeation, RunId, PayloadJson);

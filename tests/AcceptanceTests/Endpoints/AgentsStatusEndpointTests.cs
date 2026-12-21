@@ -222,5 +222,17 @@ public sealed class AgentsStatusEndpointTests : IClassFixture<WebApplicationFact
             ProposalStatus status,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(0);
+
+        public Task<IReadOnlyList<AgentProposal>> ListApprovedByWorkspaceAndKindAsync(
+            Guid workspaceId,
+            AgentKind kind,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AgentProposal>>([]);
+
+        public Task<AgentProposal?> GetCurrentApprovedByWorkspaceAndKindAsync(
+            Guid workspaceId,
+            AgentKind kind,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<AgentProposal?>(null);
     }
 }

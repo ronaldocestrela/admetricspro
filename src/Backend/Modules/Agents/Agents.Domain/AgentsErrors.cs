@@ -58,7 +58,7 @@ public static class AgentsErrors
         Error.Validation("Agents.ProposalInvalid", "O payload da proposta está fora do contrato.");
 
     /// <summary>
-    /// Erro quando a proposta não existe neste tenant ou pertence a outro workspace.
+    /// Erro quando a proposta não existe neste tenant, pertence a outro workspace ou não há aprovada vigente.
     /// </summary>
     public static Error ProposalNotFound { get; } =
         Error.NotFound("Agents.ProposalNotFound", "A proposta do agente não foi localizada.");

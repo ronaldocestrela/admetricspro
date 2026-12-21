@@ -128,6 +128,54 @@ public sealed class AgentProposal : AggregateRoot<Guid>
     }
 
     /// <summary>
+    /// Aposenta uma proposta aprovada, marcando-a <see cref="ProposalStatus.Superseded"/> sem criar sucessora.
+    /// A decisão humana permanece gravada.
+    /// </summary>
+    /// <returns>Sucesso, ou <see cref="Agents.Domain.AgentsErrors.ProposalSuperseded"/> se o status não for <see cref="ProposalStatus.Approved"/>.</returns>
+    public Result MarkSuperseded()
+    {
+        if (Status != ProposalStatus.Approved)
+        {
+            return Result.Failure(AgentsErrors.ProposalSuperseded);
+        }
+
+        Status = ProposalStatus.Superseded;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Escolhe a proposta aprovada vigente: maior <see cref="Version"/> com status <see cref="ProposalStatus.Approved"/>.
+    /// Empate de versão desempata pelo identificador descendente.
+    /// </summary>
+    /// <param name="proposals">Propostas do mesmo workspace e kind. A ordem não importa.</param>
+    /// <returns>A vigente ou <see cref="Agents.Domain.AgentsErrors.ProposalNotFound"/>.</returns>
+    public static Result<AgentProposal> SelectCurrentApproved(IEnumerable<AgentProposal>? proposals)
+    {
+        AgentProposal? current = null;
+        if (proposals is not null)
+        {
+            foreach (var proposal in proposals)
+            {
+                if (proposal is null || proposal.Status != ProposalStatus.Approved)
+                {
+                    continue;
+                }
+
+                if (current is null
+                    || proposal.Version > current.Version
+                    || (proposal.Version == current.Version && proposal.Id.CompareTo(current.Id) > 0))
+                {
+                    current = proposal;
+                }
+            }
+        }
+
+        return current is null
+            ? Result<AgentProposal>.Failure(AgentsErrors.ProposalNotFound)
+            : Result<AgentProposal>.Success(current);
+    }
+
+    /// <summary>
     /// Aprova a proposta pendente e grava a decisão. O comentário é opcional e, se vier, é aparado.
     /// </summary>
     /// <param name="decidedByUserId">Usuário que aprovou.</param>

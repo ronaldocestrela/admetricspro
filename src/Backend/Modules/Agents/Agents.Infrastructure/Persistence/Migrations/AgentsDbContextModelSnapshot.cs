@@ -108,6 +108,11 @@ namespace Agents.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("WorkspaceId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AgentProposals_Workspace_Kind_Approved")
+                        .HasFilter("[Status] = N'Approved'");
+
                     b.ToTable("AgentProposals", "agents");
                 });
 

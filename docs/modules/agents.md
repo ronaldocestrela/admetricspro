@@ -4,7 +4,7 @@
 
 O bounded context **Agents** é a plataforma compartilhada dos agentes de aquisição. Ele guarda dossiê, execução, proposta, aprovação, handoff e cota. Os donos atuais permanecem nos seus módulos: ideias, posts, imagens e vídeos em **SocialPublishing**; campanhas em **Integrations**; métricas em **Analytics**. Estratégia é agregado de Agents porque é o artefato que os outros agentes citam.
 
-O módulo persiste execução, proposta, decisão e dossiê no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha.
+O módulo persiste execução, proposta, decisão e dossiê no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha. A subfase 4.3 garante no máximo uma proposta `Approved` vigente por workspace e `AgentKind`: aprovar uma nova aposenta a anterior, e `GET /api/v1/agents/proposals/current` lê a vigente.
 
 Stack e limites (detalhados no ADR 0055):
 
@@ -18,7 +18,7 @@ Stack e limites (detalhados no ADR 0055):
 
 ## 2. Catálogo de erros de negócio
 
-Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress`, `Agents.IdempotencyKeyInvalid` e, se a releitura do conflito não achar a linha ativa, `Agents.RunEnqueueFailed`. O gate da subfase 4.1 emite `Agents.ProposalInvalid`. A consulta da subfase 3.3 emite `Agents.RunNotFound`. A decisão da subfase 4.2 emite `Agents.ProposalNotFound`, `Agents.RejectCommentRequired` e `Agents.DecisionCommentInvalid`. Os demais entram nas subfases seguintes.
+Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress`, `Agents.IdempotencyKeyInvalid` e, se a releitura do conflito não achar a linha ativa, `Agents.RunEnqueueFailed`. O gate da subfase 4.1 emite `Agents.ProposalInvalid`. A consulta da subfase 3.3 emite `Agents.RunNotFound`. A decisão da subfase 4.2 emite `Agents.ProposalNotFound`, `Agents.RejectCommentRequired` e `Agents.DecisionCommentInvalid`. A leitura da vigente na subfase 4.3 também emite `Agents.ProposalNotFound` quando não há `Approved` daquele kind. Os demais entram nas subfases seguintes.
 
 | Código | Quando |
 | :--- | :--- |
@@ -30,11 +30,11 @@ Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Ag
 | `Agents.RunInProgress` | Já existe execução `Queued` ou `Running` da mesma chave, inclusive quando duas requisições concorrentes disputam a mesma chave. O erro carrega o `RunId` dessa linha. Conflito. |
 | `Agents.RunEnqueueFailed` | O commit da corrida falhou por unicidade e a releitura não encontrou a linha ativa. |
 | `Agents.InvalidTransition` | Transição de status da execução não permitida pela máquina de estados. |
-| `Agents.ProposalNotFound` | Proposta inexistente neste tenant, `proposalId` vazio ou linha de outro workspace. A resposta não revela se a linha existe noutro workspace. |
-| `Agents.ProposalInvalid` | O gate recusou o JSON (vazio, inválido ou que não é objeto) ou o `AgentKind` não tem gate registrado. |
+| `Agents.ProposalNotFound` | Proposta inexistente neste tenant, `proposalId` vazio, linha de outro workspace, ou `GET` da vigente sem `Approved` daquele kind. A resposta não revela se a linha existe noutro workspace. |
+| `Agents.ProposalInvalid` | O gate recusou o JSON (vazio, inválido ou que não é objeto), o `AgentKind` não tem gate registrado, ou o `GET` da vigente recebeu `agentKind` desconhecido. |
 | `Agents.RejectCommentRequired` | Recusa sem comentário útil (`null`, vazio ou só espaços). |
 | `Agents.DecisionCommentInvalid` | Comentário da aprovação ou da recusa acima de 2000 caracteres, depois de aparar. |
-| `Agents.ApprovalRequired` | Efeito externo pedido sem proposta aprovada vigente. Não é emitido por `Approve`, `Reject` nem `Supersede`. |
+| `Agents.ApprovalRequired` | Efeito externo pedido sem proposta aprovada vigente. Não é emitido por `Approve`, `Reject`, `Supersede` nem `MarkSuperseded`. |
 | `Agents.ProposalSuperseded` | Decisão ou substituição em proposta que não está `PendingApproval` (ou, na substituição, que não está `PendingApproval` nem `Approved`). |
 | `Agents.HandoffStale` | A estratégia citada deixou de ser a vigente. |
 | `Agents.QuotaExceeded` | Cota do plano estourou (tokens, imagens, vídeos ou crawls). |
@@ -53,7 +53,7 @@ Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não la
 
 ## 4. Fora de escopo desta subfase
 
-- Vigência da proposta aprovada, handoff, cota, kill switch e estúdio Blazor: subfases 4.3 em diante do roadmap 00. A tela do dossiê não lista histórico, corridas nem aprovações. O acompanhamento da corrida no Blazor fica na Fase 7.
+- Handoff, cota, kill switch e estúdio Blazor: subfases 5 em diante do roadmap 00. A tela do dossiê não lista histórico, corridas nem aprovações. O acompanhamento da corrida no Blazor fica na Fase 7. A vigência da 4.3 não cria handoff.
 - Crawl, relatório de SEO, relatório de GEO e texto de estratégia: roadmap 01.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
 - Criar, editar ou pausar campanha: roadmap 03.
@@ -135,7 +135,7 @@ Depois do executor:
 | Falha transitória | permanece `Running` | Nenhuma linha. |
 | Retry de `Running` que já tem proposta daquele `runId` | `Succeeded` | Não insere outra. `GetByRunIdAsync` devolve a de maior versão. |
 
-Não há índice único em `RunId`: `Supersede` copia o mesmo `runId` para a versão seguinte. Aprovar e recusar entram na subfase 4.2. Ler a vigente fica na subfase 4.3. Materializar a proposta não publica, não gera mídia e não cria campanha.
+Não há índice único em `RunId`: `Supersede` copia o mesmo `runId` para a versão seguinte. Aprovar e recusar entram na subfase 4.2. Ler a vigente entra na subfase 4.3. Materializar a proposta não publica, não gera mídia e não cria campanha.
 
 ### Decisão humana (Subfase 4.2)
 
@@ -147,7 +147,19 @@ O DTO de retorno traz `proposalId`, `workspaceId`, `agentKind`, `runId`, `versio
 
 Depois do commit de Agents, o host grava `TenantAuditLog` com ação `Agents.ProposalApproved` ou `Agents.ProposalRejected`, recurso `AgentProposal` e `resourceId` da proposta. Os detalhes levam workspace, kind, versão e comentário. Agents não referencia o repositório de auditoria de Tenants. Falha dessa gravação não desfaz a decisão já persistida.
 
-Aprovar ou recusar aqui não publica, não gera mídia e não cria campanha. A regra de uma única proposta `Approved` vigente por kind entra na subfase 4.3.
+Aprovar ou recusar aqui não publica, não gera mídia e não cria campanha. Aprovar uma pendente aposenta a `Approved` anterior do mesmo workspace e kind, no mesmo commit, conforme a subfase 4.3. Recusar não altera a vigente.
+
+### Vigência da proposta aprovada (Subfase 4.3)
+
+Para o mesmo `WorkspaceId` e `AgentKind` existe no máximo uma proposta `Approved`. Essa linha é a vigente. Versão continua por linhagem da corrida: `Create` nasce na versão 1, e duas corridas distintas podem ter versão 1. A unicidade da vigente é por status, não por número de versão.
+
+`MarkSuperseded` aposenta uma `Approved` sem criar sucessora e conserva a `ApprovalDecision`. `Supersede` continua sendo a substituição de linhagem: marca a atual e abre a versão seguinte em `PendingApproval`. Aprovar uma pendente lista as outras `Approved` do par workspace+kind, chama `MarkSuperseded` em cada uma e commita junto com a nova decisão. Recusar não mexe na vigente. Aprovar Seo não aposenta Geo, nem a vigente de outro workspace.
+
+`SelectCurrentApproved` devolve a `Approved` de maior `Version`. Empate desempata pelo `Id` descendente. Sem aprovada, `Agents.ProposalNotFound`. `GetCurrentApprovedProposalQuery` exige `agents.read`. O DTO inclui `payloadJson` do documento aceito pelo gate e omite prompt e resposta crua do modelo.
+
+O índice único filtrado `IX_AgentProposals_Workspace_Kind_Approved` impede duas `Approved` do mesmo `(WorkspaceId, Kind)`. A migração `AddCurrentApprovedProposalUniqueIndex` primeiro marca como `Superseded` as `Approved` duplicadas legado da 4.2, conservando a de maior versão (empate: maior `Id`), e só então cria o índice.
+
+Aprovar continua sem publicar, sem gerar mídia e sem criar campanha. A 4.3 não grava handoff.
 
 ### Transições de `AgentProposal`
 
@@ -158,8 +170,9 @@ Aprovar ou recusar aqui não publica, não gera mídia e não cria campanha. A r
 | `PendingApproval` | `Rejected` | `Reject` |
 | `PendingApproval` | `Superseded`, e nasce versão + 1 em `PendingApproval` | `Supersede` |
 | `Approved` | `Superseded`, e nasce versão + 1 em `PendingApproval` | `Supersede` |
+| `Approved` | `Superseded`, sem sucessora | `MarkSuperseded` |
 
-`Supersede` a partir de `Rejected` ou `Superseded` devolve `Agents.ProposalSuperseded` e não cria sucessora. `Approve` e `Reject` em `Approved`, `Rejected` ou `Superseded` devolvem o mesmo código e não trocam status nem a decisão já gravada. `Agents.ApprovalRequired` não sai destes métodos.
+`Supersede` a partir de `Rejected` ou `Superseded` devolve `Agents.ProposalSuperseded` e não cria sucessora. `MarkSuperseded` fora de `Approved` devolve o mesmo código e não troca o status nem a decisão. `Approve` e `Reject` em `Approved`, `Rejected` ou `Superseded` devolvem o mesmo código e não trocam status nem a decisão já gravada. `Agents.ApprovalRequired` não sai destes métodos.
 
 ### Dossiê do cliente
 
@@ -215,7 +228,7 @@ Exemplo do corpo do dossiê vigente. O `PUT` envia este objeto sem `id`, `versio
 
 ## 6. Persistência
 
-Banco do tenant, schema `agents`, histórico exclusivo `agents.__EFMigrationsHistory`. As migrações são `Initial_AgentsSchema`, `AddClientDossiers`, `MapSharedIntegrationOutbox` e `AddActiveAgentRunUniqueIndex`. `MapSharedIntegrationOutbox` só atualiza o modelo: o `Up` não cria tabela. `AddActiveAgentRunUniqueIndex` cria o índice único filtrado da corrida ativa. O contexto mapeia `messaging.IntegrationOutboxMessages` com `ExcludeFromMigrations` e grava essa linha no mesmo `SaveChanges` da corrida. A tabela nasce na migração operacional do tenant, não no histórico `agents`. O contexto não mapeia `Workspace`, o cofre OAuth nem o branding, e não abre `TenantOperationalDbContext`. Nenhuma coluna guarda token, segredo, senha, chave de API, connection string, prompt ou credencial. `PayloadJson` da proposta é JSON opaco. O `PayloadJson` da outbox é o envelope, sem segredo. As listas do dossiê ficam em JSON de texto, não em `varbinary`.
+Banco do tenant, schema `agents`, histórico exclusivo `agents.__EFMigrationsHistory`. As migrações são `Initial_AgentsSchema`, `AddClientDossiers`, `MapSharedIntegrationOutbox`, `AddActiveAgentRunUniqueIndex` e `AddCurrentApprovedProposalUniqueIndex`. `MapSharedIntegrationOutbox` só atualiza o modelo: o `Up` não cria tabela. `AddActiveAgentRunUniqueIndex` cria o índice único filtrado da corrida ativa. `AddCurrentApprovedProposalUniqueIndex` repara `Approved` duplicadas e cria o índice único filtrado da proposta vigente. O contexto mapeia `messaging.IntegrationOutboxMessages` com `ExcludeFromMigrations` e grava essa linha no mesmo `SaveChanges` da corrida. A tabela nasce na migração operacional do tenant, não no histórico `agents`. O contexto não mapeia `Workspace`, o cofre OAuth nem o branding, e não abre `TenantOperationalDbContext`. Nenhuma coluna guarda token, segredo, senha, chave de API, connection string, prompt ou credencial. `PayloadJson` da proposta é JSON opaco. O `PayloadJson` da outbox é o envelope, sem segredo. As listas do dossiê ficam em JSON de texto, não em `varbinary`.
 
 O host chama `IAgentsSchemaMigrator` depois das migrações operacional, social e analytics: no provisionamento de um tenant novo e, no startup, para tenants `Active` e `Trial` quando `DatabaseMigrations:ApplyMasterMigrationsOnStartup` está ligado e o papel do processo é `Api` ou `All`. Fora do ambiente `Testing`.
 
@@ -247,6 +260,8 @@ O host chama `IAgentsSchemaMigrator` depois das migrações operacional, social 
 | `PayloadJson` | `nvarchar(max)` | JSON opaco. String vazia é aceita. |
 | `Version` | `int` | A primeira é 1. |
 | `Status` | `nvarchar(32)` | Nome do enum `ProposalStatus`. |
+
+O índice único filtrado `IX_AgentProposals_Workspace_Kind_Approved` em `(WorkspaceId, Kind)` vale só para `Status = Approved`. Duas corridas do mesmo kind podem coexistir em `PendingApproval`. Só uma pode estar `Approved`.
 
 ### `agents.ApprovalDecisions`
 
@@ -681,3 +696,43 @@ Aprovar grava `Approved` e a `ApprovalDecision`. Não publica, não gera mídia 
 | `Agents.DecisionCommentInvalid` | 400 | Comentário acima de 2000 caracteres |
 | `Agents.ProposalNotFound` | 404 | Proposta inexistente neste tenant ou de outro workspace |
 | `Agents.ProposalSuperseded` | 409 | Proposta já aprovada, recusada ou substituída |
+
+## 13. HTTP — proposta aprovada vigente (Subfase 4.3)
+
+### `GET /api/v1/agents/proposals/current`
+
+- **Autenticação:** esquema `Tenant` (JWT).
+- **Autorização:** `TenantPermission.AgentsRead` (`agents.read`), com carteira quando o papel exige. A consulta declara a permissão com o atributo de `BuildingBlocks.Application`.
+- **Query:** `workspaceId` (GUID obrigatório) e `agentKind` (nome do enum, sem ignorar maiúsculas). `workspaceId` vazio devolve `Agents.WorkspaceRequired`. Kind desconhecido devolve `Agents.ProposalInvalid`.
+
+A vigente é a única `Approved` daquele workspace e kind. Sem linha, `Agents.ProposalNotFound`. O corpo de sucesso é `Result<CurrentApprovedProposalDto>` e inclui `payloadJson` do documento aceito pelo gate. Não inclui prompt nem resposta crua do modelo. Ler a vigente não publica, não gera mídia, não cria campanha e não cria handoff.
+
+#### Exemplo de resposta (`200 OK`)
+
+```json
+{
+  "isSuccess": true,
+  "isFailure": false,
+  "error": { "code": "", "description": "", "type": 0 },
+  "value": {
+    "proposalId": "a1b2c3d4-e5f6-4789-abcd-ef0123456789",
+    "workspaceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "agentKind": "Seo",
+    "runId": "3f1c2a4e-8b7d-4e1a-9c2f-6d5e4b3a2910",
+    "version": 1,
+    "status": "Approved",
+    "payloadJson": "{\"schema\":\"agents.fake.v1\"}",
+    "decidedByUserId": "11111111-2222-3333-4444-555555555555",
+    "decidedAtUtc": "2026-12-20T21:00:00Z",
+    "comment": "pode seguir"
+  }
+}
+```
+
+| Código | HTTP | Quando |
+| :--- | :---: | :--- |
+| `Auth.Unauthorized` | 401 | JWT ausente ou inválido |
+| `Auth.Forbidden` | 403 | Sem `AgentsRead` ou fora da carteira |
+| `Agents.WorkspaceRequired` | 400 | `workspaceId` vazio |
+| `Agents.ProposalInvalid` | 400 | `agentKind` ausente ou desconhecido |
+| `Agents.ProposalNotFound` | 404 | Não há proposta `Approved` vigente daquele kind neste workspace |

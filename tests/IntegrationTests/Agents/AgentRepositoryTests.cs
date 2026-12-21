@@ -7,6 +7,7 @@ using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
 using IntegrationTests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 
 namespace IntegrationTests.Agents;
 
@@ -137,6 +138,53 @@ public sealed class AgentRepositoryTests(SqlServerFixture fixture)
     }
 
     /// <summary>
+    /// Lê a aprovada vigente e impede duas Approved do mesmo workspace e kind.
+    /// </summary>
+    [Fact]
+    public async Task ProposalRepository_Should_ReadCurrentApprovedAndRejectSecondApproved()
+    {
+        var tenantId = Guid.NewGuid();
+        var connectionString = await CreateMigratedDatabaseAsync(tenantId);
+        await using var scope = OpenScope(connectionString, tenantId);
+
+        var workspaceId = Guid.NewGuid();
+        var first = AgentProposal.Create(workspaceId, AgentKind.Seo, Guid.NewGuid(), """{"v":1}""").Value;
+        first.Approve(Guid.NewGuid(), DateTime.UtcNow, "primeira").IsSuccess.Should().BeTrue();
+        var geo = AgentProposal.Create(workspaceId, AgentKind.Geo, Guid.NewGuid(), """{"v":1}""").Value;
+        geo.Approve(Guid.NewGuid(), DateTime.UtcNow, "geo").IsSuccess.Should().BeTrue();
+
+        await scope.Proposals.AddAsync(first, CancellationToken.None);
+        await scope.Proposals.AddAsync(geo, CancellationToken.None);
+        await scope.UnitOfWork.CommitAsync(CancellationToken.None);
+
+        var current = await scope.Proposals.GetCurrentApprovedByWorkspaceAndKindAsync(
+            workspaceId,
+            AgentKind.Seo,
+            CancellationToken.None);
+        current.Should().NotBeNull();
+        current!.Id.Should().Be(first.Id);
+
+        var listed = await scope.Proposals.ListApprovedByWorkspaceAndKindAsync(
+            workspaceId,
+            AgentKind.Seo,
+            CancellationToken.None);
+        listed.Should().ContainSingle(item => item.Id == first.Id);
+
+        var missing = await scope.Proposals.GetCurrentApprovedByWorkspaceAndKindAsync(
+            workspaceId,
+            AgentKind.Strategist,
+            CancellationToken.None);
+        missing.Should().BeNull();
+
+        await using var conflictScope = OpenScope(connectionString, tenantId);
+        var second = AgentProposal.Create(workspaceId, AgentKind.Seo, Guid.NewGuid(), """{"v":1}""").Value;
+        second.Approve(Guid.NewGuid(), DateTime.UtcNow, "segunda").IsSuccess.Should().BeTrue();
+        await conflictScope.Proposals.AddAsync(second, CancellationToken.None);
+        var duplicate = async () => await conflictScope.UnitOfWork.CommitAsync(CancellationToken.None);
+        await duplicate.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    /// <summary>
     /// A leitura da chave devolve a execução de maior tentativa.
     /// </summary>
     [Fact]
@@ -227,6 +275,14 @@ public sealed class AgentRepositoryTests(SqlServerFixture fixture)
         await AssertCanceledAsync(() => proposals.CountByWorkspaceAndStatusAsync(
             Guid.NewGuid(),
             ProposalStatus.PendingApproval,
+            canceled));
+        await AssertCanceledAsync(() => proposals.ListApprovedByWorkspaceAndKindAsync(
+            Guid.NewGuid(),
+            AgentKind.Seo,
+            canceled));
+        await AssertCanceledAsync(() => proposals.GetCurrentApprovedByWorkspaceAndKindAsync(
+            Guid.NewGuid(),
+            AgentKind.Seo,
             canceled));
         await AssertCanceledAsync(() => unitOfWork.CommitAsync(canceled));
 

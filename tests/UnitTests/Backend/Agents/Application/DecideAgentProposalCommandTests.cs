@@ -212,13 +212,83 @@ public sealed class DecideAgentProposalCommandTests
         await _unitOfWork.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// Aprovar uma pendente aposenta a Approved anterior do mesmo workspace e kind no mesmo commit.
+    /// </summary>
+    [Fact]
+    public async Task Handle_AprovarNova_DeveAposentarAprovadaAnteriorNoMesmoCommit()
+    {
+        var previous = SeedApproved(WorkspaceId, AgentKind.Seo);
+        var next = SeedPending(WorkspaceId, AgentKind.Seo, Guid.NewGuid());
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ApproveCommand(next.Id, "substitui"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        next.Status.Should().Be(ProposalStatus.Approved);
+        previous.Status.Should().Be(ProposalStatus.Superseded);
+        previous.Decision.Should().NotBeNull();
+        previous.Decision!.Comment.Should().Be("ok");
+        _proposals.UpdateCalls.Should().Be(2);
+        await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Aprovar Seo não aposenta a vigente de outro kind nem de outro workspace.
+    /// </summary>
+    [Fact]
+    public async Task Handle_Aprovar_NaoAposentaOutroKindNemOutroWorkspace()
+    {
+        var geo = SeedApproved(WorkspaceId, AgentKind.Geo);
+        var otherWorkspace = SeedApproved(OtherWorkspaceId, AgentKind.Seo);
+        var seo = SeedPending(WorkspaceId, AgentKind.Seo, Guid.NewGuid());
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ApproveCommand(seo.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        seo.Status.Should().Be(ProposalStatus.Approved);
+        geo.Status.Should().Be(ProposalStatus.Approved);
+        otherWorkspace.Status.Should().Be(ProposalStatus.Approved);
+        await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Recusar uma pendente não altera a proposta aprovada vigente.
+    /// </summary>
+    [Fact]
+    public async Task Handle_Recusar_NaoAlteraAprovadaVigente()
+    {
+        var current = SeedApproved(WorkspaceId, AgentKind.Seo);
+        var pending = SeedPending(WorkspaceId, AgentKind.Seo, Guid.NewGuid());
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(RejectCommand(pending.Id, "fora do briefing"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        pending.Status.Should().Be(ProposalStatus.Rejected);
+        current.Status.Should().Be(ProposalStatus.Approved);
+        current.Decision.Should().NotBeNull();
+        await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
     private DecideAgentProposalCommandHandler CreateHandler() =>
         new(_proposals, _unitOfWork, _currentUser);
 
-    private AgentProposal SeedPending(Guid workspaceId)
+    private AgentProposal SeedPending(Guid workspaceId) =>
+        SeedPending(workspaceId, AgentKind.Seo, RunId);
+
+    private AgentProposal SeedPending(Guid workspaceId, AgentKind kind, Guid runId)
     {
-        var proposal = AgentProposal.Create(workspaceId, AgentKind.Seo, RunId, """{"schema":"agents.fake.v1"}""").Value;
+        var proposal = AgentProposal.Create(workspaceId, kind, runId, """{"schema":"agents.fake.v1"}""").Value;
         _proposals.Seed(proposal);
+        return proposal;
+    }
+
+    private AgentProposal SeedApproved(Guid workspaceId, AgentKind kind)
+    {
+        var proposal = SeedPending(workspaceId, kind, Guid.NewGuid());
+        proposal.Approve(UserId, DateTime.UtcNow, "ok").IsSuccess.Should().BeTrue();
         return proposal;
     }
 
@@ -303,5 +373,33 @@ public sealed class DecideAgentProposalCommandTests
             ProposalStatus status,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(_items.Count(proposal => proposal.WorkspaceId == workspaceId && proposal.Status == status));
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<AgentProposal>> ListApprovedByWorkspaceAndKindAsync(
+            Guid workspaceId,
+            AgentKind kind,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentProposal> approved = _items
+                .Where(proposal =>
+                    proposal.WorkspaceId == workspaceId
+                    && proposal.Kind == kind
+                    && proposal.Status == ProposalStatus.Approved)
+                .ToList();
+            return Task.FromResult(approved);
+        }
+
+        /// <inheritdoc />
+        public Task<AgentProposal?> GetCurrentApprovedByWorkspaceAndKindAsync(
+            Guid workspaceId,
+            AgentKind kind,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var current = AgentProposal.SelectCurrentApproved(
+                _items.Where(proposal => proposal.WorkspaceId == workspaceId && proposal.Kind == kind));
+            return Task.FromResult(current.IsSuccess ? current.Value : null);
+        }
     }
 }
