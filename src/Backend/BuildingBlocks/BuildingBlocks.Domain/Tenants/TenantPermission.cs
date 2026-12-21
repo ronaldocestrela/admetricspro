@@ -94,5 +94,10 @@ public enum TenantPermission
     /// <summary>
     /// Enfileirar uma execução de agente (alias de produto: agents.runs.write).
     /// </summary>
-    AgentsRunsWrite = 18
+    AgentsRunsWrite = 18,
+
+    /// <summary>
+    /// Aprovar ou recusar uma proposta de agente (alias de produto: agents.proposal.decide).
+    /// </summary>
+    AgentsProposalDecide = 19
 }

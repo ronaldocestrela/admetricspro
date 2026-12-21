@@ -115,6 +115,7 @@ builder.Services.AddAutomationsApplication();
 builder.Services.AddAutomationsInfrastructure(builder.Configuration);
 builder.Services.AddSocialPublishingModule(builder.Configuration);
 builder.Services.AddAgentsModule(builder.Configuration);
+builder.Services.AddScoped<WebApi.ProposalAudit.IAgentsProposalDecisionAudit, WebApi.ProposalAudit.AgentsProposalDecisionAudit>();
 builder.Services.RemoveAll<SocialPublishing.Application.Abstractions.IEditorialPlanningAgentPolicy>();
 builder.Services.AddScoped<SocialPublishing.Application.Abstractions.IEditorialPlanningAgentPolicy, WebApi.Social.EditorialPlanningAgentFeaturePolicy>();
 builder.Services.AddOrganicMediaVolumeMigration(builder.Configuration);

@@ -717,4 +717,111 @@ public sealed class TenantPermissionEvaluatorTests
         result.IsSuccess.Should().BeTrue();
         result.Value.AllPermissions.Should().Contain("AgentsRunsWrite");
     }
+
+    /// <summary>
+    /// Valida que a permissão AgentsProposalDecide (alias agents.proposal.decide) está no catálogo, com valor estável.
+    /// </summary>
+    [Fact]
+    public void AgentsProposalDecide_DeveExistirNoEnumTenantPermission()
+    {
+        Enum.IsDefined(typeof(TenantPermission), TenantPermission.AgentsProposalDecide).Should().BeTrue();
+        ((int)TenantPermission.AgentsProposalDecide).Should().Be(19);
+    }
+
+    /// <summary>
+    /// Valida que os papéis de gestão incluem AgentsProposalDecide.
+    /// </summary>
+    [Theory]
+    [InlineData(TenantRole.Owner)]
+    [InlineData(TenantRole.Admin)]
+    [InlineData(TenantRole.SquadLeader)]
+    [InlineData(TenantRole.MediaManager)]
+    public void GetPermissionsForRole_DeveIncluirAgentsProposalDecide(TenantRole role)
+    {
+        var permissions = _evaluator.GetPermissionsForRole(role);
+        permissions.Should().Contain(TenantPermission.AgentsProposalDecide);
+    }
+
+    /// <summary>
+    /// Valida que Analyst e Guest não decidem proposta.
+    /// </summary>
+    [Theory]
+    [InlineData(TenantRole.Analyst)]
+    [InlineData(TenantRole.Guest)]
+    public void GetPermissionsForRole_NaoDeveIncluirAgentsProposalDecideParaLeitura(TenantRole role)
+    {
+        var permissions = _evaluator.GetPermissionsForRole(role);
+        permissions.Should().NotContain(TenantPermission.AgentsProposalDecide);
+    }
+
+    /// <summary>
+    /// Valida isolamento de carteira para AgentsProposalDecide no MediaManager.
+    /// </summary>
+    [Fact]
+    public async Task HasPermission_AgentsProposalDecide_QuandoMediaManager_DeveRespeitarCarteira()
+    {
+        var userId = Guid.NewGuid();
+        var workspaceIn = Guid.NewGuid();
+        var workspaceOut = Guid.NewGuid();
+        var user = TenantUser.Create(userId, "Gestor", "m@test.com", null, "hash", TenantRole.MediaManager).Value;
+        _userRepository.GetByIdAsync(userId, Arg.Any<CancellationToken>()).Returns(user);
+        _portfolioService.HasAccessToWorkspaceAsync(userId, workspaceIn, Arg.Any<CancellationToken>())
+            .Returns(Result<bool>.Success(true));
+        _portfolioService.HasAccessToWorkspaceAsync(userId, workspaceOut, Arg.Any<CancellationToken>())
+            .Returns(Result<bool>.Success(false));
+
+        var allowed = await _evaluator.HasPermissionAsync(
+            userId,
+            TenantPermission.AgentsProposalDecide,
+            new PermissionContext(WorkspaceId: workspaceIn));
+        var blocked = await _evaluator.HasPermissionAsync(
+            userId,
+            TenantPermission.AgentsProposalDecide,
+            new PermissionContext(WorkspaceId: workspaceOut));
+
+        allowed.Value.Should().BeTrue();
+        blocked.Value.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Valida isolamento de carteira para AgentsProposalDecide no SquadLeader.
+    /// </summary>
+    [Fact]
+    public async Task HasPermission_AgentsProposalDecide_QuandoSquadLeader_DeveRespeitarCarteira()
+    {
+        var userId = Guid.NewGuid();
+        var workspaceIn = Guid.NewGuid();
+        var workspaceOut = Guid.NewGuid();
+        var user = TenantUser.Create(userId, "Lider", "s@test.com", null, "hash", TenantRole.SquadLeader).Value;
+        _userRepository.GetByIdAsync(userId, Arg.Any<CancellationToken>()).Returns(user);
+        _portfolioService.HasAccessToWorkspaceAsync(userId, workspaceIn, Arg.Any<CancellationToken>())
+            .Returns(Result<bool>.Success(true));
+        _portfolioService.HasAccessToWorkspaceAsync(userId, workspaceOut, Arg.Any<CancellationToken>())
+            .Returns(Result<bool>.Success(false));
+
+        var allowed = await _evaluator.HasPermissionAsync(
+            userId,
+            TenantPermission.AgentsProposalDecide,
+            new PermissionContext(WorkspaceId: workspaceIn));
+        var blocked = await _evaluator.HasPermissionAsync(
+            userId,
+            TenantPermission.AgentsProposalDecide,
+            new PermissionContext(WorkspaceId: workspaceOut));
+
+        allowed.Value.Should().BeTrue();
+        blocked.Value.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Valida que a matriz RBAC exposta pela API inclui AgentsProposalDecide em allPermissions.
+    /// </summary>
+    [Fact]
+    public async Task GetTenantRbacMatrix_DeveIncluirAgentsProposalDecideEmAllPermissions()
+    {
+        var handler = new GetTenantRbacMatrixQueryHandler(_evaluator);
+        var result = await handler.Handle(new GetTenantRbacMatrixQuery(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AllPermissions.Should().Contain("AgentsProposalDecide");
+    }
 }

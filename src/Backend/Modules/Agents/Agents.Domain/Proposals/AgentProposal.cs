@@ -128,39 +128,67 @@ public sealed class AgentProposal : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Aprova a proposta pendente e grava a decisão.
+    /// Aprova a proposta pendente e grava a decisão. O comentário é opcional e, se vier, é aparado.
     /// </summary>
     /// <param name="decidedByUserId">Usuário que aprovou.</param>
     /// <param name="decidedAtUtc">Instante UTC da aprovação.</param>
-    /// <param name="comment">Comentário opcional.</param>
-    /// <returns>A decisão ou <see cref="Agents.Domain.AgentsErrors.ProposalSuperseded"/>.</returns>
+    /// <param name="comment">Comentário opcional, até <see cref="ApprovalDecision.CommentMaxLength"/> caracteres.</param>
+    /// <returns>A decisão, <see cref="Agents.Domain.AgentsErrors.ProposalSuperseded"/> ou <see cref="Agents.Domain.AgentsErrors.DecisionCommentInvalid"/>.</returns>
     public Result<ApprovalDecision> Approve(Guid decidedByUserId, DateTime decidedAtUtc, string? comment) =>
-        Decide(ProposalStatus.Approved, decidedByUserId, decidedAtUtc, comment);
+        Decide(ProposalStatus.Approved, decidedByUserId, decidedAtUtc, comment, commentRequired: false);
 
     /// <summary>
-    /// Recusa a proposta pendente e grava a decisão. O comentário permanece opcional nesta fase.
+    /// Recusa a proposta pendente e grava a decisão. O comentário é obrigatório e aparado.
     /// </summary>
     /// <param name="decidedByUserId">Usuário que recusou.</param>
     /// <param name="decidedAtUtc">Instante UTC da recusa.</param>
-    /// <param name="comment">Comentário opcional.</param>
-    /// <returns>A decisão ou <see cref="Agents.Domain.AgentsErrors.ProposalSuperseded"/>.</returns>
+    /// <param name="comment">Comentário obrigatório, até <see cref="ApprovalDecision.CommentMaxLength"/> caracteres.</param>
+    /// <returns>A decisão, <see cref="Agents.Domain.AgentsErrors.ProposalSuperseded"/>, <see cref="Agents.Domain.AgentsErrors.RejectCommentRequired"/> ou <see cref="Agents.Domain.AgentsErrors.DecisionCommentInvalid"/>.</returns>
     public Result<ApprovalDecision> Reject(Guid decidedByUserId, DateTime decidedAtUtc, string? comment) =>
-        Decide(ProposalStatus.Rejected, decidedByUserId, decidedAtUtc, comment);
+        Decide(ProposalStatus.Rejected, decidedByUserId, decidedAtUtc, comment, commentRequired: true);
 
     private Result<ApprovalDecision> Decide(
         ProposalStatus next,
         Guid decidedByUserId,
         DateTime decidedAtUtc,
-        string? comment)
+        string? comment,
+        bool commentRequired)
     {
         if (Status != ProposalStatus.PendingApproval)
         {
             return Result<ApprovalDecision>.Failure(AgentsErrors.ProposalSuperseded);
         }
 
-        var decision = ApprovalDecision.Record(Id, decidedByUserId, decidedAtUtc, comment);
+        var normalized = NormalizeComment(comment);
+        if (normalized.IsFailure)
+        {
+            return Result<ApprovalDecision>.Failure(normalized.Error);
+        }
+
+        if (commentRequired && string.IsNullOrEmpty(normalized.Value))
+        {
+            return Result<ApprovalDecision>.Failure(AgentsErrors.RejectCommentRequired);
+        }
+
+        var decision = ApprovalDecision.Record(Id, decidedByUserId, decidedAtUtc, normalized.Value);
         Decision = decision;
         Status = next;
         return Result<ApprovalDecision>.Success(decision);
+    }
+
+    private static Result<string?> NormalizeComment(string? comment)
+    {
+        if (string.IsNullOrWhiteSpace(comment))
+        {
+            return Result<string?>.Success(null);
+        }
+
+        var trimmed = comment.Trim();
+        if (trimmed.Length > ApprovalDecision.CommentMaxLength)
+        {
+            return Result<string?>.Failure(AgentsErrors.DecisionCommentInvalid);
+        }
+
+        return Result<string?>.Success(trimmed);
     }
 }

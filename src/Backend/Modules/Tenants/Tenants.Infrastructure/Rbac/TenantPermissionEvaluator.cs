@@ -40,7 +40,8 @@ public sealed class TenantPermissionEvaluator : IPermissionEvaluator
             TenantPermission.SocialCopilotGenerate,
             TenantPermission.AgentsRead,
             TenantPermission.AgentsDossierWrite,
-            TenantPermission.AgentsRunsWrite
+            TenantPermission.AgentsRunsWrite,
+            TenantPermission.AgentsProposalDecide
         ],
         [TenantRole.Admin] =
         [
@@ -60,7 +61,8 @@ public sealed class TenantPermissionEvaluator : IPermissionEvaluator
             TenantPermission.SocialCopilotGenerate,
             TenantPermission.AgentsRead,
             TenantPermission.AgentsDossierWrite,
-            TenantPermission.AgentsRunsWrite
+            TenantPermission.AgentsRunsWrite,
+            TenantPermission.AgentsProposalDecide
         ],
         [TenantRole.SquadLeader] =
         [
@@ -78,7 +80,8 @@ public sealed class TenantPermissionEvaluator : IPermissionEvaluator
             TenantPermission.SocialCopilotGenerate,
             TenantPermission.AgentsRead,
             TenantPermission.AgentsDossierWrite,
-            TenantPermission.AgentsRunsWrite
+            TenantPermission.AgentsRunsWrite,
+            TenantPermission.AgentsProposalDecide
         ],
         [TenantRole.MediaManager] =
         [
@@ -92,7 +95,8 @@ public sealed class TenantPermissionEvaluator : IPermissionEvaluator
             TenantPermission.SocialCopilotGenerate,
             TenantPermission.AgentsRead,
             TenantPermission.AgentsDossierWrite,
-            TenantPermission.AgentsRunsWrite
+            TenantPermission.AgentsRunsWrite,
+            TenantPermission.AgentsProposalDecide
         ],
         [TenantRole.Analyst] =
         [

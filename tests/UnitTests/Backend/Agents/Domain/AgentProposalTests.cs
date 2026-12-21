@@ -149,22 +149,97 @@ public sealed class AgentProposalTests
     }
 
     /// <summary>
-    /// Valida que recusar uma proposta pendente grava a decisão sem exigir comentário nesta fase.
+    /// Valida que recusar uma proposta pendente grava a decisão com o comentário aparado.
     /// </summary>
     [Fact]
-    public void Reject_EmPendingApproval_DeveGravarDecisaoComComentarioOpcional()
+    public void Reject_EmPendingApproval_DeveGravarDecisaoComComentarioAparado()
     {
         var proposal = CreateProposal();
 
-        var result = proposal.Reject(DecidedByUserId, DecidedAtUtc, null);
+        var result = proposal.Reject(DecidedByUserId, DecidedAtUtc, "  fora do briefing  ");
 
         result.IsSuccess.Should().BeTrue();
         proposal.Status.Should().Be(ProposalStatus.Rejected);
         result.Value.ProposalId.Should().Be(proposal.Id);
         result.Value.DecidedByUserId.Should().Be(DecidedByUserId);
         result.Value.DecidedAtUtc.Should().Be(DecidedAtUtc);
-        result.Value.Comment.Should().BeNull();
+        result.Value.Comment.Should().Be("fora do briefing");
         proposal.Decision.Should().BeSameAs(result.Value);
+    }
+
+    /// <summary>
+    /// Valida que recusar sem comentário útil permanece pendente.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Reject_SemComentario_DeveRetornarRejectCommentRequired(string? comment)
+    {
+        var proposal = CreateProposal();
+
+        var result = proposal.Reject(DecidedByUserId, DecidedAtUtc, comment);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.RejectCommentRequired.Code);
+        result.Error.Type.Should().Be(ErrorType.Validation);
+        proposal.Status.Should().Be(ProposalStatus.PendingApproval);
+        proposal.Decision.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Valida que comentário acima do teto da coluna não grava decisão.
+    /// </summary>
+    [Fact]
+    public void Approve_ComComentarioAcimaDoTeto_DeveRetornarDecisionCommentInvalid()
+    {
+        var proposal = CreateProposal();
+        var comment = new string('a', 2001);
+
+        var result = proposal.Approve(DecidedByUserId, DecidedAtUtc, comment);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.DecisionCommentInvalid.Code);
+        result.Error.Type.Should().Be(ErrorType.Validation);
+        proposal.Status.Should().Be(ProposalStatus.PendingApproval);
+        proposal.Decision.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Valida que recusar com comentário acima do teto não grava decisão.
+    /// </summary>
+    [Fact]
+    public void Reject_ComComentarioAcimaDoTeto_DeveRetornarDecisionCommentInvalid()
+    {
+        var proposal = CreateProposal();
+        var comment = new string('b', 2001);
+
+        var result = proposal.Reject(DecidedByUserId, DecidedAtUtc, comment);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.DecisionCommentInvalid.Code);
+        result.Error.Type.Should().Be(ErrorType.Validation);
+        proposal.Status.Should().Be(ProposalStatus.PendingApproval);
+        proposal.Decision.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Valida que aprovar apara o comentário opcional e aceita ausência de texto.
+    /// </summary>
+    [Fact]
+    public void Approve_ComComentarioOpcional_DeveApararOuAceitarAusencia()
+    {
+        var withComment = CreateProposal();
+        var withoutComment = CreateProposal();
+
+        var trimmed = withComment.Approve(DecidedByUserId, DecidedAtUtc, "  segue  ");
+        var omitted = withoutComment.Approve(DecidedByUserId, DecidedAtUtc, "   ");
+
+        trimmed.IsSuccess.Should().BeTrue();
+        trimmed.Value.Comment.Should().Be("segue");
+        omitted.IsSuccess.Should().BeTrue();
+        omitted.Value.Comment.Should().BeNull();
+        withoutComment.Status.Should().Be(ProposalStatus.Approved);
     }
 
     /// <summary>

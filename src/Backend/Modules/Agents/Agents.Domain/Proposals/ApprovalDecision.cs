@@ -42,17 +42,22 @@ public sealed class ApprovalDecision : Entity<Guid>
     public DateTime DecidedAtUtc { get; private set; }
 
     /// <summary>
-    /// Obtém o comentário opcional. A recusa ainda não exige texto nesta fase.
+    /// Teto de caracteres do comentário, alinhado à coluna <c>nvarchar(2000)</c>.
+    /// </summary>
+    public const int CommentMaxLength = 2000;
+
+    /// <summary>
+    /// Obtém o comentário aparado. Nulo quando a aprovação não trouxe texto.
     /// </summary>
     public string? Comment { get; private set; }
 
     /// <summary>
-    /// Registra a decisão ligada à proposta.
+    /// Registra a decisão ligada à proposta. O comentário já chega aparado pelo agregado.
     /// </summary>
     /// <param name="proposalId">Identificador da proposta.</param>
     /// <param name="decidedByUserId">Usuário que decidiu.</param>
     /// <param name="decidedAtUtc">Instante UTC da decisão.</param>
-    /// <param name="comment">Comentário opcional.</param>
+    /// <param name="comment">Comentário aparado, ou nulo.</param>
     /// <returns>A decisão criada.</returns>
     internal static ApprovalDecision Record(
         Guid proposalId,

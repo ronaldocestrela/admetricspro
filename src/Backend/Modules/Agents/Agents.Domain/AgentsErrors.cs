@@ -58,6 +58,24 @@ public static class AgentsErrors
         Error.Validation("Agents.ProposalInvalid", "O payload da proposta está fora do contrato.");
 
     /// <summary>
+    /// Erro quando a proposta não existe neste tenant ou pertence a outro workspace.
+    /// </summary>
+    public static Error ProposalNotFound { get; } =
+        Error.NotFound("Agents.ProposalNotFound", "A proposta do agente não foi localizada.");
+
+    /// <summary>
+    /// Erro quando a recusa não traz comentário útil.
+    /// </summary>
+    public static Error RejectCommentRequired { get; } =
+        Error.Validation("Agents.RejectCommentRequired", "A recusa da proposta exige um comentário.");
+
+    /// <summary>
+    /// Erro quando o comentário da decisão ultrapassa o teto de 2000 caracteres.
+    /// </summary>
+    public static Error DecisionCommentInvalid { get; } =
+        Error.Validation("Agents.DecisionCommentInvalid", "O comentário da decisão ultrapassa 2000 caracteres.");
+
+    /// <summary>
     /// Erro quando a proposta já foi decidida ou substituída e não aceita nova decisão ou sucessora.
     /// </summary>
     public static Error ProposalSuperseded { get; } =

@@ -1,6 +1,8 @@
 using Agents.Application.Dossiers.Commands.UpsertClientDossier;
 using Agents.Application.Dossiers.DTOs;
 using Agents.Application.Dossiers.Queries.GetClientDossier;
+using Agents.Application.Proposals.Commands.DecideAgentProposal;
+using Agents.Application.Proposals.DTOs;
 using Agents.Application.Runs.Commands.EnqueueAgentRun;
 using Agents.Application.Runs.DTOs;
 using Agents.Application.Runs.Queries.GetAgentRun;
@@ -14,6 +16,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using WebApi.ProposalAudit;
 
 namespace WebApi.Controllers.v1;
 
@@ -26,14 +29,17 @@ namespace WebApi.Controllers.v1;
 public sealed class AgentsController : ControllerBase
 {
     private readonly ISender _sender;
+    private readonly IAgentsProposalDecisionAudit _decisionAudit;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="AgentsController"/>.
     /// </summary>
     /// <param name="sender">Mediador in-memory MediatR.</param>
-    public AgentsController(ISender sender)
+    /// <param name="decisionAudit">Auditoria da decisão humana, disparada pelo host após o commit.</param>
+    public AgentsController(ISender sender, IAgentsProposalDecisionAudit decisionAudit)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
+        _decisionAudit = decisionAudit ?? throw new ArgumentNullException(nameof(decisionAudit));
     }
 
     /// <summary>
@@ -208,6 +214,78 @@ public sealed class AgentsController : ControllerBase
         }
 
         var result = await _sender.Send(new GetAgentRunQuery(runId, workspaceId), cancellationToken);
+        return Map(result);
+    }
+
+    /// <summary>
+    /// Aprova uma proposta pendente. Não publica, não gera mídia e não cria campanha.
+    /// </summary>
+    /// <param name="id">Identificador da proposta.</param>
+    /// <param name="workspaceId">Workspace esperado. Vazio devolve <c>Agents.WorkspaceRequired</c>.</param>
+    /// <param name="request">Comentário opcional da aprovação.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A decisão gravada ou falha de contrato, autorização ou conflito.</returns>
+    [HttpPost("proposals/{id:guid}:approve")]
+    [EndpointSummary("Aprova uma proposta pendente de agente")]
+    [ProducesResponseType(typeof(Result<AgentProposalDecisionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<AgentProposalDecisionDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<AgentProposalDecisionDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<AgentProposalDecisionDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<AgentProposalDecisionDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<AgentProposalDecisionDto>), StatusCodes.Status409Conflict)]
+    public Task<ActionResult<Result<AgentProposalDecisionDto>>> ApproveProposal(
+        Guid id,
+        [FromQuery] Guid workspaceId,
+        [FromBody] DecideAgentProposalRequest? request,
+        CancellationToken cancellationToken = default) =>
+        DecideProposalAsync(id, workspaceId, AgentProposalDecision.Approve, request?.Comment, cancellationToken);
+
+    /// <summary>
+    /// Recusa uma proposta pendente. O comentário é obrigatório. Não publica, não gera mídia e não cria campanha.
+    /// </summary>
+    /// <param name="id">Identificador da proposta.</param>
+    /// <param name="workspaceId">Workspace esperado. Vazio devolve <c>Agents.WorkspaceRequired</c>.</param>
+    /// <param name="request">Comentário obrigatório da recusa.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A decisão gravada ou falha de contrato, autorização ou conflito.</returns>
+    [HttpPost("proposals/{id:guid}:reject")]
+    [EndpointSummary("Recusa uma proposta pendente de agente")]
+    [ProducesResponseType(typeof(Result<AgentProposalDecisionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<AgentProposalDecisionDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<AgentProposalDecisionDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<AgentProposalDecisionDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<AgentProposalDecisionDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<AgentProposalDecisionDto>), StatusCodes.Status409Conflict)]
+    public Task<ActionResult<Result<AgentProposalDecisionDto>>> RejectProposal(
+        Guid id,
+        [FromQuery] Guid workspaceId,
+        [FromBody] DecideAgentProposalRequest? request,
+        CancellationToken cancellationToken = default) =>
+        DecideProposalAsync(id, workspaceId, AgentProposalDecision.Reject, request?.Comment, cancellationToken);
+
+    private async Task<ActionResult<Result<AgentProposalDecisionDto>>> DecideProposalAsync(
+        Guid proposalId,
+        Guid workspaceId,
+        AgentProposalDecision decision,
+        string? comment,
+        CancellationToken cancellationToken)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<AgentProposalDecisionDto>.Failure(AgentsErrors.WorkspaceRequired));
+        }
+
+        var result = await _sender.Send(
+            new DecideAgentProposalCommand(proposalId, workspaceId, decision, comment),
+            cancellationToken);
+        if (result.IsSuccess)
+        {
+            await _decisionAudit.RecordAsync(
+                result.Value,
+                HttpContext.Connection.RemoteIpAddress?.ToString(),
+                cancellationToken);
+        }
+
         return Map(result);
     }
 
