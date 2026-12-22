@@ -1,4 +1,5 @@
 using Agents.Domain.Dossiers;
+using Agents.Domain.Handoffs;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
 using BuildingBlocks.Domain.Messaging;
@@ -40,6 +41,11 @@ public sealed class AgentsDbContext : DbContext
     /// Obtém o conjunto de revisões do dossiê do cliente.
     /// </summary>
     public DbSet<ClientDossier> ClientDossiers => Set<ClientDossier>();
+
+    /// <summary>
+    /// Obtém o conjunto de handoffs que autorizam o próximo agente.
+    /// </summary>
+    public DbSet<AgentHandoff> AgentHandoffs => Set<AgentHandoff>();
 
     /// <summary>
     /// Obtém a outbox compartilhada do schema <c>messaging</c>, gravada na mesma transação da corrida.

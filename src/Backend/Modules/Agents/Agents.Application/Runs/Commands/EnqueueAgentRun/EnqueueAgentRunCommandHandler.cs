@@ -3,6 +3,7 @@ using Agents.Application.Messaging;
 using Agents.Application.Runs.Commands.ExecuteAgentRun;
 using Agents.Application.Runs.DTOs;
 using Agents.Domain;
+using Agents.Domain.Handoffs;
 using Agents.Domain.Runs;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.MultiTenancy;
@@ -19,6 +20,7 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
 {
     private readonly IClientDossierRepository _dossiers;
     private readonly IAgentRunRepository _runs;
+    private readonly IAgentHandoffRepository _handoffs;
     private readonly IAgentRunEnqueueCommitter _committer;
     private readonly ITenantContextAccessor _tenants;
     private readonly IMessagingFeatureGate _messaging;
@@ -29,6 +31,7 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
     /// </summary>
     /// <param name="dossiers">Repositório do dossiê vigente.</param>
     /// <param name="runs">Repositório das execuções.</param>
+    /// <param name="handoffs">Repositório dos handoffs vigentes, exigido no social e no pago.</param>
     /// <param name="committer">Commit conjunto da corrida e da outbox.</param>
     /// <param name="tenants">Tenant do escopo, exigido só quando uma linha nova vai para a outbox.</param>
     /// <param name="messaging">Indica se o broker está ligado. Desligado, a corrida nova executa no processo depois do commit.</param>
@@ -36,6 +39,7 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
     public EnqueueAgentRunCommandHandler(
         IClientDossierRepository dossiers,
         IAgentRunRepository runs,
+        IAgentHandoffRepository handoffs,
         IAgentRunEnqueueCommitter committer,
         ITenantContextAccessor tenants,
         IMessagingFeatureGate messaging,
@@ -43,6 +47,7 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
     {
         _dossiers = dossiers ?? throw new ArgumentNullException(nameof(dossiers));
         _runs = runs ?? throw new ArgumentNullException(nameof(runs));
+        _handoffs = handoffs ?? throw new ArgumentNullException(nameof(handoffs));
         _committer = committer ?? throw new ArgumentNullException(nameof(committer));
         _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
         _messaging = messaging ?? throw new ArgumentNullException(nameof(messaging));
@@ -85,6 +90,18 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
         if (dossier is null)
         {
             return Result<EnqueueAgentRunDto>.Failure(AgentsErrors.DossierNotFound);
+        }
+
+        if (StrategyHandoffEligibility.RequiresCurrentHandoff(request.Kind))
+        {
+            var handoff = await _handoffs.GetCurrentByWorkspaceAndDestinationAsync(
+                request.WorkspaceId,
+                request.Kind,
+                cancellationToken);
+            if (handoff is null)
+            {
+                return Result<EnqueueAgentRunDto>.Failure(AgentsErrors.HandoffStale);
+            }
         }
 
         var tenantId = _tenants.TenantContext?.TenantId;

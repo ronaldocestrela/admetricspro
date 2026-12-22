@@ -84,6 +84,22 @@ public static class AgentsErrors
             "A proposta já foi decidida ou substituída por uma versão mais nova.");
 
     /// <summary>
+    /// Erro quando o handoff é pedido sem proposta aprovada vigente da origem.
+    /// </summary>
+    public static Error ApprovalRequired { get; } =
+        Error.Conflict(
+            "Agents.ApprovalRequired",
+            "A proposta de origem precisa estar aprovada para abrir o handoff.");
+
+    /// <summary>
+    /// Erro quando o handoff citado deixou de ser o vigente, ou quando o destino não tem handoff vigente.
+    /// </summary>
+    public static Error HandoffStale { get; } =
+        Error.Conflict(
+            "Agents.HandoffStale",
+            "O handoff da estratégia não está vigente.");
+
+    /// <summary>
     /// Erro quando a transição de status da execução não é permitida pela máquina de estados.
     /// </summary>
     public static Error InvalidTransition { get; } =

@@ -38,6 +38,7 @@ public static class AgentsModuleServiceExtensions
         services.AddScoped<IAgentRunRepository, AgentRunRepository>();
         services.AddScoped<IAgentProposalRepository, AgentProposalRepository>();
         services.AddScoped<IClientDossierRepository, ClientDossierRepository>();
+        services.AddScoped<IAgentHandoffRepository, AgentHandoffRepository>();
         services.AddScoped<IAgentsUnitOfWork, AgentsUnitOfWork>();
         services.AddScoped<IAgentRunEnqueueCommitter, AgentRunEnqueueCommitter>();
         services.AddScoped<IAgentRunExecutor, FakeAgentRunExecutor>();

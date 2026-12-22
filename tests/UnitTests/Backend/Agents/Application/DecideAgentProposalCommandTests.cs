@@ -2,6 +2,8 @@ using Agents.Application.Abstractions;
 using Agents.Application.Proposals.Commands.DecideAgentProposal;
 using Agents.Application.Proposals.DTOs;
 using Agents.Domain;
+using Agents.Domain.Dossiers;
+using Agents.Domain.Handoffs;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
 using BuildingBlocks.Application.Security;
@@ -24,6 +26,8 @@ public sealed class DecideAgentProposalCommandTests
     private static readonly Guid RunId = Guid.Parse("a1b2c3d4-e5f6-7890-abcd-ef1234567890");
 
     private readonly InMemoryAgentProposalRepository _proposals = new();
+    private readonly InMemoryClientDossierRepository _dossiers = new();
+    private readonly InMemoryAgentHandoffRepository _handoffs = new();
     private readonly IAgentsUnitOfWork _unitOfWork = Substitute.For<IAgentsUnitOfWork>();
     private readonly ICurrentUserContext _currentUser = Substitute.For<ICurrentUserContext>();
 
@@ -270,10 +274,139 @@ public sealed class DecideAgentProposalCommandTests
         current.Status.Should().Be(ProposalStatus.Approved);
         current.Decision.Should().NotBeNull();
         await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+        _handoffs.All.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Aprovar Strategist pendente grava os handoffs vigentes no mesmo commit da decisão.
+    /// </summary>
+    [Fact]
+    public async Task Handle_AprovarStrategist_DeveGravarHandoffsNoMesmoCommit()
+    {
+        await SeedDossierAsync(AcquisitionChannel.OrganicInstagram, AcquisitionChannel.MetaAds);
+        var proposal = SeedPending(WorkspaceId, AgentKind.Strategist, Guid.NewGuid());
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ApproveCommand(proposal.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        proposal.Status.Should().Be(ProposalStatus.Approved);
+        _handoffs.All.Should().HaveCount(2);
+        _handoffs.All.Select(handoff => handoff.DestinationKind)
+            .Should().Equal(AgentKind.SocialIdeation, AgentKind.PaidMeta);
+        _handoffs.All.Should().OnlyContain(handoff =>
+            handoff.WorkspaceId == WorkspaceId
+            && handoff.SourceProposalId == proposal.Id
+            && handoff.Status == HandoffStatus.Current);
+        await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Recusar Strategist não grava handoff.
+    /// </summary>
+    [Fact]
+    public async Task Handle_RecusarStrategist_NaoDeveGravarHandoff()
+    {
+        await SeedDossierAsync(AcquisitionChannel.MetaAds);
+        var proposal = SeedPending(WorkspaceId, AgentKind.Strategist, Guid.NewGuid());
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(RejectCommand(proposal.Id, "fora do briefing"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        proposal.Status.Should().Be(ProposalStatus.Rejected);
+        _handoffs.All.Should().BeEmpty();
+        await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Aprovar Seo não grava handoff.
+    /// </summary>
+    [Fact]
+    public async Task Handle_AprovarSeo_NaoDeveGravarHandoff()
+    {
+        await SeedDossierAsync(AcquisitionChannel.MetaAds);
+        var proposal = SeedPending(WorkspaceId);
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ApproveCommand(proposal.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        _handoffs.All.Should().BeEmpty();
+        await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Aprovar nova estratégia marca os handoffs vigentes da anterior como Stale e abre os novos.
+    /// </summary>
+    [Fact]
+    public async Task Handle_AprovarNovaStrategist_DeveMarcarHandoffsAnterioresComoStale()
+    {
+        await SeedDossierAsync(AcquisitionChannel.GoogleAds);
+        var previous = SeedApproved(WorkspaceId, AgentKind.Strategist);
+        var previousHandoffs = AgentHandoff.OpenFromApprovedStrategy(
+            previous,
+            (await _dossiers.GetCurrentByWorkspaceAsync(WorkspaceId))!,
+            DateTime.UtcNow).Value;
+        foreach (var handoff in previousHandoffs)
+        {
+            await _handoffs.AddAsync(handoff);
+        }
+
+        var next = SeedPending(WorkspaceId, AgentKind.Strategist, Guid.NewGuid());
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ApproveCommand(next.Id, "substitui"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        previous.Status.Should().Be(ProposalStatus.Superseded);
+        previousHandoffs.Should().OnlyContain(handoff => handoff.Status == HandoffStatus.Stale);
+        var current = _handoffs.All.Where(handoff => handoff.Status == HandoffStatus.Current).ToList();
+        current.Select(handoff => handoff.DestinationKind)
+            .Should().Equal(AgentKind.SocialIdeation, AgentKind.PaidGoogle);
+        current.Should().OnlyContain(handoff => handoff.SourceProposalId == next.Id);
+        await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Sem dossiê vigente, aprovar Strategist falha e não commita.
+    /// </summary>
+    [Fact]
+    public async Task Handle_AprovarStrategistSemDossie_DeveRetornarDossierNotFoundSemCommit()
+    {
+        var proposal = SeedPending(WorkspaceId, AgentKind.Strategist, Guid.NewGuid());
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ApproveCommand(proposal.Id), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.DossierNotFound.Code);
+        proposal.Status.Should().Be(ProposalStatus.PendingApproval);
+        proposal.Decision.Should().BeNull();
+        _handoffs.All.Should().BeEmpty();
+        await _unitOfWork.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
     }
 
     private DecideAgentProposalCommandHandler CreateHandler() =>
-        new(_proposals, _unitOfWork, _currentUser);
+        new(_proposals, _dossiers, _handoffs, _unitOfWork, _currentUser);
+
+    private async Task SeedDossierAsync(params AcquisitionChannel[] channels)
+    {
+        var created = ClientDossier.Create(
+            WorkspaceId,
+            "https://cliente.example/oferta",
+            "Consultoria de tráfego pago",
+            "Agências de médio porte no Brasil",
+            5000m,
+            channels,
+            "Brasil",
+            "São Paulo",
+            [],
+            [],
+            []);
+        created.IsSuccess.Should().BeTrue();
+        await _dossiers.AddAsync(created.Value, CancellationToken.None);
+    }
 
     private AgentProposal SeedPending(Guid workspaceId) =>
         SeedPending(workspaceId, AgentKind.Seo, RunId);
@@ -400,6 +533,103 @@ public sealed class DecideAgentProposalCommandTests
             var current = AgentProposal.SelectCurrentApproved(
                 _items.Where(proposal => proposal.WorkspaceId == workspaceId && proposal.Kind == kind));
             return Task.FromResult(current.IsSuccess ? current.Value : null);
+        }
+    }
+
+    private sealed class InMemoryClientDossierRepository : IClientDossierRepository
+    {
+        private readonly List<ClientDossier> _items = [];
+
+        /// <inheritdoc />
+        public Task<ClientDossier?> GetCurrentByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ClientDossier? current = null;
+            foreach (var item in _items)
+            {
+                if (item.WorkspaceId != workspaceId || item.Status != DossierStatus.Current)
+                {
+                    continue;
+                }
+
+                if (current is null || item.Version > current.Version)
+                {
+                    current = item;
+                }
+            }
+
+            return Task.FromResult(current);
+        }
+
+        /// <inheritdoc />
+        public Task AddAsync(ClientDossier dossier, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _items.Add(dossier);
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task UpdateAsync(ClientDossier dossier, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class InMemoryAgentHandoffRepository : IAgentHandoffRepository
+    {
+        private readonly List<AgentHandoff> _items = [];
+
+        public IReadOnlyList<AgentHandoff> All => _items;
+
+        /// <inheritdoc />
+        public Task<AgentHandoff?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_items.FirstOrDefault(handoff => handoff.Id == id));
+        }
+
+        /// <inheritdoc />
+        public Task<AgentHandoff?> GetCurrentByWorkspaceAndDestinationAsync(
+            Guid workspaceId,
+            AgentKind destinationKind,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_items.FirstOrDefault(handoff =>
+                handoff.WorkspaceId == workspaceId
+                && handoff.DestinationKind == destinationKind
+                && handoff.Status == HandoffStatus.Current));
+        }
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<AgentHandoff>> ListCurrentByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentHandoff> current = _items
+                .Where(handoff => handoff.WorkspaceId == workspaceId && handoff.Status == HandoffStatus.Current)
+                .ToList();
+            return Task.FromResult(current);
+        }
+
+        /// <inheritdoc />
+        public Task AddAsync(AgentHandoff handoff, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _items.Add(handoff);
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task UpdateAsync(AgentHandoff handoff, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
         }
     }
 }

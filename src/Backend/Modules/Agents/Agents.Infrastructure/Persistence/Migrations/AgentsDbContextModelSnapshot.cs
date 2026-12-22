@@ -77,6 +77,46 @@ namespace Agents.Infrastructure.Persistence.Migrations
                     b.ToTable("ClientDossiers", "agents");
                 });
 
+            modelBuilder.Entity("Agents.Domain.Handoffs.AgentHandoff", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DestinationKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid>("SourceProposalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "DestinationKind")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AgentHandoffs_Workspace_Destination_Current")
+                        .HasFilter("[Status] = N'Current'");
+
+                    b.ToTable("AgentHandoffs", "agents");
+                });
+
             modelBuilder.Entity("Agents.Domain.Proposals.AgentProposal", b =>
                 {
                     b.Property<Guid>("Id")

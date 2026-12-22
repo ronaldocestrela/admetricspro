@@ -8,6 +8,7 @@ using Agents.Application.Messaging;
 using Agents.Application.Runs.DTOs;
 using Agents.Domain;
 using Agents.Domain.Dossiers;
+using Agents.Domain.Handoffs;
 using Agents.Domain.Runs;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Messaging;
@@ -136,6 +137,29 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
     }
 
     /// <summary>
+    /// SocialIdeation sem handoff vigente retorna 409 Agents.HandoffStale.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WhenSocialIdeationHasNoCurrentHandoff_ShouldReturnConflict()
+    {
+        var workspaceId = Guid.NewGuid();
+        var client = CreateHost(allowWrite: true, seedDossier: true, seedActiveRun: false, workspaceId).Client;
+        var response = await client.PostAsync(
+            "/api/v1/agents/runs",
+            JsonContent(new
+            {
+                workspaceId,
+                agentKind = "SocialIdeation",
+                inputHash = "hash-social",
+                correlationId = Guid.NewGuid(),
+            }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be(AgentsErrors.HandoffStale.Code);
+    }
+
+    /// <summary>
     /// O POST declara EndpointSummary e os status HTTP do contrato.
     /// </summary>
     [Fact]
@@ -160,6 +184,7 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
     {
         var dossiers = new InMemoryClientDossierRepository();
         var runs = new InMemoryAgentRunRepository();
+        var handoffs = new InMemoryAgentHandoffRepository();
         Guid activeRunId = Guid.Empty;
         if (seedDossier)
         {
@@ -203,6 +228,7 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
                 services.AddSingleton(runs);
                 services.AddScoped<IClientDossierRepository>(_ => dossiers);
                 services.AddScoped<IAgentRunRepository>(_ => runs);
+                services.AddScoped<IAgentHandoffRepository>(_ => handoffs);
                 services.AddScoped<IAgentRunEnqueueCommitter, RecordingCommitter>();
                 services.AddSingleton<IMessagingFeatureGate, EnabledMessagingGate>();
             });
@@ -342,5 +368,49 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(_items.Count(run => run.WorkspaceId == workspaceId));
         }
+    }
+
+    private sealed class InMemoryAgentHandoffRepository : IAgentHandoffRepository
+    {
+        private readonly List<AgentHandoff> _items = [];
+
+        public Task<AgentHandoff?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_items.FirstOrDefault(handoff => handoff.Id == id));
+        }
+
+        public Task<AgentHandoff?> GetCurrentByWorkspaceAndDestinationAsync(
+            Guid workspaceId,
+            AgentKind destinationKind,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_items.FirstOrDefault(handoff =>
+                handoff.WorkspaceId == workspaceId
+                && handoff.DestinationKind == destinationKind
+                && handoff.Status == HandoffStatus.Current));
+        }
+
+        public Task<IReadOnlyList<AgentHandoff>> ListCurrentByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentHandoff> current = _items
+                .Where(handoff => handoff.WorkspaceId == workspaceId && handoff.Status == HandoffStatus.Current)
+                .ToList();
+            return Task.FromResult(current);
+        }
+
+        public Task AddAsync(AgentHandoff handoff, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _items.Add(handoff);
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateAsync(AgentHandoff handoff, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 }

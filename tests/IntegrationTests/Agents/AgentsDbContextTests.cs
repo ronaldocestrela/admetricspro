@@ -55,12 +55,12 @@ public sealed class AgentsDbContextTests(SqlServerFixture fixture)
         (await ReadMigrationIdsAsync(connectionA, "social")).Should().NotContain(agentsMigrationId);
 
         var tables = await ReadTableNamesAsync(connectionA, "agents");
-        tables.Should().Contain(["AgentRuns", "AgentProposals", "ApprovalDecisions", "ClientDossiers"]);
+        tables.Should().Contain(["AgentRuns", "AgentProposals", "ApprovalDecisions", "ClientDossiers", "AgentHandoffs"]);
         tables.Should().NotContain("IntegrationOutboxMessages");
         (await ReadTableNamesAsync(connectionA, "messaging"))
             .Should().NotContain("IntegrationOutboxMessages");
         (await ReadTableNamesAsync(connectionA, "dbo"))
-            .Should().NotContain(["AgentRuns", "AgentProposals", "ApprovalDecisions", "ClientDossiers"]);
+            .Should().NotContain(["AgentRuns", "AgentProposals", "ApprovalDecisions", "ClientDossiers", "AgentHandoffs"]);
 
         var columns = await ReadColumnNamesAsync(connectionA, "agents");
         columns.Should().NotBeEmpty();

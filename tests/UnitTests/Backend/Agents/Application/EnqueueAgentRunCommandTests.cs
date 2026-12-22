@@ -4,6 +4,7 @@ using Agents.Application.Runs.Commands.EnqueueAgentRun;
 using Agents.Application.Runs.Commands.ExecuteAgentRun;
 using Agents.Domain;
 using Agents.Domain.Dossiers;
+using Agents.Domain.Handoffs;
 using Agents.Domain.Runs;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.MultiTenancy;
@@ -29,6 +30,7 @@ public sealed class EnqueueAgentRunCommandTests
     private readonly Guid _correlationId = Guid.Parse("3fa85f64-5717-4562-b3fc-2c963f66afa6");
     private const string InputHash = "dossier-input-hash";
     private readonly InMemoryClientDossierRepository _dossiers = new();
+    private readonly InMemoryAgentHandoffRepository _handoffs = new();
     private readonly InMemoryAgentRunRepository _runs = new();
     private readonly RecordingCommitter _committer = new();
     private readonly ITenantContextAccessor _tenants = Substitute.For<ITenantContextAccessor>();
@@ -300,6 +302,131 @@ public sealed class EnqueueAgentRunCommandTests
     }
 
     /// <summary>
+    /// SocialIdeation ou PaidMeta sem handoff vigente devolve Agents.HandoffStale e não grava outbox.
+    /// </summary>
+    [Theory]
+    [InlineData(AgentKind.SocialIdeation)]
+    [InlineData(AgentKind.PaidMeta)]
+    public async Task Handle_SocialOuPagoSemHandoff_DeveRetornarHandoffStaleSemOutbox(AgentKind kind)
+    {
+        await SeedDossierAsync();
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand() with { Kind = kind }, CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.HandoffStale.Code);
+        result.Error.Type.Should().Be(ErrorType.Conflict);
+        _committer.Commits.Should().BeEmpty();
+        _runs.All.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Handoff Stale do destino devolve Agents.HandoffStale.
+    /// </summary>
+    [Fact]
+    public async Task Handle_HandoffStaleDoDestino_DeveRetornarHandoffStale()
+    {
+        await SeedDossierAsync();
+        var stale = await SeedHandoffAsync(AgentKind.SocialIdeation, stale: true);
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            ValidCommand() with { Kind = AgentKind.SocialIdeation },
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.HandoffStale.Code);
+        stale.Status.Should().Be(HandoffStatus.Stale);
+        _committer.Commits.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Handoff vigente do destino autoriza a fila.
+    /// </summary>
+    [Theory]
+    [InlineData(AgentKind.SocialIdeation)]
+    [InlineData(AgentKind.PaidMeta)]
+    public async Task Handle_HandoffVigenteDoDestino_DeveEnfileirar(AgentKind kind)
+    {
+        await SeedDossierAsync();
+        await SeedHandoffAsync(kind, stale: false);
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand() with { Kind = kind }, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(AgentRunStatus.Queued);
+        _committer.Commits.Should().ContainSingle();
+        _committer.Commits[0].Run.Kind.Should().Be(kind);
+    }
+
+    /// <summary>
+    /// PaidGoogle com handoff só de PaidMeta devolve Agents.HandoffStale.
+    /// </summary>
+    [Fact]
+    public async Task Handle_PaidGoogleComHandoffSomentePaidMeta_DeveRetornarHandoffStale()
+    {
+        await SeedDossierAsync();
+        await SeedHandoffAsync(AgentKind.PaidMeta, stale: false);
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            ValidCommand() with { Kind = AgentKind.PaidGoogle },
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.HandoffStale.Code);
+        _committer.Commits.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Seo e Strategist continuam exigindo só o dossiê vigente.
+    /// </summary>
+    [Theory]
+    [InlineData(AgentKind.Seo)]
+    [InlineData(AgentKind.Strategist)]
+    public async Task Handle_SeoOuStrategist_NaoExigeHandoff(AgentKind kind)
+    {
+        await SeedDossierAsync();
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand() with { Kind = kind }, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(AgentRunStatus.Queued);
+        _committer.Commits.Should().ContainSingle();
+        _committer.Commits[0].Run.Kind.Should().Be(kind);
+    }
+
+    /// <summary>
+    /// Replay de SocialIdeation sucedido devolve o snapshot mesmo com handoff já Stale.
+    /// </summary>
+    [Fact]
+    public async Task Handle_ReplaySocialIdeationSuccedido_DeveDevolverSnapshotMesmoComHandoffStale()
+    {
+        await SeedHandoffAsync(AgentKind.SocialIdeation, stale: true);
+        var key = AgentRunIdempotencyKey.Create(_workspaceId, AgentKind.SocialIdeation, InputHash).Value;
+        var existing = AgentRun.Queue(_workspaceId, AgentKind.SocialIdeation, key, _correlationId, attempt: 2).Value;
+        existing.MarkRunning().IsSuccess.Should().BeTrue();
+        existing.Complete().IsSuccess.Should().BeTrue();
+        await _runs.AddAsync(existing, CancellationToken.None);
+        _tenants.TenantContext.Returns(TenantContext.Empty);
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            ValidCommand() with { Kind = AgentKind.SocialIdeation, CorrelationId = Guid.NewGuid() },
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.RunId.Should().Be(existing.Id);
+        result.Value.Status.Should().Be(AgentRunStatus.Succeeded);
+        _dossiers.GetCalls.Should().Be(0);
+        _committer.Commits.Should().BeEmpty();
+        _runs.All.Should().ContainSingle();
+    }
+
+    /// <summary>
     /// Conflito de unicidade no commit relê a corrida ativa e devolve o mesmo <c>runId</c>.
     /// </summary>
     [Fact]
@@ -311,6 +438,7 @@ public sealed class EnqueueAgentRunCommandTests
         var handler = new EnqueueAgentRunCommandHandler(
             _dossiers,
             _runs,
+            _handoffs,
             committer,
             _tenants,
             _messaging,
@@ -367,7 +495,25 @@ public sealed class EnqueueAgentRunCommandTests
     }
 
     private EnqueueAgentRunCommandHandler CreateHandler() =>
-        new(_dossiers, _runs, _committer, _tenants, _messaging, _sender);
+        new(_dossiers, _runs, _handoffs, _committer, _tenants, _messaging, _sender);
+
+    private async Task<AgentHandoff> SeedHandoffAsync(AgentKind destination, bool stale)
+    {
+        var opened = AgentHandoff.Open(
+            _workspaceId,
+            Guid.NewGuid(),
+            AgentKind.Strategist,
+            destination,
+            DateTime.UtcNow);
+        opened.IsSuccess.Should().BeTrue();
+        if (stale)
+        {
+            opened.Value.MarkStale().IsSuccess.Should().BeTrue();
+        }
+
+        await _handoffs.AddAsync(opened.Value, CancellationToken.None);
+        return opened.Value;
+    }
 
     private EnqueueAgentRunCommand ValidCommand() =>
         new(_workspaceId, AgentKind.Seo, InputHash, _correlationId);
@@ -561,6 +707,58 @@ public sealed class EnqueueAgentRunCommandTests
 
         /// <inheritdoc />
         public Task UpdateAsync(ClientDossier dossier, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class InMemoryAgentHandoffRepository : IAgentHandoffRepository
+    {
+        private readonly List<AgentHandoff> _items = [];
+
+        /// <inheritdoc />
+        public Task<AgentHandoff?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_items.FirstOrDefault(handoff => handoff.Id == id));
+        }
+
+        /// <inheritdoc />
+        public Task<AgentHandoff?> GetCurrentByWorkspaceAndDestinationAsync(
+            Guid workspaceId,
+            AgentKind destinationKind,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_items.FirstOrDefault(handoff =>
+                handoff.WorkspaceId == workspaceId
+                && handoff.DestinationKind == destinationKind
+                && handoff.Status == HandoffStatus.Current));
+        }
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<AgentHandoff>> ListCurrentByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentHandoff> current = _items
+                .Where(handoff => handoff.WorkspaceId == workspaceId && handoff.Status == HandoffStatus.Current)
+                .ToList();
+            return Task.FromResult(current);
+        }
+
+        /// <inheritdoc />
+        public Task AddAsync(AgentHandoff handoff, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _items.Add(handoff);
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task UpdateAsync(AgentHandoff handoff, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             return Task.CompletedTask;
