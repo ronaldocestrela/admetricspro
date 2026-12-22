@@ -4,7 +4,7 @@
 
 O bounded context **Agents** é a plataforma compartilhada dos agentes de aquisição. Ele guarda dossiê, execução, proposta, aprovação, handoff e cota. Os donos atuais permanecem nos seus módulos: ideias, posts, imagens e vídeos em **SocialPublishing**; campanhas em **Integrations**; métricas em **Analytics**. Estratégia é agregado de Agents porque é o artefato que os outros agentes citam.
 
-O módulo persiste execução, proposta, decisão, dossiê e handoff no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha. A subfase 4.3 garante no máximo uma proposta `Approved` vigente por workspace e `AgentKind`: aprovar uma nova aposenta a anterior, e `GET /api/v1/agents/proposals/current` lê a vigente. A subfase 5.1 grava o handoff da estratégia aprovada e recusa `POST /api/v1/agents/runs` de `SocialIdeation` e dos kinds pagos sem handoff vigente. A consulta `GET /api/v1/agents/handoffs` entra na subfase 5.2.
+O módulo persiste execução, proposta, decisão, dossiê e handoff no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha. A subfase 4.3 garante no máximo uma proposta `Approved` vigente por workspace e `AgentKind`: aprovar uma nova aposenta a anterior, e `GET /api/v1/agents/proposals/current` lê a vigente. A subfase 5.1 grava o handoff da estratégia aprovada e recusa `POST /api/v1/agents/runs` de `SocialIdeation` e dos kinds pagos sem handoff vigente. A subfase 5.2 expõe `GET /api/v1/agents/handoffs` com destinos elegíveis, bloqueados e stale. A consulta não enfileira corrida, não publica, não gera mídia e não cria campanha.
 
 Stack e limites (detalhados no ADR 0055):
 
@@ -53,7 +53,7 @@ Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não la
 
 ## 4. Fora de escopo desta subfase
 
-- Consulta `GET /api/v1/agents/handoffs`: subfase 5.2. Cota, kill switch e estúdio Blazor: fases 6 e 7. A tela do dossiê não lista histórico, corridas nem aprovações. O acompanhamento da corrida no Blazor fica na Fase 7. Handoff de pacote de conteúdo para imagem/vídeo e de verba paga: roadmaps 02 e 03. `ImageGeneration` e `VideoGeneration` não entram no gate desta subfase.
+- Cota, kill switch e estúdio Blazor: fases 6 e 7. A tela do dossiê não lista histórico, corridas, aprovações nem handoffs. O acompanhamento da corrida no Blazor fica na Fase 7. Handoff de pacote de conteúdo para imagem/vídeo e de verba paga: roadmaps 02 e 03. `ImageGeneration` e `VideoGeneration` não entram no gate nem na consulta desta subfase.
 - Crawl, relatório de SEO, relatório de GEO e texto de estratégia: roadmap 01.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
 - Criar, editar ou pausar campanha: roadmap 03.
@@ -227,6 +227,22 @@ No mesmo `CommitAsync` da decisão: aposenta a `Approved` anterior de `Strategis
 | — | `Current` | `Open` / `OpenFromApprovedStrategy` |
 | `Current` | `Stale` | `MarkStale` |
 | `Stale` | `Stale` | `MarkStale` de novo (idempotente) |
+
+### Consulta de handoffs para a UI (Subfase 5.2)
+
+`GET /api/v1/agents/handoffs?workspaceId=` lê os handoffs do workspace e classifica os cinco destinos da 5.1: `SocialIdeation`, `PaidMeta`, `PaidGoogle`, `PaidTikTok` e `PaidBing`. `Seo`, `Geo`, `Strategist`, `ImageGeneration` e `VideoGeneration` ficam de fora. O domínio continua com `HandoffStatus.Current` e `Stale`. Os rótulos `Eligible`, `Blocked` e `Stale` existem só no DTO da Application.
+
+Um destino entra em no máximo uma lista:
+
+| Lista | Quando |
+| :--- | :--- |
+| `eligible` | Existe handoff `Current` daquele destino. `POST /runs` desse kind passa no gate da 5.1. |
+| `stale` | Não há `Current`, e existe ao menos um `Stale`. Usa a linha `Stale` de maior `CreatedAtUtc`; empate pelo maior `Id`. |
+| `blocked` | Não há linha `Current` nem `Stale`. Inclui estratégia ainda não aprovada e kind pago cujo canal não gerou handoff. |
+
+Trocar o dossiê depois da aprovação não reescreve handoff: um `PaidMeta` `Current` permanece elegível mesmo se `MetaAds` sair do dossiê. Um `PaidGoogle` sem linha permanece bloqueado mesmo se `GoogleAds` entrar depois. Sem dossiê e sem handoff, o `GET` devolve `200` com os cinco destinos em `blocked`. A consulta não devolve `Agents.DossierNotFound` e não altera `agents.AgentHandoffs`.
+
+Dentro de cada lista a ordem é `SocialIdeation`, `PaidMeta`, `PaidGoogle`, `PaidTikTok`, `PaidBing`. O JSON não inclui prompt, `payloadJson` nem resposta crua do modelo.
 
 Exemplo do corpo do dossiê vigente. O `PUT` envia este objeto sem `id`, `version` e `status`. O envelope `Result` está na seção HTTP.
 
@@ -779,3 +795,65 @@ A vigente é a única `Approved` daquele workspace e kind. Sem linha, `Agents.Pr
 | `Agents.WorkspaceRequired` | 400 | `workspaceId` vazio |
 | `Agents.ProposalInvalid` | 400 | `agentKind` ausente ou desconhecido |
 | `Agents.ProposalNotFound` | 404 | Não há proposta `Approved` vigente daquele kind neste workspace |
+
+## 14. HTTP — handoffs do workspace (Subfase 5.2)
+
+### `GET /api/v1/agents/handoffs`
+
+- **Autenticação:** esquema `Tenant` (JWT).
+- **Autorização:** `TenantPermission.AgentsRead` (`agents.read`), com carteira quando o papel exige. A consulta declara a permissão com o atributo de `BuildingBlocks.Application`.
+- **Query:** `workspaceId` (GUID obrigatório). Vazio devolve `Agents.WorkspaceRequired` no controller e no handler.
+
+Workspace sem linhas é estado válido: `200` com os cinco destinos em `blocked`. A consulta não cria handoff, não enfileira corrida, não publica, não gera mídia e não cria campanha. O corpo de sucesso é `Result<AgentHandoffsDto>`. Destino bloqueado traz `handoffId`, `sourceProposalId`, `sourceKind`, `status` e `createdAtUtc` nulos.
+
+#### Exemplo de resposta (`200 OK`)
+
+```json
+{
+  "isSuccess": true,
+  "isFailure": false,
+  "error": { "code": "", "description": "", "type": 0 },
+  "value": {
+    "workspaceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "eligible": [
+      {
+        "destinationKind": "SocialIdeation",
+        "state": "Eligible",
+        "handoffId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "sourceProposalId": "a1b2c3d4-e5f6-4789-abcd-ef0123456789",
+        "sourceKind": "Strategist",
+        "status": "Current",
+        "createdAtUtc": "2026-12-21T21:00:00Z"
+      }
+    ],
+    "blocked": [
+      {
+        "destinationKind": "PaidGoogle",
+        "state": "Blocked",
+        "handoffId": null,
+        "sourceProposalId": null,
+        "sourceKind": null,
+        "status": null,
+        "createdAtUtc": null
+      }
+    ],
+    "stale": [
+      {
+        "destinationKind": "PaidMeta",
+        "state": "Stale",
+        "handoffId": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+        "sourceProposalId": "99999999-8888-7777-6666-555555555555",
+        "sourceKind": "Strategist",
+        "status": "Stale",
+        "createdAtUtc": "2026-12-20T18:00:00Z"
+      }
+    ]
+  }
+}
+```
+
+| Código | HTTP | Quando |
+| :--- | :---: | :--- |
+| `Auth.Unauthorized` | 401 | JWT ausente ou inválido |
+| `Auth.Forbidden` | 403 | Sem `AgentsRead` ou fora da carteira |
+| `Agents.WorkspaceRequired` | 400 | `workspaceId` vazio |

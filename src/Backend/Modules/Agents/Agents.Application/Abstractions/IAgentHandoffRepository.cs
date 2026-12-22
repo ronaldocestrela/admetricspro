@@ -39,6 +39,16 @@ public interface IAgentHandoffRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Lista todos os handoffs de um workspace, vigentes e obsoletos.
+    /// </summary>
+    /// <param name="workspaceId">Identificador do workspace.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Os handoffs <see cref="HandoffStatus.Current"/> e <see cref="HandoffStatus.Stale"/> do workspace.</returns>
+    Task<IReadOnlyList<AgentHandoff>> ListByWorkspaceAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Adiciona um handoff ao contexto.
     /// </summary>
     /// <param name="handoff">Agregado a persistir.</param>

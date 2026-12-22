@@ -81,6 +81,50 @@ public sealed class AgentHandoffRepositoryTests(SqlServerFixture fixture)
     }
 
     /// <summary>
+    /// Lista Current e Stale do workspace e ignora outro workspace do mesmo tenant.
+    /// </summary>
+    [Fact]
+    public async Task HandoffRepository_Should_ListCurrentAndStaleByWorkspace()
+    {
+        var tenantId = Guid.NewGuid();
+        var connectionString = await CreateMigratedDatabaseAsync(tenantId);
+        await using var scope = OpenScope(connectionString, tenantId);
+
+        var workspaceId = Guid.NewGuid();
+        var otherWorkspaceId = Guid.NewGuid();
+        var current = AgentHandoff.Open(
+            workspaceId,
+            Guid.NewGuid(),
+            AgentKind.Strategist,
+            AgentKind.SocialIdeation,
+            new DateTime(2026, 12, 21, 21, 0, 0, DateTimeKind.Utc)).Value;
+        var stale = AgentHandoff.Open(
+            workspaceId,
+            Guid.NewGuid(),
+            AgentKind.Strategist,
+            AgentKind.PaidMeta,
+            new DateTime(2026, 12, 20, 18, 0, 0, DateTimeKind.Utc)).Value;
+        stale.MarkStale().IsSuccess.Should().BeTrue();
+        var other = AgentHandoff.Open(
+            otherWorkspaceId,
+            Guid.NewGuid(),
+            AgentKind.Strategist,
+            AgentKind.PaidGoogle,
+            DateTime.UtcNow).Value;
+
+        await scope.Handoffs.AddAsync(current, CancellationToken.None);
+        await scope.Handoffs.AddAsync(stale, CancellationToken.None);
+        await scope.Handoffs.AddAsync(other, CancellationToken.None);
+        await scope.UnitOfWork.CommitAsync(CancellationToken.None);
+
+        var listed = await scope.Handoffs.ListByWorkspaceAsync(workspaceId, CancellationToken.None);
+        listed.Should().HaveCount(2);
+        listed.Should().Contain(item => item.Id == current.Id && item.Status == HandoffStatus.Current);
+        listed.Should().Contain(item => item.Id == stale.Id && item.Status == HandoffStatus.Stale);
+        listed.Should().NotContain(item => item.WorkspaceId == otherWorkspaceId);
+    }
+
+    /// <summary>
     /// Dois tenants não compartilham handoffs, e o índice impede dois Current do mesmo destino.
     /// </summary>
     [Fact]
@@ -109,6 +153,8 @@ public sealed class AgentHandoffRepositoryTests(SqlServerFixture fixture)
         {
             (await scopeB.Handoffs.GetByIdAsync(first.Id, CancellationToken.None)).Should().BeNull();
             (await scopeB.Handoffs.ListCurrentByWorkspaceAsync(workspaceId, CancellationToken.None))
+                .Should().BeEmpty();
+            (await scopeB.Handoffs.ListByWorkspaceAsync(workspaceId, CancellationToken.None))
                 .Should().BeEmpty();
         }
 
@@ -197,6 +243,7 @@ public sealed class AgentHandoffRepositoryTests(SqlServerFixture fixture)
             handoff.DestinationKind,
             canceled));
         await AssertCanceledAsync(() => handoffs.ListCurrentByWorkspaceAsync(handoff.WorkspaceId, canceled));
+        await AssertCanceledAsync(() => handoffs.ListByWorkspaceAsync(handoff.WorkspaceId, canceled));
         await AssertCanceledAsync(() => handoffs.AddAsync(handoff, canceled));
         await AssertCanceledAsync(() => handoffs.UpdateAsync(handoff, canceled));
 

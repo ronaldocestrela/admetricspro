@@ -618,6 +618,18 @@ public sealed class DecideAgentProposalCommandTests
         }
 
         /// <inheritdoc />
+        public Task<IReadOnlyList<AgentHandoff>> ListByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentHandoff> listed = _items
+                .Where(handoff => handoff.WorkspaceId == workspaceId)
+                .ToList();
+            return Task.FromResult(listed);
+        }
+
+        /// <inheritdoc />
         public Task AddAsync(AgentHandoff handoff, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();

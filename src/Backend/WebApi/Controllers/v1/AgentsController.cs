@@ -1,6 +1,8 @@
 using Agents.Application.Dossiers.Commands.UpsertClientDossier;
 using Agents.Application.Dossiers.DTOs;
 using Agents.Application.Dossiers.Queries.GetClientDossier;
+using Agents.Application.Handoffs.DTOs;
+using Agents.Application.Handoffs.Queries.GetAgentHandoffs;
 using Agents.Application.Proposals.Commands.DecideAgentProposal;
 using Agents.Application.Proposals.DTOs;
 using Agents.Application.Proposals.Queries.GetCurrentApprovedProposal;
@@ -250,6 +252,31 @@ public sealed class AgentsController : ControllerBase
         }
 
         var result = await _sender.Send(new GetCurrentApprovedProposalQuery(workspaceId, kind), cancellationToken);
+        return Map(result);
+    }
+
+    /// <summary>
+    /// Lista os destinos de handoff elegíveis, bloqueados e stale do workspace.
+    /// </summary>
+    /// <param name="workspaceId">Workspace esperado. Vazio devolve <c>Agents.WorkspaceRequired</c>.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>As três listas de destinos, ou falha de contrato ou autorização.</returns>
+    [HttpGet("handoffs")]
+    [EndpointSummary("Lista os destinos de handoff elegíveis, bloqueados e stale de um workspace")]
+    [ProducesResponseType(typeof(Result<AgentHandoffsDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<AgentHandoffsDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<AgentHandoffsDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<AgentHandoffsDto>), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<Result<AgentHandoffsDto>>> GetHandoffs(
+        [FromQuery] Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<AgentHandoffsDto>.Failure(AgentsErrors.WorkspaceRequired));
+        }
+
+        var result = await _sender.Send(new GetAgentHandoffsQuery(workspaceId), cancellationToken);
         return Map(result);
     }
 

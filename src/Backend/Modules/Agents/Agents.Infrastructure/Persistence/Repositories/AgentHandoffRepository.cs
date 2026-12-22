@@ -62,6 +62,19 @@ public sealed class AgentHandoffRepository : IAgentHandoffRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<AgentHandoff>> ListByWorkspaceAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await RequireContextAsync(cancellationToken);
+        return await context.AgentHandoffs
+            .AsNoTracking()
+            .Where(handoff => handoff.WorkspaceId == workspaceId)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task AddAsync(AgentHandoff handoff, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
