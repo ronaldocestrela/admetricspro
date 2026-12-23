@@ -4,6 +4,7 @@ using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
 using Agents.Domain.Usage;
 using BuildingBlocks.Application.Messaging;
+using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
 
 namespace Agents.Application.Runs.Commands.ExecuteAgentRun;
@@ -20,6 +21,8 @@ public sealed class ExecuteAgentRunCommandHandler : ICommandHandler<ExecuteAgent
     private readonly IAgentRunExecutor _executor;
     private readonly IProposalGateRegistry _gates;
     private readonly IAgentUsageLedgerRepository _ledger;
+    private readonly IAgentsFeaturePolicy _features;
+    private readonly ITenantContextAccessor _tenants;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="ExecuteAgentRunCommandHandler"/>.
@@ -30,13 +33,17 @@ public sealed class ExecuteAgentRunCommandHandler : ICommandHandler<ExecuteAgent
     /// <param name="executor">Porta do agente desta fase.</param>
     /// <param name="gates">Registro dos gates por <see cref="AgentKind"/>.</param>
     /// <param name="ledger">Ledger mensal de uso.</param>
+    /// <param name="features">Política de flags e kill switch de dispatch.</param>
+    /// <param name="tenants">Tenant do escopo, usado na avaliação das flags.</param>
     public ExecuteAgentRunCommandHandler(
         IAgentRunRepository runs,
         IAgentProposalRepository proposals,
         IAgentsUnitOfWork unitOfWork,
         IAgentRunExecutor executor,
         IProposalGateRegistry gates,
-        IAgentUsageLedgerRepository ledger)
+        IAgentUsageLedgerRepository ledger,
+        IAgentsFeaturePolicy features,
+        ITenantContextAccessor tenants)
     {
         _runs = runs ?? throw new ArgumentNullException(nameof(runs));
         _proposals = proposals ?? throw new ArgumentNullException(nameof(proposals));
@@ -44,6 +51,8 @@ public sealed class ExecuteAgentRunCommandHandler : ICommandHandler<ExecuteAgent
         _executor = executor ?? throw new ArgumentNullException(nameof(executor));
         _gates = gates ?? throw new ArgumentNullException(nameof(gates));
         _ledger = ledger ?? throw new ArgumentNullException(nameof(ledger));
+        _features = features ?? throw new ArgumentNullException(nameof(features));
+        _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
     }
 
     /// <inheritdoc />
@@ -70,6 +79,21 @@ public sealed class ExecuteAgentRunCommandHandler : ICommandHandler<ExecuteAgent
 
             await _runs.UpdateAsync(run, cancellationToken);
             await _unitOfWork.CommitAsync(cancellationToken);
+        }
+
+        var tenantId = _tenants.TenantContext?.TenantId;
+        if (tenantId is Guid resolvedTenant
+            && resolvedTenant != Guid.Empty
+            && !await _features.IsRunEnabledAsync(resolvedTenant, run.Kind, cancellationToken))
+        {
+            await SettleOrReleaseAsync(run.Id, providerCalled: false, AgentUsageReport.Zero, cancellationToken);
+            return await FailRunAsync(run, AgentsErrors.AgentDisabled, cancellationToken);
+        }
+
+        if (await _features.IsDispatchKilledAsync(cancellationToken))
+        {
+            await SettleOrReleaseAsync(run.Id, providerCalled: false, AgentUsageReport.Zero, cancellationToken);
+            return await FailRunAsync(run, AgentsErrors.DispatchKilled, cancellationToken);
         }
 
         var execution = await _executor.ExecuteAsync(run, cancellationToken);

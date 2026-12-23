@@ -4,7 +4,7 @@
 
 O bounded context **Agents** é a plataforma compartilhada dos agentes de aquisição. Ele guarda dossiê, execução, proposta, aprovação, handoff e cota. Os donos atuais permanecem nos seus módulos: ideias, posts, imagens e vídeos em **SocialPublishing**; campanhas em **Integrations**; métricas em **Analytics**. Estratégia é agregado de Agents porque é o artefato que os outros agentes citam.
 
-O módulo persiste execução, proposta, decisão, dossiê e handoff no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha. A subfase 4.3 garante no máximo uma proposta `Approved` vigente por workspace e `AgentKind`: aprovar uma nova aposenta a anterior, e `GET /api/v1/agents/proposals/current` lê a vigente. A subfase 5.1 grava o handoff da estratégia aprovada e recusa `POST /api/v1/agents/runs` de `SocialIdeation` e dos kinds pagos sem handoff vigente. A subfase 5.2 expõe `GET /api/v1/agents/handoffs` com destinos elegíveis, bloqueados e stale. A consulta não enfileira corrida, não publica, não gera mídia e não cria campanha. A subfase 6.1 reserva a cota mensal do plano no enqueue, liquida ou libera no execute e recusa estouro com `Agents.QuotaExceeded` antes da outbox.
+O módulo persiste execução, proposta, decisão, dossiê e handoff no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha. A subfase 4.3 garante no máximo uma proposta `Approved` vigente por workspace e `AgentKind`: aprovar uma nova aposenta a anterior, e `GET /api/v1/agents/proposals/current` lê a vigente. A subfase 5.1 grava o handoff da estratégia aprovada e recusa `POST /api/v1/agents/runs` de `SocialIdeation` e dos kinds pagos sem handoff vigente. A subfase 5.2 expõe `GET /api/v1/agents/handoffs` com destinos elegíveis, bloqueados e stale. A consulta não enfileira corrida, não publica, não gera mídia e não cria campanha. A subfase 6.1 reserva a cota mensal do plano no enqueue, liquida ou libera no execute e recusa estouro com `Agents.QuotaExceeded` antes da outbox. A subfase 6.2 avalia `agents.studio` e a flag do kind no enqueue e no execute; kill switch `killswitch.agents.dispatch` impede publicar `agents.run.requested.v1` e falha a corrida com `Agents.DispatchKilled`; `killswitch.agents.paid-mutations` recusa escrita em Integrations e não impede a proposta.
 
 Stack e limites (detalhados no ADR 0055):
 
@@ -14,11 +14,11 @@ Stack e limites (detalhados no ADR 0055):
 - `Agents.Infrastructure` referencia `Agents.Application` e `BuildingBlocks.Infrastructure`.
 - `WebApi` referencia Application e Infrastructure e chama `AddAgentsModule` uma vez. `WebApp` referencia `Agents.Application` para o dossiê. `WebApp` e `BackofficeApp` não referenciam `Agents.Infrastructure`.
 
-`AddAgentsModule` registra o pipeline MediatR (`AddMessaging`) do assembly `Agents.Application`, o `AgentsDbContext`, os repositórios, o `IAgentUsageLedgerRepository`, o `TimeProvider`, o `IAgentsUnitOfWork`, o `IAgentRunEnqueueCommitter`, o `IAgentRunExecutor` (`FakeAgentRunExecutor`), o `IProposalGateRegistry` com o gate genérico para os dez kinds e o `IAgentsSchemaMigrator`. Não registra hosted service nem cliente de modelo. O host aplica a migração no provisionamento e no startup, no mesmo laço do Social Publishing. Master não referencia repositório de Agents.
+`AddAgentsModule` registra o pipeline MediatR (`AddMessaging`) do assembly `Agents.Application`, o `AgentsDbContext`, os repositórios, o `IAgentUsageLedgerRepository`, o `TimeProvider`, o `IAgentsUnitOfWork`, o `IAgentRunEnqueueCommitter`, o `IAgentRunExecutor` (`FakeAgentRunExecutor`), o `IProposalGateRegistry` com o gate genérico para os dez kinds, o `IAgentsSchemaMigrator`, o `IAgentsFeaturePolicy` padrão (`DisabledAgentsFeaturePolicy`) e o `IAgentsPaidMutationGuard`. Não registra hosted service nem cliente de modelo. O host substitui a política por `AgentsFeatureFlagPolicy`, que lê o catálogo Master. `Agents.Application` não abre `MasterDbContext`. O host aplica a migração no provisionamento e no startup, no mesmo laço do Social Publishing. Master não referencia repositório de Agents.
 
 ## 2. Catálogo de erros de negócio
 
-Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress`, `Agents.IdempotencyKeyInvalid`, `Agents.QuotaExceeded` e, se a releitura do conflito não achar a linha ativa, `Agents.RunEnqueueFailed`. O gate da subfase 4.1 emite `Agents.ProposalInvalid`. A consulta da subfase 3.3 emite `Agents.RunNotFound`. A decisão da subfase 4.2 emite `Agents.ProposalNotFound`, `Agents.RejectCommentRequired` e `Agents.DecisionCommentInvalid`. A leitura da vigente na subfase 4.3 também emite `Agents.ProposalNotFound` quando não há `Approved` daquele kind. A subfase 5.1 emite `Agents.ApprovalRequired` ao abrir handoff de origem que não autoriza, e `Agents.HandoffStale` quando `SocialIdeation` ou um kind pago não encontra handoff vigente. Os demais entram nas subfases seguintes.
+Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress`, `Agents.IdempotencyKeyInvalid`, `Agents.QuotaExceeded`, `Agents.AgentDisabled` e, se a releitura do conflito não achar a linha ativa, `Agents.RunEnqueueFailed`. A execução emite `Agents.DispatchKilled` quando o kill switch de dispatch está armado. O guarda de mutação paga emite `Agents.PaidMutationsKilled`. O gate da subfase 4.1 emite `Agents.ProposalInvalid`. A consulta da subfase 3.3 emite `Agents.RunNotFound`. A decisão da subfase 4.2 emite `Agents.ProposalNotFound`, `Agents.RejectCommentRequired` e `Agents.DecisionCommentInvalid`. A leitura da vigente na subfase 4.3 também emite `Agents.ProposalNotFound` quando não há `Approved` daquele kind. A subfase 5.1 emite `Agents.ApprovalRequired` ao abrir handoff de origem que não autoriza, e `Agents.HandoffStale` quando `SocialIdeation` ou um kind pago não encontra handoff vigente. Os demais entram nas subfases seguintes.
 
 | Código | Quando |
 | :--- | :--- |
@@ -38,9 +38,9 @@ Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Ag
 | `Agents.ProposalSuperseded` | Decisão ou substituição em proposta que não está `PendingApproval` (ou, na substituição, que não está `PendingApproval` nem `Approved`). |
 | `Agents.HandoffStale` | `SocialIdeation` ou kind pago sem handoff `Current` daquele destino, inclusive quando o handoff existe e está `Stale`. Conflito. |
 | `Agents.QuotaExceeded` | Cota mensal do plano estourou (tokens, imagens, vídeos ou crawls). Emitido no enqueue, antes da outbox. Conflito HTTP 409. |
-| `Agents.AgentDisabled` | Flag do agente desligada para o tenant. |
-| `Agents.DispatchKilled` | Kill switch de dispatch ligado. |
-| `Agents.PaidMutationsKilled` | Kill switch de escrita em mídia paga ligado. |
+| `Agents.AgentDisabled` | `agents.studio` ou a flag do kind desligada para o tenant. Emitido no enqueue de corrida nova (HTTP 403) e no execute se a flag cair depois da fila. Replay de `Succeeded` e conflito `RunInProgress` não consultam flag. |
+| `Agents.DispatchKilled` | Kill switch `killswitch.agents.dispatch` armado. A corrida termina `Failed` sem chamar o executor. Conflito. |
+| `Agents.PaidMutationsKilled` | Kill switch `killswitch.agents.paid-mutations` armado. Recusa comando de escrita em Integrations. A corrida de proposta paga continua podendo gerar recomendação. Conflito. |
 
 ## 3. Erros operacionais do migrador
 
@@ -53,7 +53,7 @@ Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não la
 
 ## 4. Fora de escopo desta subfase
 
-- Kill switch e estúdio Blazor: subfase 6.2 e Fase 7. A tela do dossiê não lista histórico, corridas, aprovações nem handoffs. O acompanhamento da corrida no Blazor fica na Fase 7. Handoff de pacote de conteúdo para imagem/vídeo e de verba paga: roadmaps 02 e 03. `ImageGeneration` e `VideoGeneration` entram na tabela de reserva da 6.1; o gate genérico já os cobre.
+- Estúdio Blazor: Fase 7. A tela do dossiê não lista histórico, corridas, aprovações nem handoffs. O acompanhamento da corrida no Blazor fica na Fase 7. Handoff de pacote de conteúdo para imagem/vídeo e de verba paga: roadmaps 02 e 03. `ImageGeneration` e `VideoGeneration` entram na tabela de reserva da 6.1; o gate genérico já os cobre. Auto-apply de mídia paga (`agents.paid.auto-apply`) nasce desligado e só é avaliado no roadmap 03.
 - Crawl, relatório de SEO, relatório de GEO e texto de estratégia: roadmap 01.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
 - Criar, editar ou pausar campanha: roadmap 03.
@@ -377,6 +377,29 @@ Reserva pessimista por `AgentKind` na entrada:
 
 Ciclo: `Held` no enqueue; `Settled` com o uso reportado quando o provedor foi chamado; `Released` se a falha ocorre antes do provedor. Falha transitória conserva `Held`. Os tetos vêm do plano Master (`PlanAgentUsageLimits`). Fallback por tier quando o catálogo ainda não tem o plano: Trial 50_000 / 10 / 60 / 5; Starter 200_000 / 50 / 300 / 20; Pro 1_000_000 / 200 / 1_800 / 100; Enterprise `int.MaxValue`.
 
+### Flags e kill switches (Subfase 6.2)
+
+O catálogo Master semeia as chaves abaixo. Flags de negócio nascem `IsEnabled=false`, rollout 0. Kill switches nascem desarmados (`IsEnabled=false`, `IsKillSwitch=true`). O host resolve por tenant com `IFeatureFlagService`, no mesmo desenho de `social.planning.agent`. Todas precisam estar ligadas no Backoffice para o tenant usar o agente.
+
+| Chave | Tipo | Efeito |
+| :--- | :--- | :--- |
+| `agents.studio` | flag | Mestra. Desligada, qualquer corrida nova devolve `Agents.AgentDisabled`. |
+| `agents.seo` | flag | Kind `Seo`. |
+| `agents.geo` | flag | Kind `Geo`. |
+| `agents.strategist` | flag | Kind `Strategist`. |
+| `agents.social.ideation` | flag | Kind `SocialIdeation`. |
+| `agents.social.image` | flag | Kind `ImageGeneration`. |
+| `agents.social.video` | flag | Kind `VideoGeneration`. |
+| `agents.paid.meta` | flag | Kind `PaidMeta`. |
+| `agents.paid.google` | flag | Kind `PaidGoogle`. |
+| `agents.paid.tiktok` | flag | Kind `PaidTikTok`. |
+| `agents.paid.bing` | flag | Kind `PaidBing`. |
+| `agents.paid.auto-apply` | flag | Não bloqueia `POST /runs`. Avaliação no roadmap 03. |
+| `killswitch.agents.dispatch` | kill | Dispatcher não publica `agents.run.requested.v1`; `ExecuteAgentRun` falha com `Agents.DispatchKilled` e libera a reserva. |
+| `killswitch.agents.paid-mutations` | kill | `IAgentsPaidMutationGuard` recusa escrita em Integrations com `Agents.PaidMutationsKilled`. |
+
+Ordem no enqueue de corrida nova: replay idempotente, tenant, flags, dossiê, handoff, cota, outbox.
+
 ### `agents.AgentUsageMonths`
 
 Uma linha por `(PeriodYear, PeriodMonth, Class)`. `RowVersion` disputa concorrência.
@@ -557,7 +580,7 @@ Não entram no catálogo de domínio. O cliente devolve `Result` e não lança e
 - **Autorização:** `TenantPermission.AgentsRunsWrite` (`agents.runs.write`), com carteira quando o papel exige. Owner, Admin, SquadLeader e MediaManager enfileiram. Analyst e Guest não têm a permissão. Agents não grava a tabela de permissões.
 - **Corpo:** `workspaceId`, `agentKind` (nome do enum, sem ignorar maiúsculas), `inputHash` e `correlationId` opcional. `correlationId` vazio gera um identificador novo. `workspaceId` vazio devolve `Agents.WorkspaceRequired` antes do MediatR. Kind desconhecido devolve `Agents.IdempotencyKeyInvalid`.
 
-Com o broker ligado, o sucesso é `200` e `status` `Queued`. Com o broker desligado, o agente falso conclui na mesma requisição e o mesmo DTO pode voltar `Succeeded`. O acompanhamento posterior usa o `GET` da subfase 3.3. A corrida bem-sucedida desta fase já deixa a proposta pendente descrita na seção do gate. O corpo não inclui `handoffId`. `SocialIdeation` e kinds pagos exigem handoff `Current` daquele destino; ausente ou `Stale` devolve `Agents.HandoffStale`. `Seo`, `Geo` e `Strategist` exigem só dossiê vigente. Replay de `Succeeded` devolve o snapshot mesmo se o handoff já estiver `Stale` ou se o teto do mês já estiver estourado. O host lê os tetos com `GetTenantAgentUsageCeilingsQuery` e injeta no comando; o corpo HTTP não muda. Estouro devolve `Agents.QuotaExceeded` (409) sem gravar outbox.
+Com o broker ligado, o sucesso é `200` e `status` `Queued`. Com o broker desligado, o agente falso conclui na mesma requisição e o mesmo DTO pode voltar `Succeeded`. O acompanhamento posterior usa o `GET` da subfase 3.3. A corrida bem-sucedida desta fase já deixa a proposta pendente descrita na seção do gate. O corpo não inclui `handoffId`. `SocialIdeation` e kinds pagos exigem handoff `Current` daquele destino; ausente ou `Stale` devolve `Agents.HandoffStale`. `Seo`, `Geo` e `Strategist` exigem só dossiê vigente. Replay de `Succeeded` devolve o snapshot mesmo se o handoff já estiver `Stale`, se o teto do mês já estiver estourado ou se as flags tiverem sido desligadas depois. O host lê os tetos com `GetTenantAgentUsageCeilingsQuery` e injeta no comando; o corpo HTTP não muda. Estouro devolve `Agents.QuotaExceeded` (409) sem gravar outbox. Flag do estúdio ou do kind desligada devolve `Agents.AgentDisabled` (403) sem gravar outbox.
 
 #### Exemplo de pedido
 
@@ -613,6 +636,7 @@ O erro é `Agents.RunInProgress` e o JSON inclui `runId` da linha ativa.
 | `Agents.RunInProgress` | 409 | Já existe execução `Queued` ou `Running` da mesma chave, inclusive após disputa concorrente |
 | `Agents.HandoffStale` | 409 | `SocialIdeation` ou kind pago sem handoff `Current` daquele destino |
 | `Agents.QuotaExceeded` | 409 | Held + consumed + reserva pessimista ultrapassa o teto mensal da classe |
+| `Agents.AgentDisabled` | 403 | `agents.studio` ou a flag do kind desligada para o tenant |
 | `Agents.RunEnqueueFailed` | 400 | Unicidade no commit sem linha ativa relida |
 
 #### Exemplo de cota estourada (`409 Conflict`)

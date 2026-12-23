@@ -44,6 +44,8 @@ public static class AgentsModuleServiceExtensions
         services.AddScoped<IAgentsUnitOfWork, AgentsUnitOfWork>();
         services.AddScoped<IAgentRunEnqueueCommitter, AgentRunEnqueueCommitter>();
         services.AddScoped<IAgentRunExecutor, FakeAgentRunExecutor>();
+        services.TryAddScoped<IAgentsFeaturePolicy, DisabledAgentsFeaturePolicy>();
+        services.TryAddScoped<IAgentsPaidMutationGuard, AgentsPaidMutationGuard>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IProposalGateRegistry>(_ => ProposalGateRegistry.CreateDefault());
         services.AddScoped<IAgentsSchemaMigrator, AgentsSchemaMigrator>();

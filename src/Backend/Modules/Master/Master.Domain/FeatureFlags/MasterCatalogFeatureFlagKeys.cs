@@ -56,6 +56,76 @@ public static class MasterCatalogFeatureFlagKeys
     public const string SocialPlanningAgent = "social.planning.agent";
 
     /// <summary>
+    /// Feature flag mestra do estúdio de agentes. Nasce desligada.
+    /// </summary>
+    public const string AgentsStudio = "agents.studio";
+
+    /// <summary>
+    /// Feature flag do analista de SEO. Nasce desligada.
+    /// </summary>
+    public const string AgentsSeo = "agents.seo";
+
+    /// <summary>
+    /// Feature flag do analista de GEO. Nasce desligada.
+    /// </summary>
+    public const string AgentsGeo = "agents.geo";
+
+    /// <summary>
+    /// Feature flag do estrategista digital. Nasce desligada.
+    /// </summary>
+    public const string AgentsStrategist = "agents.strategist";
+
+    /// <summary>
+    /// Feature flag da ideação social. Nasce desligada.
+    /// </summary>
+    public const string AgentsSocialIdeation = "agents.social.ideation";
+
+    /// <summary>
+    /// Feature flag da geração de imagem. Nasce desligada.
+    /// </summary>
+    public const string AgentsSocialImage = "agents.social.image";
+
+    /// <summary>
+    /// Feature flag da geração de vídeo. Nasce desligada.
+    /// </summary>
+    public const string AgentsSocialVideo = "agents.social.video";
+
+    /// <summary>
+    /// Feature flag do especialista Meta Ads. Nasce desligada.
+    /// </summary>
+    public const string AgentsPaidMeta = "agents.paid.meta";
+
+    /// <summary>
+    /// Feature flag do especialista Google Ads. Nasce desligada.
+    /// </summary>
+    public const string AgentsPaidGoogle = "agents.paid.google";
+
+    /// <summary>
+    /// Feature flag do especialista TikTok Ads. Nasce desligada.
+    /// </summary>
+    public const string AgentsPaidTikTok = "agents.paid.tiktok";
+
+    /// <summary>
+    /// Feature flag do especialista Microsoft Advertising. Nasce desligada.
+    /// </summary>
+    public const string AgentsPaidBing = "agents.paid.bing";
+
+    /// <summary>
+    /// Feature flag de auto-apply de mídia paga. Nasce desligada e não bloqueia o enqueue.
+    /// </summary>
+    public const string AgentsPaidAutoApply = "agents.paid.auto-apply";
+
+    /// <summary>
+    /// Kill switch do dispatch das corridas de agentes.
+    /// </summary>
+    public const string AgentsDispatch = "killswitch.agents.dispatch";
+
+    /// <summary>
+    /// Kill switch de escrita em mídia paga pelos agentes.
+    /// </summary>
+    public const string AgentsPaidMutations = "killswitch.agents.paid-mutations";
+
+    /// <summary>
     /// Todas as chaves semeadas pelo catálogo (migrações e testes de conformidade).
     /// </summary>
     public static readonly IReadOnlyList<string> AllSeededKeys =
@@ -70,5 +140,19 @@ public static class MasterCatalogFeatureFlagKeys
         MessagingDispatch,
         AnalyticsMerV2,
         SocialPlanningAgent,
+        AgentsStudio,
+        AgentsSeo,
+        AgentsGeo,
+        AgentsStrategist,
+        AgentsSocialIdeation,
+        AgentsSocialImage,
+        AgentsSocialVideo,
+        AgentsPaidMeta,
+        AgentsPaidGoogle,
+        AgentsPaidTikTok,
+        AgentsPaidBing,
+        AgentsPaidAutoApply,
+        AgentsDispatch,
+        AgentsPaidMutations,
     ];
 }

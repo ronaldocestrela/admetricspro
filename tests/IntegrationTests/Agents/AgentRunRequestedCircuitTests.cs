@@ -1,3 +1,4 @@
+using Agents.Application.Abstractions;
 using Agents.Application.Messaging;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
@@ -15,6 +16,7 @@ using IntegrationTests.Infrastructure;
 using IntegrationTests.Messaging;
 using MassTransit;
 using Master.Application.DependencyInjection;
+using Master.Domain.FeatureFlags;
 using Master.Domain.Tenants;
 using Master.Infrastructure.Extensions;
 using Master.Infrastructure.Persistence;
@@ -23,7 +25,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using WebApi.AgentsFlags;
 using WebApi.Background;
 using WebApi.Configuration;
 using WebApi.Messaging;
@@ -54,6 +58,7 @@ public sealed class AgentRunRequestedCircuitTests(SqlServerFixture sqlFixture, R
             var tenant = Tenant.Create("Agents Run Lab", "12345678901234", "agentsrun").Value;
             tenantId = tenant.Id.Value;
             masterSeed.Tenants.Add(tenant);
+            await EnableStudioAndSeoAsync(masterSeed);
             await masterSeed.SaveChangesAsync();
         }
 
@@ -103,6 +108,8 @@ public sealed class AgentRunRequestedCircuitTests(SqlServerFixture sqlFixture, R
                         connectionMap));
                 services.AddMasterApplication();
                 services.AddAgentsModule(configuration);
+                services.RemoveAll<IAgentsFeaturePolicy>();
+                services.AddScoped<IAgentsFeaturePolicy, AgentsFeatureFlagPolicy>();
                 services.AddTenantPersistence<TenantDbContext>();
                 services.AddTenantMessagingStores();
                 services.AddMessagingSchedulerLeadership(configuration);
@@ -200,10 +207,31 @@ public sealed class AgentRunRequestedCircuitTests(SqlServerFixture sqlFixture, R
                 return;
             }
 
+            if (run?.Status == AgentRunStatus.Failed)
+            {
+                throw new InvalidOperationException(
+                    $"Consumidor de agents.run.requested.v1 falhou a corrida com {run.FailureCode}.");
+            }
+
             await Task.Delay(500);
         }
 
         throw new TimeoutException("Consumidor de agents.run.requested.v1 não concluiu a corrida a tempo.");
+    }
+
+    private static async Task EnableStudioAndSeoAsync(MasterDbContext master)
+    {
+        var keys = new[]
+        {
+            MasterCatalogFeatureFlagKeys.AgentsStudio,
+            MasterCatalogFeatureFlagKeys.AgentsSeo,
+        };
+        var flags = await master.FeatureFlags.Where(flag => keys.Contains(flag.Key)).ToListAsync();
+        var utcNow = DateTime.UtcNow;
+        foreach (var flag in flags)
+        {
+            flag.Enable("integration-test", utcNow);
+        }
     }
 
     private static MasterDbContext CreateMasterContext(string connectionString) =>

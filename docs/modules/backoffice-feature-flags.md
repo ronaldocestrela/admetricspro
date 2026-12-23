@@ -10,11 +10,13 @@ O módulo de **Feature Flags & Kill Switches Operacionais** é responsável pela
    - Suporte a corte seletivo por rede de anúncios: **Global**, **Meta Ads**, **Google Ads**, **TikTok Ads** e **Bing Ads**.
    - Congelamento atômico e determinístico: se o disjuntor global ou o disjuntor da rede estiver engatado, qualquer execução de regra de automação naquela rede é suspensa com erro semântico de negócio.
    - Trilha de auditoria imutável via `IMasterAuditService`: armar ou desarmar um Kill Switch exige justificativa técnica obrigatória e registra o operador responsável no catálogo central `MasterDb`.
+   - Kill switches da plataforma de agentes, ambos desarmados no seed: `killswitch.agents.dispatch` (não publica `agents.run.requested.v1` e falha a corrida) e `killswitch.agents.paid-mutations` (barra escrita em Integrations; a recomendação ainda pode ser gerada).
 
 2. **Lançamentos Progressivos (Staged Feature Flags):**
    - **Rollout Percentual Determinístico:** Distribuição estocástica consistente baseada em hash SHA-256 da chave composta `"{flagKey}:{tenantId}"`. O inquilino permanece de forma estável no mesmo bucket percentual (0 a 99) sem variações espúrias.
    - **Segmentação por Inquilinos (Allowlist):** Liberação antecipada ou direcionada para inquilinos beta e parceiros estratégicos (`TargetingType.TenantList`).
    - **Chaveamento Global:** Habilitação ou desligamento geral para 100% da base.
+   - Flags da plataforma de agentes, todas desligadas no seed: `agents.studio`, `agents.seo`, `agents.geo`, `agents.strategist`, `agents.social.ideation`, `agents.social.image`, `agents.social.video`, `agents.paid.meta`, `agents.paid.google`, `agents.paid.tiktok`, `agents.paid.bing`, `agents.paid.auto-apply`. A listagem do Backoffice continua dinâmica via `GET /api/v1/admin/feature-flags`.
 
 3. **Performance e Cache In-Memory:**
    - Avaliação ultrarrápida via `IFeatureFlagService` com cache in-memory thread-safe (`IMemoryCache`).

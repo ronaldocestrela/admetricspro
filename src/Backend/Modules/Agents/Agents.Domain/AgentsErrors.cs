@@ -98,6 +98,24 @@ public static class AgentsErrors
         Error.Conflict("Agents.QuotaExceeded", "A cota do plano para agentes foi excedida neste mês.");
 
     /// <summary>
+    /// Erro quando a flag do estúdio ou a flag do kind está desligada para o tenant.
+    /// </summary>
+    public static Error AgentDisabled { get; } =
+        Error.Forbidden("Agents.AgentDisabled", "O agente está desligado para este tenant.");
+
+    /// <summary>
+    /// Erro quando o kill switch de dispatch dos agentes está armado.
+    /// </summary>
+    public static Error DispatchKilled { get; } =
+        Error.Conflict("Agents.DispatchKilled", "O dispatch dos agentes está congelado pelo kill switch.");
+
+    /// <summary>
+    /// Erro quando o kill switch de escrita em mídia paga está armado.
+    /// </summary>
+    public static Error PaidMutationsKilled { get; } =
+        Error.Conflict("Agents.PaidMutationsKilled", "A escrita em mídia paga está congelada pelo kill switch.");
+
+    /// <summary>
     /// Erro quando o handoff citado deixou de ser o vigente, ou quando o destino não tem handoff vigente.
     /// </summary>
     public static Error HandoffStale { get; } =

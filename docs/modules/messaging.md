@@ -101,7 +101,7 @@ Schema **`messaging`** no `MasterDb` e no banco operacional do tenant (`TenantDb
 | `messaging.IntegrationInboxMessages` | ✓ | ✓ | Índice único `(EventId, ConsumerName)`. |
 | `messaging.MessagingSchedulerLeases` | ✓ | — | Linha `outbox-dispatch`; lease com expiração e renovação. |
 
-Portas (`BuildingBlocks.Application`): `IIntegrationOutboxStore`, `IIntegrationInboxStore`, `IMessagingSchedulerLeaseStore`, `IIntegrationEventPublisher`. Implementação EF em `BuildingBlocks.Infrastructure`. O dispatcher (`OutboxDispatchWorker`, `WebApi/Background`) só roda com `Messaging:Enabled=true`; cada ciclo respeita `Messaging:Dispatch:Enabled`, kill switch `killswitch.messaging.dispatch`, lease no Master, claim no catálogo e nos tenants `Active`/`Trial`, publicação e só então `MarkPublished`. Falha de publicação → `Requeue` na mesma linha. `InProgress` expirado → `Reclaim` → `Pending`.
+Portas (`BuildingBlocks.Application`): `IIntegrationOutboxStore`, `IIntegrationInboxStore`, `IMessagingSchedulerLeaseStore`, `IIntegrationEventPublisher`. Implementação EF em `BuildingBlocks.Infrastructure`. O dispatcher (`OutboxDispatchWorker`, `WebApi/Background`) só roda com `Messaging:Enabled=true`; cada ciclo respeita `Messaging:Dispatch:Enabled`, kill switch `killswitch.messaging.dispatch`, lease no Master, claim no catálogo e nos tenants `Active`/`Trial`, publicação e só então `MarkPublished`. Com `killswitch.agents.dispatch` armado, linha `agents.run.requested.v1` não vai ao broker: o dispatcher restaura o tenant, envia `ExecuteAgentRunCommand` e a corrida falha com `Agents.DispatchKilled`. Os demais `messageType` seguem publicados. Falha de publicação → `Requeue` na mesma linha. `InProgress` expirado → `Reclaim` → `Pending`.
 
 **Consumidor e inbox:** ack terminal (sucesso ou erro permanente coberto por política) grava inbox na mesma transação do efeito; reentrega com mesmo `EventId` não repete o handler (`IntegrationResultDisposition` + `ExistsAsync`). Reagendar publicação **não** grava inbox.
 
@@ -211,6 +211,8 @@ O status vive em `agents.AgentRuns`, não em `messaging.UserInitiatedJobs`. O pu
 | Ack | `IntegrationResultDisposition`. `Agents.RunNotFound` é acknowledge com inbox |
 | Transitório | `ITransientIntegrationFailure` chama `ScheduleForConsumerRetry` na mesma linha (`Pending` + `NextAttemptAtUtc`), sem inbox |
 | `Messaging__Enabled=false` | Depois do commit da linha nova, `EnqueueAgentRunCommand` envia `ExecuteAgentRunCommand` no processo. A outbox permanece `Pending`. Replay de sucesso e conflito ativo não executam de novo |
+| Kill dispatch | `killswitch.agents.dispatch` no dispatcher, antes de publicar. Ligado, a corrida falha com `Agents.DispatchKilled` e o executor não é chamado |
+| Kill mutação paga | `killswitch.agents.paid-mutations` no guarda, antes de comando de escrita em Integrations. A proposta paga ainda pode ser gerada |
 
 ## 5. Fluxo alvo (referência)
 

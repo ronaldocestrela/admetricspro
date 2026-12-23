@@ -1,9 +1,12 @@
+using Agents.Application.Messaging;
+using Agents.Application.Runs.Commands.ExecuteAgentRun;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.Messaging.Persistence;
 using BuildingBlocks.Application.Messaging.Scheduling;
 using BuildingBlocks.Application.Messaging.Transport;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Messaging;
+using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Infrastructure.MultiTenancy;
 using BuildingBlocks.Infrastructure.Persistence.Messaging;
 using Master.Application.FeatureFlags.Services;
@@ -12,6 +15,7 @@ using Master.Domain.FeatureFlags;
 using Master.Domain.Tenants;
 using MediatR;
 using Microsoft.Extensions.Options;
+using System.Text.Json;
 using WebApi.Configuration;
 
 namespace WebApi.Background;
@@ -106,13 +110,24 @@ public sealed class OutboxDispatchWorker(
             return;
         }
 
+        var agentsDispatchKilled = await featureFlags.IsFeatureEnabledAsync(
+            MasterCatalogFeatureFlagKeys.AgentsDispatch,
+            cancellationToken: cancellationToken);
+        if (agentsDispatchKilled)
+        {
+            logger.LogWarning(
+                "Kill switch {KillSwitchKey} armado; corridas de agentes não serão publicadas.",
+                MasterCatalogFeatureFlagKeys.AgentsDispatch);
+        }
+
         var masterOutbox = catalog.GetRequiredService<MasterOutboxDispatchStore>();
         var publisher = catalog.GetRequiredService<IIntegrationEventPublisher>();
+        var catalogSender = catalog.GetRequiredService<ISender>();
 
         await masterOutbox.ReclaimStaleAsync(utcNow, dispatch.InProgressTimeout, cancellationToken);
-        await DrainStoreAsync(masterOutbox, publisher, utcNow, cancellationToken);
+        await DrainStoreAsync(masterOutbox, publisher, catalogSender, agentsDispatchKilled, utcNow, cancellationToken);
 
-        var sender = catalog.GetRequiredService<ISender>();
+        var sender = catalogSender;
         var tenants = await sender.Send(new GetTenantsQuery(), cancellationToken);
         if (tenants.IsFailure)
         {
@@ -125,7 +140,13 @@ public sealed class OutboxDispatchWorker(
         {
             try
             {
-                await DrainTenantAsync(tenant.Id, tenant.Subdomain, publisher, utcNow, cancellationToken);
+                await DrainTenantAsync(
+                    tenant.Id,
+                    tenant.Subdomain,
+                    publisher,
+                    agentsDispatchKilled,
+                    utcNow,
+                    cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -142,6 +163,7 @@ public sealed class OutboxDispatchWorker(
         Guid tenantId,
         string subdomain,
         IIntegrationEventPublisher publisher,
+        bool agentsDispatchKilled,
         DateTime utcNow,
         CancellationToken cancellationToken)
     {
@@ -150,13 +172,22 @@ public sealed class OutboxDispatchWorker(
             TenantContext.Create(tenantId, subdomain, TenantResolutionSource.None);
 
         var tenantOutbox = tenantScope.ServiceProvider.GetRequiredService<IIntegrationOutboxStore>();
+        var tenantSender = tenantScope.ServiceProvider.GetRequiredService<ISender>();
         await tenantOutbox.ReclaimStaleAsync(utcNow, dispatchOptions.Value.InProgressTimeout, cancellationToken);
-        await DrainTenantStoreAsync(tenantOutbox, publisher, utcNow, cancellationToken);
+        await DrainTenantStoreAsync(
+            tenantOutbox,
+            publisher,
+            tenantSender,
+            agentsDispatchKilled,
+            utcNow,
+            cancellationToken);
     }
 
     private async Task DrainStoreAsync(
         MasterOutboxDispatchStore store,
         IIntegrationEventPublisher publisher,
+        ISender sender,
+        bool agentsDispatchKilled,
         DateTime utcNow,
         CancellationToken cancellationToken)
     {
@@ -168,7 +199,7 @@ public sealed class OutboxDispatchWorker(
                 break;
             }
 
-            if (!await TryPublishLineAsync(store, publisher, line, utcNow, cancellationToken,
+            if (!await TryPublishLineAsync(store, publisher, sender, agentsDispatchKilled, line, utcNow, cancellationToken,
                     store.RequeueAsync, store.MarkPublishedAsync))
             {
                 break;
@@ -179,6 +210,8 @@ public sealed class OutboxDispatchWorker(
     private async Task DrainTenantStoreAsync(
         IIntegrationOutboxStore store,
         IIntegrationEventPublisher publisher,
+        ISender sender,
+        bool agentsDispatchKilled,
         DateTime utcNow,
         CancellationToken cancellationToken)
     {
@@ -190,7 +223,7 @@ public sealed class OutboxDispatchWorker(
                 break;
             }
 
-            if (!await TryPublishLineAsync(store, publisher, line, utcNow, cancellationToken,
+            if (!await TryPublishLineAsync(store, publisher, sender, agentsDispatchKilled, line, utcNow, cancellationToken,
                     store.RequeueAsync, store.MarkPublishedAsync))
             {
                 break;
@@ -201,6 +234,8 @@ public sealed class OutboxDispatchWorker(
     private async Task<bool> TryPublishLineAsync(
         object storeToken,
         IIntegrationEventPublisher publisher,
+        ISender sender,
+        bool agentsDispatchKilled,
         IntegrationOutboxMessage line,
         DateTime utcNow,
         CancellationToken cancellationToken,
@@ -208,6 +243,18 @@ public sealed class OutboxDispatchWorker(
         Func<IntegrationOutboxMessage, CancellationToken, Task> markPublishedAsync)
     {
         _ = storeToken;
+
+        if (agentsDispatchKilled
+            && string.Equals(line.MessageType, AgentsIntegrationMessageTypes.RunRequested, StringComparison.Ordinal))
+        {
+            return await FailAgentRunWithoutPublishingAsync(
+                sender,
+                line,
+                utcNow,
+                cancellationToken,
+                requeueAsync,
+                markPublishedAsync);
+        }
 
         var publishResult = await publisher.PublishAsync(line, cancellationToken);
         if (publishResult.IsFailure)
@@ -225,6 +272,66 @@ public sealed class OutboxDispatchWorker(
             await markPublishedAsync(line, cancellationToken);
             DispatchPublished.Add(1, new KeyValuePair<string, object?>("message-type", line.MessageType));
         }
+        return true;
+    }
+
+    private async Task<bool> FailAgentRunWithoutPublishingAsync(
+        ISender sender,
+        IntegrationOutboxMessage line,
+        DateTime utcNow,
+        CancellationToken cancellationToken,
+        Func<IntegrationOutboxMessage, CancellationToken, Task> requeueAsync,
+        Func<IntegrationOutboxMessage, CancellationToken, Task> markPublishedAsync)
+    {
+        if (!TryReadRunId(line, out var runId))
+        {
+            if (line.Requeue(utcNow.AddSeconds(30), MessagingErrors.PayloadInvalid.Code, utcNow).IsSuccess)
+            {
+                await requeueAsync(line, cancellationToken);
+            }
+
+            logger.LogWarning("{Code}: envelope de corrida sem runId. EventId {EventId}.", MessagingErrors.PayloadInvalid.Code, line.EventId);
+            return false;
+        }
+
+        var execute = await sender.Send(new ExecuteAgentRunCommand(runId), cancellationToken);
+        if (execute.IsFailure && execute.Error is ITransientIntegrationFailure)
+        {
+            if (line.Requeue(utcNow.AddSeconds(30), execute.Error.Code, utcNow).IsSuccess)
+            {
+                await requeueAsync(line, cancellationToken);
+            }
+
+            return false;
+        }
+
+        if (line.MarkPublished().IsSuccess)
+        {
+            await markPublishedAsync(line, cancellationToken);
+        }
+
+        return true;
+    }
+
+    private static bool TryReadRunId(IntegrationOutboxMessage line, out Guid runId)
+    {
+        runId = Guid.Empty;
+        var envelope = IntegrationEventEnvelopeSerializer.Deserialize(line.PayloadJson);
+        if (envelope.IsFailure)
+        {
+            return false;
+        }
+
+        if (!envelope.Value.Payload.TryGetProperty("runId", out var property)
+            || property.ValueKind != JsonValueKind.String
+            || !Guid.TryParse(property.GetString(), out runId)
+            || runId == Guid.Empty)
+        {
+            return envelope.Value.Payload.TryGetProperty("runId", out property)
+                && property.TryGetGuid(out runId)
+                && runId != Guid.Empty;
+        }
+
         return true;
     }
 }

@@ -6,7 +6,10 @@ using Agents.Domain;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
 using Agents.Domain.Usage;
+using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
+using BuildingBlocks.Domain.Tenants;
+using BuildingBlocks.Infrastructure.MultiTenancy;
 using FluentAssertions;
 using NSubstitute;
 using Xunit;
@@ -26,6 +29,8 @@ public sealed class ExecuteAgentRunCommandTests
     private readonly IAgentRunExecutor _executor = Substitute.For<IAgentRunExecutor>();
     private readonly IProposalGateRegistry _gates = ProposalGateRegistry.CreateDefault();
     private readonly InMemoryAgentUsageLedgerRepository _ledger = new();
+    private readonly StubAgentsFeaturePolicy _features = new();
+    private readonly ITenantContextAccessor _tenants = Substitute.For<ITenantContextAccessor>();
 
     /// <summary>
     /// Inicializa o executor falso com o JSON mínimo aceito.
@@ -35,6 +40,10 @@ public sealed class ExecuteAgentRunCommandTests
         _unitOfWork.CommitAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(1));
         _executor.ExecuteAsync(Arg.Any<AgentRun>(), Arg.Any<CancellationToken>())
             .Returns(AgentRunExecutionOutcome.Success(MinimumPayload, providerCalled: true, UsageForSeo()));
+        _tenants.TenantContext.Returns(TenantContext.Create(
+            Guid.Parse("11111111-1111-1111-1111-111111111111"),
+            null,
+            TenantResolutionSource.Header));
     }
 
     /// <summary>
@@ -280,8 +289,52 @@ public sealed class ExecuteAgentRunCommandTests
         _ledger.Reservations.Should().ContainSingle(item => item.Status == AgentUsageReservationStatus.Held);
     }
 
+    /// <summary>
+    /// Kill switch de dispatch falha a corrida sem chamar o executor e libera a reserva.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoDispatchKilled_DeveFalharSemExecutorELiberarReserva()
+    {
+        var run = await SeedAsync(AgentRunStatus.Queued);
+        await SeedHeldReservationAsync(run.Id, AgentUsageClass.LanguageTokens, 8_000);
+        _features.DispatchKilled = true;
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(new ExecuteAgentRunCommand(run.Id), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.DispatchKilled.Code);
+        result.Error.Type.Should().Be(ErrorType.Conflict);
+        run.Status.Should().Be(AgentRunStatus.Failed);
+        run.FailureCode.Should().Be(AgentsErrors.DispatchKilled.Code);
+        await _executor.DidNotReceive().ExecuteAsync(Arg.Any<AgentRun>(), Arg.Any<CancellationToken>());
+        _proposals.Items.Should().BeEmpty();
+        _ledger.Held(AgentUsageClass.LanguageTokens).Should().Be(0);
+        _ledger.Reservations.Should().ContainSingle(item => item.Status == AgentUsageReservationStatus.Released);
+    }
+
+    /// <summary>
+    /// Kill switch de mutações pagas não impede a proposta de um kind pago.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoPaidMutationsKilled_DeveMaterializarPropostaPaga()
+    {
+        var queued = AgentRun.Queue(Guid.NewGuid(), AgentKind.PaidMeta, "paid-key", Guid.NewGuid());
+        queued.IsSuccess.Should().BeTrue();
+        await _runs.AddAsync(queued.Value, CancellationToken.None);
+        _features.PaidMutationsKilled = true;
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(new ExecuteAgentRunCommand(queued.Value.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        queued.Value.Status.Should().Be(AgentRunStatus.Succeeded);
+        _proposals.Items.Should().ContainSingle();
+        await _executor.Received(1).ExecuteAsync(queued.Value, Arg.Any<CancellationToken>());
+    }
+
     private ExecuteAgentRunCommandHandler CreateHandler(IProposalGateRegistry? gates = null) =>
-        new(_runs, _proposals, _unitOfWork, _executor, gates ?? _gates, _ledger);
+        new(_runs, _proposals, _unitOfWork, _executor, gates ?? _gates, _ledger, _features, _tenants);
 
     private static AgentUsageReport UsageForSeo() => new(8_000, 0, 0, 1);
 

@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Agents.Application.Abstractions;
 using Agents.Application.Messaging;
+using Agents.Application.Runs;
 using Agents.Application.Runs.DTOs;
 using Agents.Domain;
 using Agents.Domain.Dossiers;
@@ -23,6 +24,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -201,6 +203,26 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
     }
 
     /// <summary>
+    /// Com a política padrão desligada o POST devolve 403 Agents.AgentDisabled.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WhenAgentDisabled_ShouldReturnForbidden()
+    {
+        var workspaceId = Guid.NewGuid();
+        var host = CreateHost(
+            allowWrite: true,
+            seedDossier: true,
+            seedActiveRun: false,
+            workspaceId,
+            featurePolicy: new DisabledAgentsFeaturePolicy());
+        var response = await host.Client.PostAsync("/api/v1/agents/runs", JsonContent(ValidBody(workspaceId)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be(AgentsErrors.AgentDisabled.Code);
+    }
+
+    /// <summary>
     /// Replay de Succeeded devolve o snapshot mesmo com teto já estourado.
     /// </summary>
     [Fact]
@@ -231,7 +253,8 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
         bool seedActiveRun,
         Guid workspaceId,
         bool seedSucceededRun = false,
-        TenantAgentUsageCeilingsDto? ceilings = null)
+        TenantAgentUsageCeilingsDto? ceilings = null,
+        IAgentsFeaturePolicy? featurePolicy = null)
     {
         var dossiers = new InMemoryClientDossierRepository();
         var runs = new InMemoryAgentRunRepository();
@@ -294,6 +317,8 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
                 services.AddScoped<IAgentUsageLedgerRepository>(_ => ledger);
                 services.AddScoped<IAgentRunEnqueueCommitter, RecordingCommitter>();
                 services.AddSingleton<IMessagingFeatureGate, EnabledMessagingGate>();
+                services.RemoveAll<IAgentsFeaturePolicy>();
+                services.AddSingleton<IAgentsFeaturePolicy>(featurePolicy ?? new AlwaysEnabledAgentsFeaturePolicy());
                 foreach (var descriptor in services
                     .Where(item => item.ServiceType == typeof(IRequestHandler<GetTenantAgentUsageCeilingsQuery, Result<TenantAgentUsageCeilingsDto>>))
                     .ToList())
@@ -560,5 +585,20 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
 
         public Task UpdateAsync(AgentHandoff handoff, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+    }
+
+    private sealed class AlwaysEnabledAgentsFeaturePolicy : IAgentsFeaturePolicy
+    {
+        public Task<bool> IsRunEnabledAsync(Guid tenantId, AgentKind kind, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
+        public Task<bool> IsDispatchKilledAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<bool> IsPaidMutationsKilledAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<bool> IsAutoApplyEnabledAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
     }
 }

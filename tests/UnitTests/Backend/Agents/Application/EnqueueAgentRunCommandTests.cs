@@ -39,6 +39,7 @@ public sealed class EnqueueAgentRunCommandTests
     private readonly IMessagingFeatureGate _messaging = Substitute.For<IMessagingFeatureGate>();
     private readonly ISender _sender = Substitute.For<ISender>();
     private readonly TimeProvider _clock = new FrozenTimeProvider(new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero));
+    private readonly StubAgentsFeaturePolicy _features = new();
 
     /// <summary>
     /// Inicializa o tenant resolvido usado pelos caminhos que gravam outbox.
@@ -447,7 +448,8 @@ public sealed class EnqueueAgentRunCommandTests
             _tenants,
             _messaging,
             _sender,
-            _clock);
+            _clock,
+            _features);
 
         var result = await handler.Handle(ValidCommand(), CancellationToken.None);
 
@@ -536,6 +538,82 @@ public sealed class EnqueueAgentRunCommandTests
         _ledger.Held(AgentUsageClass.LanguageTokens).Should().Be(8_000);
     }
 
+    /// <summary>
+    /// Com <c>agents.studio</c> desligada, a corrida nova devolve Agents.AgentDisabled sem outbox.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoStudioDesligado_DeveRetornarAgentDisabledSemOutbox()
+    {
+        await SeedDossierAsync();
+        _features.StudioEnabled = false;
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.AgentDisabled.Code);
+        result.Error.Type.Should().Be(ErrorType.Forbidden);
+        _dossiers.GetCalls.Should().Be(0);
+        _committer.Commits.Should().BeEmpty();
+        _ledger.Reservations.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Flag do kind desligada recusa só aquele kind.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoFlagDoKindDesligada_DeveRetornarAgentDisabledSemOutbox()
+    {
+        await SeedDossierAsync();
+        _features.DisabledKinds.Add(AgentKind.Seo);
+        var handler = CreateHandler();
+
+        var seo = await handler.Handle(ValidCommand(), CancellationToken.None);
+        var strategist = await handler.Handle(ValidCommand() with { Kind = AgentKind.Strategist }, CancellationToken.None);
+
+        seo.IsFailure.Should().BeTrue();
+        seo.Error.Code.Should().Be(AgentsErrors.AgentDisabled.Code);
+        strategist.IsSuccess.Should().BeTrue();
+        _committer.Commits.Should().ContainSingle();
+        _committer.Commits[0].Run.Kind.Should().Be(AgentKind.Strategist);
+    }
+
+    /// <summary>
+    /// Replay de Succeeded devolve o snapshot mesmo com as flags agora desligadas.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoReplaySucceededComFlagsDesligadas_DeveDevolverSnapshot()
+    {
+        var existing = await SeedRunAsync(AgentRunStatus.Succeeded, 1);
+        _features.StudioEnabled = false;
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.RunId.Should().Be(existing.Id);
+        result.Value.Status.Should().Be(AgentRunStatus.Succeeded);
+        _committer.Commits.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A flag de auto-apply não bloqueia o enqueue de kind pago.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoAutoApplyDesligado_NaoDeveBloquearKindPago()
+    {
+        await SeedDossierAsync();
+        await SeedHandoffAsync(AgentKind.PaidMeta, stale: false);
+        _features.AutoApplyEnabled = false;
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand() with { Kind = AgentKind.PaidMeta }, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(AgentRunStatus.Queued);
+        _committer.Commits.Should().ContainSingle();
+    }
+
     private void AssertOutboxHasNoSecrets(IntegrationOutboxMessage message, Guid runId)
     {
         var envelope = IntegrationEventEnvelopeSerializer.Deserialize(message.PayloadJson);
@@ -560,7 +638,7 @@ public sealed class EnqueueAgentRunCommandTests
     }
 
     private EnqueueAgentRunCommandHandler CreateHandler() =>
-        new(_dossiers, _runs, _handoffs, _committer, _ledger, _tenants, _messaging, _sender, _clock);
+        new(_dossiers, _runs, _handoffs, _committer, _ledger, _tenants, _messaging, _sender, _clock, _features);
 
     private async Task<AgentHandoff> SeedHandoffAsync(AgentKind destination, bool stale)
     {

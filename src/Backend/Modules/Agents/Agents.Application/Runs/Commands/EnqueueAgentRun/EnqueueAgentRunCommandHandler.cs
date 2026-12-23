@@ -28,6 +28,7 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
     private readonly IMessagingFeatureGate _messaging;
     private readonly ISender _sender;
     private readonly TimeProvider _clock;
+    private readonly IAgentsFeaturePolicy _features;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="EnqueueAgentRunCommandHandler"/>.
@@ -41,6 +42,7 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
     /// <param name="messaging">Indica se o broker está ligado. Desligado, a corrida nova executa no processo depois do commit.</param>
     /// <param name="sender">Mediador usado só no ramo in-process, depois do commit.</param>
     /// <param name="clock">Relógio UTC do período civil do ledger.</param>
+    /// <param name="features">Política de flags do estúdio e do kind, resolvida pelo host.</param>
     public EnqueueAgentRunCommandHandler(
         IClientDossierRepository dossiers,
         IAgentRunRepository runs,
@@ -50,7 +52,8 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
         ITenantContextAccessor tenants,
         IMessagingFeatureGate messaging,
         ISender sender,
-        TimeProvider clock)
+        TimeProvider clock,
+        IAgentsFeaturePolicy features)
     {
         _dossiers = dossiers ?? throw new ArgumentNullException(nameof(dossiers));
         _runs = runs ?? throw new ArgumentNullException(nameof(runs));
@@ -61,6 +64,7 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
         _messaging = messaging ?? throw new ArgumentNullException(nameof(messaging));
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _features = features ?? throw new ArgumentNullException(nameof(features));
     }
 
     /// <inheritdoc />
@@ -95,6 +99,17 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
             return Result<EnqueueAgentRunDto>.Success(ToDto(latest));
         }
 
+        var tenantId = _tenants.TenantContext?.TenantId;
+        if (tenantId is null || tenantId.Value == Guid.Empty)
+        {
+            return Result<EnqueueAgentRunDto>.Failure(MessagingErrors.TenantRequired);
+        }
+
+        if (!await _features.IsRunEnabledAsync(tenantId.Value, request.Kind, cancellationToken))
+        {
+            return Result<EnqueueAgentRunDto>.Failure(AgentsErrors.AgentDisabled);
+        }
+
         var dossier = await _dossiers.GetCurrentByWorkspaceAsync(request.WorkspaceId, cancellationToken);
         if (dossier is null)
         {
@@ -111,12 +126,6 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
             {
                 return Result<EnqueueAgentRunDto>.Failure(AgentsErrors.HandoffStale);
             }
-        }
-
-        var tenantId = _tenants.TenantContext?.TenantId;
-        if (tenantId is null || tenantId.Value == Guid.Empty)
-        {
-            return Result<EnqueueAgentRunDto>.Failure(MessagingErrors.TenantRequired);
         }
 
         var attempt = latest is null ? 1 : latest.Attempt + 1;
