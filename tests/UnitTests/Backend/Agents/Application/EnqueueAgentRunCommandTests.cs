@@ -6,6 +6,7 @@ using Agents.Domain;
 using Agents.Domain.Dossiers;
 using Agents.Domain.Handoffs;
 using Agents.Domain.Runs;
+using Agents.Domain.Usage;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Application.Security;
@@ -33,9 +34,11 @@ public sealed class EnqueueAgentRunCommandTests
     private readonly InMemoryAgentHandoffRepository _handoffs = new();
     private readonly InMemoryAgentRunRepository _runs = new();
     private readonly RecordingCommitter _committer = new();
+    private readonly InMemoryAgentUsageLedgerRepository _ledger = new();
     private readonly ITenantContextAccessor _tenants = Substitute.For<ITenantContextAccessor>();
     private readonly IMessagingFeatureGate _messaging = Substitute.For<IMessagingFeatureGate>();
     private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly TimeProvider _clock = new FrozenTimeProvider(new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero));
 
     /// <summary>
     /// Inicializa o tenant resolvido usado pelos caminhos que gravam outbox.
@@ -253,7 +256,7 @@ public sealed class EnqueueAgentRunCommandTests
         failed.Attempt.Should().Be(2);
 
         _committer.Commits.Should().ContainSingle();
-        var (run, message) = _committer.Commits[0];
+        var (run, message, _) = _committer.Commits[0];
         run.Id.Should().Be(result.Value.RunId);
         run.Attempt.Should().Be(3);
         run.CorrelationId.Should().Be(_correlationId);
@@ -440,9 +443,11 @@ public sealed class EnqueueAgentRunCommandTests
             _runs,
             _handoffs,
             committer,
+            _ledger,
             _tenants,
             _messaging,
-            _sender);
+            _sender,
+            _clock);
 
         var result = await handler.Handle(ValidCommand(), CancellationToken.None);
 
@@ -471,6 +476,66 @@ public sealed class EnqueueAgentRunCommandTests
         _committer.Commits.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// Teto estourado devolve Agents.QuotaExceeded antes de gravar outbox.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoTetoEstoura_DeveRetornarQuotaExceededSemOutbox()
+    {
+        await SeedDossierAsync();
+        var handler = CreateHandler();
+        var command = ValidCommand() with { MonthlySiteCrawls = 0 };
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.QuotaExceeded.Code);
+        _committer.Commits.Should().BeEmpty();
+        _ledger.Reservations.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Replay de corrida Succeeded não reserva de novo, mesmo com teto zerado.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoReplaySucceeded_NaoDeveConsumirCota()
+    {
+        await SeedRunAsync(AgentRunStatus.Succeeded, 1);
+        var handler = CreateHandler();
+        var command = ValidCommand() with
+        {
+            MonthlyLanguageTokens = 0,
+            MonthlyImages = 0,
+            MonthlyVideoSeconds = 0,
+            MonthlySiteCrawls = 0,
+        };
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        _committer.Commits.Should().BeEmpty();
+        _ledger.GetMonthCalls.Should().Be(0);
+        _ledger.Reservations.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Corrida nova reserva as unidades pessimistas do kind no mês UTC corrente.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoCriaCorrida_DeveReservarUnidadesDoKind()
+    {
+        await SeedDossierAsync();
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        _committer.Commits.Should().ContainSingle();
+        _committer.Commits[0].Reservations.Should().HaveCount(2);
+        _ledger.Held(AgentUsageClass.SiteCrawl).Should().Be(1);
+        _ledger.Held(AgentUsageClass.LanguageTokens).Should().Be(8_000);
+    }
+
     private void AssertOutboxHasNoSecrets(IntegrationOutboxMessage message, Guid runId)
     {
         var envelope = IntegrationEventEnvelopeSerializer.Deserialize(message.PayloadJson);
@@ -495,7 +560,7 @@ public sealed class EnqueueAgentRunCommandTests
     }
 
     private EnqueueAgentRunCommandHandler CreateHandler() =>
-        new(_dossiers, _runs, _handoffs, _committer, _tenants, _messaging, _sender);
+        new(_dossiers, _runs, _handoffs, _committer, _ledger, _tenants, _messaging, _sender, _clock);
 
     private async Task<AgentHandoff> SeedHandoffAsync(AgentKind destination, bool stale)
     {
@@ -516,7 +581,7 @@ public sealed class EnqueueAgentRunCommandTests
     }
 
     private EnqueueAgentRunCommand ValidCommand() =>
-        new(_workspaceId, AgentKind.Seo, InputHash, _correlationId);
+        new(_workspaceId, AgentKind.Seo, InputHash, _correlationId, 1_000_000, 200, 1_800, 100);
 
     private string ExpectedKey()
     {
@@ -569,16 +634,17 @@ public sealed class EnqueueAgentRunCommandTests
 
     private sealed class RecordingCommitter : IAgentRunEnqueueCommitter
     {
-        public List<(AgentRun Run, IntegrationOutboxMessage Message)> Commits { get; } = [];
+        public List<(AgentRun Run, IntegrationOutboxMessage Message, IReadOnlyList<AgentUsageReservation> Reservations)> Commits { get; } = [];
 
         /// <inheritdoc />
         public Task<Result> CommitQueuedAsync(
             AgentRun run,
             IntegrationOutboxMessage outboxMessage,
+            IReadOnlyList<AgentUsageReservation> reservations,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Commits.Add((run, outboxMessage));
+            Commits.Add((run, outboxMessage, reservations));
             return Task.FromResult(Result.Success());
         }
     }
@@ -603,6 +669,7 @@ public sealed class EnqueueAgentRunCommandTests
         public async Task<Result> CommitQueuedAsync(
             AgentRun run,
             IntegrationOutboxMessage outboxMessage,
+            IReadOnlyList<AgentUsageReservation> reservations,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -771,6 +838,80 @@ public sealed class EnqueueAgentRunCommandTests
 
         /// <inheritdoc />
         public Task UpdateAsync(AgentHandoff handoff, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FrozenTimeProvider : TimeProvider
+    {
+        private readonly DateTimeOffset _utcNow;
+
+        public FrozenTimeProvider(DateTimeOffset utcNow) => _utcNow = utcNow;
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+    }
+
+    private sealed class InMemoryAgentUsageLedgerRepository : IAgentUsageLedgerRepository
+    {
+        private readonly Dictionary<(int Year, int Month, AgentUsageClass Class), AgentUsageMonth> _months = [];
+        private readonly List<AgentUsageReservation> _reservations = [];
+
+        public int GetMonthCalls { get; private set; }
+
+        public IReadOnlyList<AgentUsageReservation> Reservations => _reservations;
+
+        public int Held(AgentUsageClass usageClass) =>
+            _months.Values.Where(month => month.Class == usageClass).Sum(month => month.ReservedUnits);
+
+        /// <inheritdoc />
+        public Task<AgentUsageMonth> GetOrCreateMonthAsync(
+            int year,
+            int month,
+            AgentUsageClass usageClass,
+            CancellationToken cancellationToken = default)
+        {
+            GetMonthCalls++;
+            cancellationToken.ThrowIfCancellationRequested();
+            var key = (year, month, usageClass);
+            if (!_months.TryGetValue(key, out var row))
+            {
+                row = AgentUsageMonth.Open(year, month, usageClass);
+                _months[key] = row;
+            }
+
+            return Task.FromResult(row);
+        }
+
+        /// <inheritdoc />
+        public Task AddReservationAsync(AgentUsageReservation reservation, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _reservations.Add(reservation);
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<AgentUsageReservation>> ListByRunIdAsync(
+            Guid runId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentUsageReservation> listed = _reservations.Where(item => item.RunId == runId).ToList();
+            return Task.FromResult(listed);
+        }
+
+        /// <inheritdoc />
+        public Task UpdateMonthAsync(AgentUsageMonth month, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _months[(month.PeriodYear, month.PeriodMonth, month.Class)] = month;
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task UpdateReservationAsync(AgentUsageReservation reservation, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             return Task.CompletedTask;

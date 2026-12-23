@@ -1,6 +1,6 @@
 using Agents.Application.Abstractions;
 using Agents.Domain.Runs;
-using BuildingBlocks.Domain.Primitives;
+using Agents.Domain.Usage;
 
 namespace Agents.Application.Runs;
 
@@ -15,10 +15,13 @@ public sealed class FakeAgentRunExecutor : IAgentRunExecutor
     public const string MinimumPayloadJson = """{"schema":"agents.fake.v1"}""";
 
     /// <inheritdoc />
-    public Task<Result<string>> ExecuteAsync(AgentRun run, CancellationToken cancellationToken = default)
+    public Task<AgentRunExecutionOutcome> ExecuteAsync(AgentRun run, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(run);
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(Result<string>.Success(MinimumPayloadJson));
+        return Task.FromResult(AgentRunExecutionOutcome.Success(
+            MinimumPayloadJson,
+            providerCalled: true,
+            AgentUsageReservationTable.ReportFor(run.Kind)));
     }
 }

@@ -80,7 +80,11 @@ public sealed class PlanManagementService : IPlanManagementService
                 HasWhiteLabel = model.HasWhiteLabel,
                 HasCustomCname = model.HasCustomCname,
                 HasAiCopilot = model.HasAiCopilot,
-                HasCrossNetworkAutomations = model.HasCrossNetworkAutomations
+                HasCrossNetworkAutomations = model.HasCrossNetworkAutomations,
+                MonthlyLanguageTokens = model.MonthlyLanguageTokens,
+                MonthlyImages = model.MonthlyImages,
+                MonthlyVideoSeconds = model.MonthlyVideoSeconds,
+                MonthlySiteCrawls = model.MonthlySiteCrawls
             };
 
             var response = await _httpClient.PostAsJsonAsync("/api/v1/plans", payload, JsonOptions, cancellationToken);
@@ -118,7 +122,11 @@ public sealed class PlanManagementService : IPlanManagementService
                 HasWhiteLabel = model.HasWhiteLabel,
                 HasCustomCname = model.HasCustomCname,
                 HasAiCopilot = model.HasAiCopilot,
-                HasCrossNetworkAutomations = model.HasCrossNetworkAutomations
+                HasCrossNetworkAutomations = model.HasCrossNetworkAutomations,
+                MonthlyLanguageTokens = model.MonthlyLanguageTokens,
+                MonthlyImages = model.MonthlyImages,
+                MonthlyVideoSeconds = model.MonthlyVideoSeconds,
+                MonthlySiteCrawls = model.MonthlySiteCrawls
             };
 
             var response = await _httpClient.PutAsJsonAsync($"/api/v1/plans/{model.PlanId.Value}", payload, JsonOptions, cancellationToken);

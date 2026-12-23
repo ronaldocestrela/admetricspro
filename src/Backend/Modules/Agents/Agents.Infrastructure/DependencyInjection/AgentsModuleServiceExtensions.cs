@@ -9,6 +9,7 @@ using BuildingBlocks.Application.DependencyInjection;
 using BuildingBlocks.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Agents.Infrastructure.DependencyInjection;
 
@@ -18,7 +19,7 @@ namespace Agents.Infrastructure.DependencyInjection;
 public static class AgentsModuleServiceExtensions
 {
     /// <summary>
-    /// Registra MediatR, validadores, persistência do schema agents, o gate de proposta e o migrador do módulo.
+    /// Registra MediatR, validadores, persistência do schema agents, o ledger de cota, o gate de proposta e o migrador do módulo.
     /// </summary>
     /// <param name="services">Coleção de serviços da aplicação.</param>
     /// <param name="configuration">Configuração da aplicação, reservada para opções futuras do módulo.</param>
@@ -39,9 +40,11 @@ public static class AgentsModuleServiceExtensions
         services.AddScoped<IAgentProposalRepository, AgentProposalRepository>();
         services.AddScoped<IClientDossierRepository, ClientDossierRepository>();
         services.AddScoped<IAgentHandoffRepository, AgentHandoffRepository>();
+        services.AddScoped<IAgentUsageLedgerRepository, AgentUsageLedgerRepository>();
         services.AddScoped<IAgentsUnitOfWork, AgentsUnitOfWork>();
         services.AddScoped<IAgentRunEnqueueCommitter, AgentRunEnqueueCommitter>();
         services.AddScoped<IAgentRunExecutor, FakeAgentRunExecutor>();
+        services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IProposalGateRegistry>(_ => ProposalGateRegistry.CreateDefault());
         services.AddScoped<IAgentsSchemaMigrator, AgentsSchemaMigrator>();
 

@@ -4,7 +4,7 @@
 
 O bounded context **Agents** é a plataforma compartilhada dos agentes de aquisição. Ele guarda dossiê, execução, proposta, aprovação, handoff e cota. Os donos atuais permanecem nos seus módulos: ideias, posts, imagens e vídeos em **SocialPublishing**; campanhas em **Integrations**; métricas em **Analytics**. Estratégia é agregado de Agents porque é o artefato que os outros agentes citam.
 
-O módulo persiste execução, proposta, decisão, dossiê e handoff no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha. A subfase 4.3 garante no máximo uma proposta `Approved` vigente por workspace e `AgentKind`: aprovar uma nova aposenta a anterior, e `GET /api/v1/agents/proposals/current` lê a vigente. A subfase 5.1 grava o handoff da estratégia aprovada e recusa `POST /api/v1/agents/runs` de `SocialIdeation` e dos kinds pagos sem handoff vigente. A subfase 5.2 expõe `GET /api/v1/agents/handoffs` com destinos elegíveis, bloqueados e stale. A consulta não enfileira corrida, não publica, não gera mídia e não cria campanha.
+O módulo persiste execução, proposta, decisão, dossiê e handoff no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha. A subfase 4.3 garante no máximo uma proposta `Approved` vigente por workspace e `AgentKind`: aprovar uma nova aposenta a anterior, e `GET /api/v1/agents/proposals/current` lê a vigente. A subfase 5.1 grava o handoff da estratégia aprovada e recusa `POST /api/v1/agents/runs` de `SocialIdeation` e dos kinds pagos sem handoff vigente. A subfase 5.2 expõe `GET /api/v1/agents/handoffs` com destinos elegíveis, bloqueados e stale. A consulta não enfileira corrida, não publica, não gera mídia e não cria campanha. A subfase 6.1 reserva a cota mensal do plano no enqueue, liquida ou libera no execute e recusa estouro com `Agents.QuotaExceeded` antes da outbox.
 
 Stack e limites (detalhados no ADR 0055):
 
@@ -14,11 +14,11 @@ Stack e limites (detalhados no ADR 0055):
 - `Agents.Infrastructure` referencia `Agents.Application` e `BuildingBlocks.Infrastructure`.
 - `WebApi` referencia Application e Infrastructure e chama `AddAgentsModule` uma vez. `WebApp` referencia `Agents.Application` para o dossiê. `WebApp` e `BackofficeApp` não referenciam `Agents.Infrastructure`.
 
-`AddAgentsModule` registra o pipeline MediatR (`AddMessaging`) do assembly `Agents.Application`, o `AgentsDbContext`, os repositórios, o `IAgentsUnitOfWork`, o `IAgentRunEnqueueCommitter`, o `IAgentRunExecutor` (`FakeAgentRunExecutor`), o `IProposalGateRegistry` com o gate genérico para os dez kinds e o `IAgentsSchemaMigrator`. Não registra hosted service nem cliente de modelo. O host aplica a migração no provisionamento e no startup, no mesmo laço do Social Publishing. Master não referencia repositório de Agents.
+`AddAgentsModule` registra o pipeline MediatR (`AddMessaging`) do assembly `Agents.Application`, o `AgentsDbContext`, os repositórios, o `IAgentUsageLedgerRepository`, o `TimeProvider`, o `IAgentsUnitOfWork`, o `IAgentRunEnqueueCommitter`, o `IAgentRunExecutor` (`FakeAgentRunExecutor`), o `IProposalGateRegistry` com o gate genérico para os dez kinds e o `IAgentsSchemaMigrator`. Não registra hosted service nem cliente de modelo. O host aplica a migração no provisionamento e no startup, no mesmo laço do Social Publishing. Master não referencia repositório de Agents.
 
 ## 2. Catálogo de erros de negócio
 
-Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress`, `Agents.IdempotencyKeyInvalid` e, se a releitura do conflito não achar a linha ativa, `Agents.RunEnqueueFailed`. O gate da subfase 4.1 emite `Agents.ProposalInvalid`. A consulta da subfase 3.3 emite `Agents.RunNotFound`. A decisão da subfase 4.2 emite `Agents.ProposalNotFound`, `Agents.RejectCommentRequired` e `Agents.DecisionCommentInvalid`. A leitura da vigente na subfase 4.3 também emite `Agents.ProposalNotFound` quando não há `Approved` daquele kind. A subfase 5.1 emite `Agents.ApprovalRequired` ao abrir handoff de origem que não autoriza, e `Agents.HandoffStale` quando `SocialIdeation` ou um kind pago não encontra handoff vigente. Os demais entram nas subfases seguintes.
+Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress`, `Agents.IdempotencyKeyInvalid`, `Agents.QuotaExceeded` e, se a releitura do conflito não achar a linha ativa, `Agents.RunEnqueueFailed`. O gate da subfase 4.1 emite `Agents.ProposalInvalid`. A consulta da subfase 3.3 emite `Agents.RunNotFound`. A decisão da subfase 4.2 emite `Agents.ProposalNotFound`, `Agents.RejectCommentRequired` e `Agents.DecisionCommentInvalid`. A leitura da vigente na subfase 4.3 também emite `Agents.ProposalNotFound` quando não há `Approved` daquele kind. A subfase 5.1 emite `Agents.ApprovalRequired` ao abrir handoff de origem que não autoriza, e `Agents.HandoffStale` quando `SocialIdeation` ou um kind pago não encontra handoff vigente. Os demais entram nas subfases seguintes.
 
 | Código | Quando |
 | :--- | :--- |
@@ -37,7 +37,7 @@ Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Ag
 | `Agents.ApprovalRequired` | Handoff pedido a partir de proposta que não está `Approved`, ou de kind diferente de `Strategist`. Não é emitido por `Approve`, `Reject`, `Supersede` nem `MarkSuperseded`. |
 | `Agents.ProposalSuperseded` | Decisão ou substituição em proposta que não está `PendingApproval` (ou, na substituição, que não está `PendingApproval` nem `Approved`). |
 | `Agents.HandoffStale` | `SocialIdeation` ou kind pago sem handoff `Current` daquele destino, inclusive quando o handoff existe e está `Stale`. Conflito. |
-| `Agents.QuotaExceeded` | Cota do plano estourou (tokens, imagens, vídeos ou crawls). |
+| `Agents.QuotaExceeded` | Cota mensal do plano estourou (tokens, imagens, vídeos ou crawls). Emitido no enqueue, antes da outbox. Conflito HTTP 409. |
 | `Agents.AgentDisabled` | Flag do agente desligada para o tenant. |
 | `Agents.DispatchKilled` | Kill switch de dispatch ligado. |
 | `Agents.PaidMutationsKilled` | Kill switch de escrita em mídia paga ligado. |
@@ -53,7 +53,7 @@ Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não la
 
 ## 4. Fora de escopo desta subfase
 
-- Cota, kill switch e estúdio Blazor: fases 6 e 7. A tela do dossiê não lista histórico, corridas, aprovações nem handoffs. O acompanhamento da corrida no Blazor fica na Fase 7. Handoff de pacote de conteúdo para imagem/vídeo e de verba paga: roadmaps 02 e 03. `ImageGeneration` e `VideoGeneration` não entram no gate nem na consulta desta subfase.
+- Kill switch e estúdio Blazor: subfase 6.2 e Fase 7. A tela do dossiê não lista histórico, corridas, aprovações nem handoffs. O acompanhamento da corrida no Blazor fica na Fase 7. Handoff de pacote de conteúdo para imagem/vídeo e de verba paga: roadmaps 02 e 03. `ImageGeneration` e `VideoGeneration` entram na tabela de reserva da 6.1; o gate genérico já os cobre.
 - Crawl, relatório de SEO, relatório de GEO e texto de estratégia: roadmap 01.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
 - Criar, editar ou pausar campanha: roadmap 03.
@@ -78,6 +78,8 @@ Implementação em `Agents.Domain`, sem Entity Framework. Fábricas estáticas d
 | `DossierLimits` | Tetos públicos do contrato. |
 | `AgentHandoff` | Registro de que uma proposta aprovada autoriza o próximo agente. Não enfileira a corrida destino. |
 | `HandoffStatus` | `Current` ou `Stale`. |
+| `AgentUsageLedger` | Soma held e consumed do mês civil UTC e aplica o teto do plano. |
+| `AgentUsageReservation` | Reserva de uma corrida. Status `Held`, `Settled` ou `Released`. Sem prompt. |
 | `StrategyHandoffEligibility` | Destinos da estratégia aprovada a partir dos canais do dossiê vigente. |
 
 `Queue` e `Create` de execução ou proposta com `workspaceId` vazio devolvem `Agents.WorkspaceRequired`. `ClientDossier.Create` com `workspaceId` vazio devolve o mesmo código.
@@ -118,7 +120,7 @@ A outbox só nasce com a linha nova. O envelope é operacional, `messageType` `a
 
 Com `Messaging:Enabled=true`, o POST devolve a linha `Queued` e o dispatcher publica depois do commit. Com `Messaging:Enabled=false`, depois de `CommitQueuedAsync` o handler envia `ExecuteAgentRunCommand` no processo. A linha de outbox permanece `Pending`. Replay de `Succeeded` e conflito `Agents.RunInProgress` não disparam essa execução.
 
-`ExecuteAgentRunCommand` devolve `Result`. Corrida inexistente é `Agents.RunNotFound` (ack). `Succeeded` e `Failed` não reabrem a linha e não gravam segunda proposta. `Queued` passa a `Running`. O `IAgentRunExecutor` devolve `Result<string>` com o JSON candidato. O `FakeAgentRunExecutor` devolve `{"schema":"agents.fake.v1"}`. Falha transitória (`ITransientIntegrationFailure`) deixa a linha em `Running`, sem proposta, e o consumidor chama `ScheduleForConsumerRetry` na mesma outbox, sem inbox. O consumidor não abre persistência de Agents sem `tenantId` no envelope (`Messaging.TenantRequired`).
+`ExecuteAgentRunCommand` devolve `Result`. Corrida inexistente é `Agents.RunNotFound` (ack). `Succeeded` e `Failed` não reabrem a linha e não gravam segunda proposta. `Queued` passa a `Running`. O `IAgentRunExecutor` devolve `AgentRunExecutionOutcome` com o JSON candidato, se o provedor foi chamado e o uso reportado. O `FakeAgentRunExecutor` devolve `{"schema":"agents.fake.v1"}`, marca `ProviderCalled = true` e reporta a tabela pessimista do kind. Falha transitória (`ITransientIntegrationFailure`) deixa a linha em `Running`, sem proposta, e o consumidor chama `ScheduleForConsumerRetry` na mesma outbox, sem inbox. O consumidor não abre persistência de Agents sem `tenantId` no envelope (`Messaging.TenantRequired`).
 
 ### Gate e materialização da proposta (Subfase 4.1)
 
@@ -271,7 +273,7 @@ Exemplo do corpo do dossiê vigente. O `PUT` envia este objeto sem `id`, `versio
 
 ## 6. Persistência
 
-Banco do tenant, schema `agents`, histórico exclusivo `agents.__EFMigrationsHistory`. As migrações são `Initial_AgentsSchema`, `AddClientDossiers`, `MapSharedIntegrationOutbox`, `AddActiveAgentRunUniqueIndex`, `AddCurrentApprovedProposalUniqueIndex` e `AddAgentHandoffs`. `MapSharedIntegrationOutbox` só atualiza o modelo: o `Up` não cria tabela. `AddActiveAgentRunUniqueIndex` cria o índice único filtrado da corrida ativa. `AddCurrentApprovedProposalUniqueIndex` repara `Approved` duplicadas e cria o índice único filtrado da proposta vigente. `AddAgentHandoffs` cria `agents.AgentHandoffs` e o índice único filtrado do handoff vigente. O contexto mapeia `messaging.IntegrationOutboxMessages` com `ExcludeFromMigrations` e grava essa linha no mesmo `SaveChanges` da corrida. A tabela nasce na migração operacional do tenant, não no histórico `agents`. O contexto não mapeia `Workspace`, o cofre OAuth nem o branding, e não abre `TenantOperationalDbContext`. Nenhuma coluna guarda token, segredo, senha, chave de API, connection string, prompt ou credencial. `PayloadJson` da proposta é JSON opaco. O `PayloadJson` da outbox é o envelope, sem segredo. As listas do dossiê ficam em JSON de texto, não em `varbinary`.
+Banco do tenant, schema `agents`, histórico exclusivo `agents.__EFMigrationsHistory`. As migrações são `Initial_AgentsSchema`, `AddClientDossiers`, `MapSharedIntegrationOutbox`, `AddActiveAgentRunUniqueIndex`, `AddCurrentApprovedProposalUniqueIndex`, `AddAgentHandoffs` e `AddAgentUsageLedger`. `MapSharedIntegrationOutbox` só atualiza o modelo: o `Up` não cria tabela. `AddActiveAgentRunUniqueIndex` cria o índice único filtrado da corrida ativa. `AddCurrentApprovedProposalUniqueIndex` repara `Approved` duplicadas e cria o índice único filtrado da proposta vigente. `AddAgentHandoffs` cria `agents.AgentHandoffs` e o índice único filtrado do handoff vigente. `AddAgentUsageLedger` cria `agents.AgentUsageMonths` e `agents.AgentUsageReservations`. O contexto mapeia `messaging.IntegrationOutboxMessages` com `ExcludeFromMigrations` e grava essa linha no mesmo `SaveChanges` da corrida. A tabela nasce na migração operacional do tenant, não no histórico `agents`. O contexto não mapeia `Workspace`, o cofre OAuth nem o branding, e não abre `TenantOperationalDbContext`. Nenhuma coluna guarda token, segredo, senha, chave de API, connection string, prompt ou credencial. `PayloadJson` da proposta é JSON opaco. O `PayloadJson` da outbox é o envelope, sem segredo. As listas do dossiê ficam em JSON de texto, não em `varbinary`.
 
 O host chama `IAgentsSchemaMigrator` depois das migrações operacional, social e analytics: no provisionamento de um tenant novo e, no startup, para tenants `Active` e `Trial` quando `DatabaseMigrations:ApplyMasterMigrationsOnStartup` está ligado e o papel do processo é `Api` ou `All`. Fora do ambiente `Testing`.
 
@@ -352,6 +354,57 @@ Uma linha por autorização. A vigente de um destino é a de `Status = Current`.
 | `DestinationKind` | `nvarchar(32)` | Kind autorizado a enfileirar. |
 | `Status` | `nvarchar(32)` | Nome do enum `HandoffStatus`: `Current` ou `Stale`. |
 | `CreatedAtUtc` | `datetime2` | Relido com `DateTimeKind.Utc`. |
+
+### Ledger mensal (Subfase 6.1)
+
+O ledger é do tenant, no mês civil UTC, não do workspace. Soma `ReservedUnits + ConsumedUnits` por classe. Não guarda prompt, payload de modelo nem segredo.
+
+| Classe | O que conta |
+| :--- | :--- |
+| `LanguageTokens` | Tokens de linguagem. |
+| `Image` | Imagens geradas. |
+| `VideoSeconds` | Segundos de vídeo gerados. |
+| `SiteCrawl` | Crawls de site. |
+
+Reserva pessimista por `AgentKind` na entrada:
+
+| Kind | Reserva |
+| :--- | :--- |
+| `Seo`, `Geo` | 1 `SiteCrawl` + 8_000 `LanguageTokens` |
+| `Strategist`, `SocialIdeation`, `PaidMeta`, `PaidGoogle`, `PaidTikTok`, `PaidBing` | 8_000 `LanguageTokens` |
+| `ImageGeneration` | 1 `Image` |
+| `VideoGeneration` | 15 `VideoSeconds` |
+
+Ciclo: `Held` no enqueue; `Settled` com o uso reportado quando o provedor foi chamado; `Released` se a falha ocorre antes do provedor. Falha transitória conserva `Held`. Os tetos vêm do plano Master (`PlanAgentUsageLimits`). Fallback por tier quando o catálogo ainda não tem o plano: Trial 50_000 / 10 / 60 / 5; Starter 200_000 / 50 / 300 / 20; Pro 1_000_000 / 200 / 1_800 / 100; Enterprise `int.MaxValue`.
+
+### `agents.AgentUsageMonths`
+
+Uma linha por `(PeriodYear, PeriodMonth, Class)`. `RowVersion` disputa concorrência.
+
+| Coluna | Tipo | Notas |
+| :--- | :--- | :--- |
+| `Id` | `uniqueidentifier` | Chave primária. |
+| `PeriodYear` | `int` | Ano civil UTC. |
+| `PeriodMonth` | `int` | Mês civil UTC. |
+| `Class` | `nvarchar(32)` | Nome de `AgentUsageClass`. |
+| `ReservedUnits` | `int` | Unidades ainda held. |
+| `ConsumedUnits` | `int` | Unidades já liquidadas. |
+| `RowVersion` | `rowversion` | Concorrência otimista. |
+
+### `agents.AgentUsageReservations`
+
+Uma linha por `(RunId, Class)`.
+
+| Coluna | Tipo | Notas |
+| :--- | :--- | :--- |
+| `Id` | `uniqueidentifier` | Chave primária. |
+| `RunId` | `uniqueidentifier` | Corrida dona da reserva. |
+| `Class` | `nvarchar(32)` | Nome de `AgentUsageClass`. |
+| `ReservedUnits` | `int` | Unidades pessimistas da entrada. |
+| `SettledUnits` | `int` | Uso efetivo após liquidação. |
+| `Status` | `nvarchar(32)` | `Held`, `Settled` ou `Released`. |
+| `PeriodYear` | `int` | Ano civil UTC da reserva. |
+| `PeriodMonth` | `int` | Mês civil UTC da reserva. |
 
 ## 7. HTTP — resumo do módulo (Subfase 1.4)
 
@@ -504,7 +557,7 @@ Não entram no catálogo de domínio. O cliente devolve `Result` e não lança e
 - **Autorização:** `TenantPermission.AgentsRunsWrite` (`agents.runs.write`), com carteira quando o papel exige. Owner, Admin, SquadLeader e MediaManager enfileiram. Analyst e Guest não têm a permissão. Agents não grava a tabela de permissões.
 - **Corpo:** `workspaceId`, `agentKind` (nome do enum, sem ignorar maiúsculas), `inputHash` e `correlationId` opcional. `correlationId` vazio gera um identificador novo. `workspaceId` vazio devolve `Agents.WorkspaceRequired` antes do MediatR. Kind desconhecido devolve `Agents.IdempotencyKeyInvalid`.
 
-Com o broker ligado, o sucesso é `200` e `status` `Queued`. Com o broker desligado, o agente falso conclui na mesma requisição e o mesmo DTO pode voltar `Succeeded`. O acompanhamento posterior usa o `GET` da subfase 3.3. A corrida bem-sucedida desta fase já deixa a proposta pendente descrita na seção do gate. O corpo não inclui `handoffId`. `SocialIdeation` e kinds pagos exigem handoff `Current` daquele destino; ausente ou `Stale` devolve `Agents.HandoffStale`. `Seo`, `Geo` e `Strategist` exigem só dossiê vigente. Replay de `Succeeded` devolve o snapshot mesmo se o handoff já estiver `Stale`.
+Com o broker ligado, o sucesso é `200` e `status` `Queued`. Com o broker desligado, o agente falso conclui na mesma requisição e o mesmo DTO pode voltar `Succeeded`. O acompanhamento posterior usa o `GET` da subfase 3.3. A corrida bem-sucedida desta fase já deixa a proposta pendente descrita na seção do gate. O corpo não inclui `handoffId`. `SocialIdeation` e kinds pagos exigem handoff `Current` daquele destino; ausente ou `Stale` devolve `Agents.HandoffStale`. `Seo`, `Geo` e `Strategist` exigem só dossiê vigente. Replay de `Succeeded` devolve o snapshot mesmo se o handoff já estiver `Stale` ou se o teto do mês já estiver estourado. O host lê os tetos com `GetTenantAgentUsageCeilingsQuery` e injeta no comando; o corpo HTTP não muda. Estouro devolve `Agents.QuotaExceeded` (409) sem gravar outbox.
 
 #### Exemplo de pedido
 
@@ -559,7 +612,23 @@ O erro é `Agents.RunInProgress` e o JSON inclui `runId` da linha ativa.
 | `Agents.DossierNotFound` | 404 | Sem dossiê vigente na criação |
 | `Agents.RunInProgress` | 409 | Já existe execução `Queued` ou `Running` da mesma chave, inclusive após disputa concorrente |
 | `Agents.HandoffStale` | 409 | `SocialIdeation` ou kind pago sem handoff `Current` daquele destino |
+| `Agents.QuotaExceeded` | 409 | Held + consumed + reserva pessimista ultrapassa o teto mensal da classe |
 | `Agents.RunEnqueueFailed` | 400 | Unicidade no commit sem linha ativa relida |
+
+#### Exemplo de cota estourada (`409 Conflict`)
+
+```json
+{
+  "isSuccess": false,
+  "isFailure": true,
+  "error": {
+    "code": "Agents.QuotaExceeded",
+    "description": "A cota do plano para agentes foi excedida neste mês.",
+    "type": 3
+  },
+  "value": null
+}
+```
 
 ## 11. HTTP — consultar execução (Subfase 3.3)
 

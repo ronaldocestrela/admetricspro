@@ -1,5 +1,6 @@
 using Agents.Application.Runs;
 using Agents.Domain.Runs;
+using Agents.Domain.Usage;
 using FluentAssertions;
 using Xunit;
 
@@ -22,7 +23,12 @@ public sealed class FakeAgentRunExecutorTests
 
         var result = await executor.ExecuteAsync(run, CancellationToken.None);
 
-        result.IsSuccess.Should().BeTrue();
-        result.Value.Should().Be(FakeAgentRunExecutor.MinimumPayloadJson);
+        result.Payload.IsSuccess.Should().BeTrue();
+        result.Payload.Value.Should().Be(FakeAgentRunExecutor.MinimumPayloadJson);
+        result.ProviderCalled.Should().BeTrue();
+        result.Usage.LanguageTokens.Should().Be(8_000);
+        result.Usage.SiteCrawls.Should().Be(1);
+        result.Usage.Images.Should().Be(0);
+        result.Usage.VideoSeconds.Should().Be(0);
     }
 }

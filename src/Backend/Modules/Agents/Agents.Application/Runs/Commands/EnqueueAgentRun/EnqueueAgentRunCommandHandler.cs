@@ -5,6 +5,7 @@ using Agents.Application.Runs.DTOs;
 using Agents.Domain;
 using Agents.Domain.Handoffs;
 using Agents.Domain.Runs;
+using Agents.Domain.Usage;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
@@ -14,7 +15,7 @@ namespace Agents.Application.Runs.Commands.EnqueueAgentRun;
 
 /// <summary>
 /// Enfileira uma execução quando há dossiê vigente, ou devolve a corrida já ativa ou sucedida da mesma chave.
-/// Conflito concorrente no commit relê a linha ativa e devolve <c>Agents.RunInProgress</c>.
+/// Reserva a cota pessimista antes da outbox. Replay de sucesso não consome de novo.
 /// </summary>
 public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgentRunCommand, EnqueueAgentRunDto>
 {
@@ -22,9 +23,11 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
     private readonly IAgentRunRepository _runs;
     private readonly IAgentHandoffRepository _handoffs;
     private readonly IAgentRunEnqueueCommitter _committer;
+    private readonly IAgentUsageLedgerRepository _ledger;
     private readonly ITenantContextAccessor _tenants;
     private readonly IMessagingFeatureGate _messaging;
     private readonly ISender _sender;
+    private readonly TimeProvider _clock;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="EnqueueAgentRunCommandHandler"/>.
@@ -32,26 +35,32 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
     /// <param name="dossiers">Repositório do dossiê vigente.</param>
     /// <param name="runs">Repositório das execuções.</param>
     /// <param name="handoffs">Repositório dos handoffs vigentes, exigido no social e no pago.</param>
-    /// <param name="committer">Commit conjunto da corrida e da outbox.</param>
+    /// <param name="committer">Commit conjunto da corrida, da outbox e das reservas.</param>
+    /// <param name="ledger">Ledger mensal de uso.</param>
     /// <param name="tenants">Tenant do escopo, exigido só quando uma linha nova vai para a outbox.</param>
     /// <param name="messaging">Indica se o broker está ligado. Desligado, a corrida nova executa no processo depois do commit.</param>
     /// <param name="sender">Mediador usado só no ramo in-process, depois do commit.</param>
+    /// <param name="clock">Relógio UTC do período civil do ledger.</param>
     public EnqueueAgentRunCommandHandler(
         IClientDossierRepository dossiers,
         IAgentRunRepository runs,
         IAgentHandoffRepository handoffs,
         IAgentRunEnqueueCommitter committer,
+        IAgentUsageLedgerRepository ledger,
         ITenantContextAccessor tenants,
         IMessagingFeatureGate messaging,
-        ISender sender)
+        ISender sender,
+        TimeProvider clock)
     {
         _dossiers = dossiers ?? throw new ArgumentNullException(nameof(dossiers));
         _runs = runs ?? throw new ArgumentNullException(nameof(runs));
         _handoffs = handoffs ?? throw new ArgumentNullException(nameof(handoffs));
         _committer = committer ?? throw new ArgumentNullException(nameof(committer));
+        _ledger = ledger ?? throw new ArgumentNullException(nameof(ledger));
         _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
         _messaging = messaging ?? throw new ArgumentNullException(nameof(messaging));
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
     }
 
     /// <inheritdoc />
@@ -122,13 +131,23 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
             return Result<EnqueueAgentRunDto>.Failure(queued.Error);
         }
 
+        var reserved = await ReserveAsync(queued.Value, request, cancellationToken);
+        if (reserved.IsFailure)
+        {
+            return Result<EnqueueAgentRunDto>.Failure(reserved.Error);
+        }
+
         var outbox = AgentRunRequestedOutboxFactory.Create(tenantId.Value, queued.Value, DateTime.UtcNow);
         if (outbox.IsFailure)
         {
             return Result<EnqueueAgentRunDto>.Failure(outbox.Error);
         }
 
-        var committed = await _committer.CommitQueuedAsync(queued.Value, outbox.Value, cancellationToken);
+        var committed = await _committer.CommitQueuedAsync(
+            queued.Value,
+            outbox.Value,
+            reserved.Value,
+            cancellationToken);
         if (committed.IsFailure)
         {
             var latestAfterConflict = await _runs.GetLatestByIdempotencyKeyAsync(
@@ -162,6 +181,56 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
 
         var refreshed = await _runs.GetByIdAsync(queued.Value.Id, cancellationToken);
         return Result<EnqueueAgentRunDto>.Success(ToDto(refreshed ?? queued.Value));
+    }
+
+    private async Task<Result<IReadOnlyList<AgentUsageReservation>>> ReserveAsync(
+        AgentRun run,
+        EnqueueAgentRunCommand request,
+        CancellationToken cancellationToken)
+    {
+        var period = AgentUsagePeriod.FromUtc(_clock.GetUtcNow().UtcDateTime);
+        var ceilings = new AgentUsageCeilings(
+            request.MonthlyLanguageTokens,
+            request.MonthlyImages,
+            request.MonthlyVideoSeconds,
+            request.MonthlySiteCrawls);
+        var ledger = AgentUsageLedger.Open(period.Year, period.Month);
+        var lines = AgentUsageReservationTable.For(run.Kind);
+
+        foreach (var line in lines)
+        {
+            var month = await _ledger.GetOrCreateMonthAsync(
+                period.Year,
+                period.Month,
+                line.Class,
+                cancellationToken);
+            ledger.Attach(month);
+        }
+
+        foreach (var line in lines)
+        {
+            if (ledger.Used(line.Class) + line.Units > ceilings.For(line.Class))
+            {
+                return Result<IReadOnlyList<AgentUsageReservation>>.Failure(AgentsErrors.QuotaExceeded);
+            }
+        }
+
+        var reservations = new List<AgentUsageReservation>(lines.Count);
+        foreach (var line in lines)
+        {
+            var reserved = ledger.Reserve(run.Id, line.Class, line.Units, ceilings);
+            if (reserved.IsFailure)
+            {
+                return Result<IReadOnlyList<AgentUsageReservation>>.Failure(reserved.Error);
+            }
+
+            var reservation = ledger.Reservations.Last(item => item.RunId == run.Id && item.Class == line.Class);
+            reservations.Add(reservation);
+            await _ledger.AddReservationAsync(reservation, cancellationToken);
+            await _ledger.UpdateMonthAsync(ledger.MonthOf(line.Class), cancellationToken);
+        }
+
+        return Result<IReadOnlyList<AgentUsageReservation>>.Success(reservations);
     }
 
     private static EnqueueAgentRunDto ToDto(AgentRun run) => new(run.Id, run.Status, run.Attempt);

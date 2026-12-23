@@ -17,6 +17,10 @@ namespace Master.Application.Plans.Commands.UpdatePlan;
 /// <param name="HasCustomCname">Updated custom CNAME flag.</param>
 /// <param name="HasAiCopilot">Updated AI Copilot flag.</param>
 /// <param name="HasCrossNetworkAutomations">Updated cross-network automations flag.</param>
+/// <param name="MonthlyLanguageTokens">Updated monthly language-token ceiling.</param>
+/// <param name="MonthlyImages">Updated monthly image ceiling.</param>
+/// <param name="MonthlyVideoSeconds">Updated monthly video-seconds ceiling.</param>
+/// <param name="MonthlySiteCrawls">Updated monthly site-crawl ceiling.</param>
 public sealed record UpdatePlanCommand(
     Guid PlanId,
     string Name,
@@ -29,4 +33,8 @@ public sealed record UpdatePlanCommand(
     bool HasWhiteLabel,
     bool HasCustomCname,
     bool HasAiCopilot,
-    bool HasCrossNetworkAutomations) : ICommand;
+    bool HasCrossNetworkAutomations,
+    int MonthlyLanguageTokens = 200_000,
+    int MonthlyImages = 50,
+    int MonthlyVideoSeconds = 300,
+    int MonthlySiteCrawls = 20) : ICommand;

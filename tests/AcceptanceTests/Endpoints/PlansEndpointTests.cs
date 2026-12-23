@@ -81,7 +81,7 @@ public sealed class PlansEndpointTests : IClassFixture<WebApplicationFactory<Pro
             {
                 new(
                     Guid.NewGuid(), "Pro Plan", "Desc", "Pro", 299m, 10,
-                    10, 5, 25_000m, true, true, false, true, true, DateTime.UtcNow, null)
+                    10, 5, 25_000m, true, true, false, true, 1_000_000, 200, 1_800, 100, true, DateTime.UtcNow, null)
             };
             return Task.FromResult(list);
         }

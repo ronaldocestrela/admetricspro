@@ -3,6 +3,7 @@ using Agents.Application.Proposals.DTOs;
 using Agents.Domain;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
+using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
 using MediatR;
@@ -26,6 +27,7 @@ public sealed class AgentsControllerDecisionAuditTests
 
     private readonly ISender _sender = Substitute.For<ISender>();
     private readonly IAgentsProposalDecisionAudit _audit = Substitute.For<IAgentsProposalDecisionAudit>();
+    private readonly ITenantContextAccessor _tenants = Substitute.For<ITenantContextAccessor>();
 
     /// <summary>
     /// Sucesso dispara a auditoria com o DTO devolvido pelo comando.
@@ -72,7 +74,7 @@ public sealed class AgentsControllerDecisionAuditTests
     }
 
     private AgentsController CreateController() =>
-        new(_sender, _audit)
+        new(_sender, _audit, _tenants)
         {
             ControllerContext = new ControllerContext
             {

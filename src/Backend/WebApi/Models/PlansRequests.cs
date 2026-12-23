@@ -17,6 +17,10 @@ namespace WebApi.Models;
 /// <param name="HasCustomCname">Liberação de domínio personalizado CNAME.</param>
 /// <param name="HasAiCopilot">Liberação do copiloto de IA.</param>
 /// <param name="HasCrossNetworkAutomations">Liberação do motor de automação cross-network.</param>
+/// <param name="MonthlyLanguageTokens">Teto mensal de tokens de linguagem dos agentes.</param>
+/// <param name="MonthlyImages">Teto mensal de imagens dos agentes.</param>
+/// <param name="MonthlyVideoSeconds">Teto mensal de segundos de vídeo dos agentes.</param>
+/// <param name="MonthlySiteCrawls">Teto mensal de crawls de site dos agentes.</param>
 public sealed record CreatePlanApiRequest(
     string Name,
     string Description,
@@ -29,7 +33,11 @@ public sealed record CreatePlanApiRequest(
     bool HasWhiteLabel,
     bool HasCustomCname,
     bool HasAiCopilot,
-    bool HasCrossNetworkAutomations);
+    bool HasCrossNetworkAutomations,
+    int MonthlyLanguageTokens = 200_000,
+    int MonthlyImages = 50,
+    int MonthlyVideoSeconds = 300,
+    int MonthlySiteCrawls = 20);
 
 /// <summary>
 /// Requisição para atualização de um plano de assinatura existente.
@@ -45,6 +53,10 @@ public sealed record CreatePlanApiRequest(
 /// <param name="HasCustomCname">Liberação de domínio personalizado CNAME.</param>
 /// <param name="HasAiCopilot">Liberação do copiloto de IA.</param>
 /// <param name="HasCrossNetworkAutomations">Liberação do motor de automação cross-network.</param>
+/// <param name="MonthlyLanguageTokens">Teto mensal de tokens de linguagem dos agentes.</param>
+/// <param name="MonthlyImages">Teto mensal de imagens dos agentes.</param>
+/// <param name="MonthlyVideoSeconds">Teto mensal de segundos de vídeo dos agentes.</param>
+/// <param name="MonthlySiteCrawls">Teto mensal de crawls de site dos agentes.</param>
 public sealed record UpdatePlanApiRequest(
     string Name,
     string Description,
@@ -56,4 +68,8 @@ public sealed record UpdatePlanApiRequest(
     bool HasWhiteLabel,
     bool HasCustomCname,
     bool HasAiCopilot,
-    bool HasCrossNetworkAutomations);
+    bool HasCrossNetworkAutomations,
+    int MonthlyLanguageTokens = 200_000,
+    int MonthlyImages = 50,
+    int MonthlyVideoSeconds = 300,
+    int MonthlySiteCrawls = 20);

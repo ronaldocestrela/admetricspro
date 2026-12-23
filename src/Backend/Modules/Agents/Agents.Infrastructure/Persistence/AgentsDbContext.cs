@@ -2,6 +2,7 @@ using Agents.Domain.Dossiers;
 using Agents.Domain.Handoffs;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
+using Agents.Domain.Usage;
 using BuildingBlocks.Domain.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -46,6 +47,16 @@ public sealed class AgentsDbContext : DbContext
     /// Obtém o conjunto de handoffs que autorizam o próximo agente.
     /// </summary>
     public DbSet<AgentHandoff> AgentHandoffs => Set<AgentHandoff>();
+
+    /// <summary>
+    /// Obtém as linhas mensais do ledger de uso dos agentes.
+    /// </summary>
+    public DbSet<AgentUsageMonth> AgentUsageMonths => Set<AgentUsageMonth>();
+
+    /// <summary>
+    /// Obtém as reservas de cota ligadas às corridas.
+    /// </summary>
+    public DbSet<AgentUsageReservation> AgentUsageReservations => Set<AgentUsageReservation>();
 
     /// <summary>
     /// Obtém a outbox compartilhada do schema <c>messaging</c>, gravada na mesma transação da corrida.

@@ -92,6 +92,12 @@ public static class AgentsErrors
             "A proposta de origem precisa estar aprovada para abrir o handoff.");
 
     /// <summary>
+    /// Erro quando a cota mensal do plano não comporta a reserva da corrida.
+    /// </summary>
+    public static Error QuotaExceeded { get; } =
+        Error.Conflict("Agents.QuotaExceeded", "A cota do plano para agentes foi excedida neste mês.");
+
+    /// <summary>
     /// Erro quando o handoff citado deixou de ser o vigente, ou quando o destino não tem handoff vigente.
     /// </summary>
     public static Error HandoffStale { get; } =

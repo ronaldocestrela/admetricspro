@@ -45,6 +45,10 @@ public sealed class PlanBuilderTests : BunitTestBase
         cut.Find("input[name='MaxSeats']").Should().NotBeNull();
         cut.Find("input[name='MaxWorkspaces']").Should().NotBeNull();
         cut.Find("input[name='MonthlyAdSpendCap']").Should().NotBeNull();
+        cut.Find("input[name='MonthlyLanguageTokens']").Should().NotBeNull();
+        cut.Find("input[name='MonthlyImages']").Should().NotBeNull();
+        cut.Find("input[name='MonthlyVideoSeconds']").Should().NotBeNull();
+        cut.Find("input[name='MonthlySiteCrawls']").Should().NotBeNull();
         cut.Find("button[type='submit']").TextContent.Should().Contain("Salvar Plano");
     }
 

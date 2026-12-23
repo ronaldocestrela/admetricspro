@@ -953,6 +953,38 @@ namespace Master.Infrastructure.Persistence.Migrations.MasterCatalog
                                 .HasForeignKey("SubscriptionPlanId");
                         });
 
+                    b.OwnsOne("Master.Domain.Plans.PlanAgentUsageLimits", "AgentUsageLimits", b1 =>
+                        {
+                            b1.Property<Guid>("SubscriptionPlanId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<int>("MonthlyImages")
+                                .HasColumnType("int")
+                                .HasColumnName("MonthlyImages");
+
+                            b1.Property<int>("MonthlyLanguageTokens")
+                                .HasColumnType("int")
+                                .HasColumnName("MonthlyLanguageTokens");
+
+                            b1.Property<int>("MonthlySiteCrawls")
+                                .HasColumnType("int")
+                                .HasColumnName("MonthlySiteCrawls");
+
+                            b1.Property<int>("MonthlyVideoSeconds")
+                                .HasColumnType("int")
+                                .HasColumnName("MonthlyVideoSeconds");
+
+                            b1.HasKey("SubscriptionPlanId");
+
+                            b1.ToTable("SubscriptionPlans");
+
+                            b1.WithOwner()
+                                .HasForeignKey("SubscriptionPlanId");
+                        });
+
+                    b.Navigation("AgentUsageLimits")
+                        .IsRequired();
+
                     b.Navigation("Features")
                         .IsRequired();
 

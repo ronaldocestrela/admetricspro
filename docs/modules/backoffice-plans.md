@@ -5,6 +5,7 @@
 A governança de planos e tiers de assinatura do SaaS AdMetricsPro é gerenciada de forma centralizada pelo módulo `Master` no banco de catálogo `MasterDb`. Esta funcionalidade (**Billing Master**) permite à diretoria e aos operadores do Super Admin:
 - Parametrizar tiers comerciais (`Trial`, `Starter`, `Pro`, `Enterprise`).
 - Definir cotas estruturais estritas: limites de assentos (*seats*), workspaces (*clientes*) e teto mensal de investimento em mídia sincronizado (*Ad Spend Cap*).
+- Definir tetos mensais dos agentes: tokens de linguagem, imagens, segundos de vídeo e crawls de site. Zero é válido e bloqueia a classe.
 - Habilitar ou restringir recursos avançados via chaveamento seletivo (*Feature Flags* de plano): White-Label total, domínio personalizado CNAME, Copiloto de Inteligência Artificial e motor de regras de automação cross-network.
 - Configurar precificação recorrente mensal e descontos contratuais para ciclos anuais.
 - Cadastrar e atualizar planos dinamicamente via formulário visual no Blazor Server (`PlanBuilder.razor`).
@@ -76,6 +77,7 @@ Cadastra um novo plano comercial de assinatura com limites de uso, precificaçã
   * `MaxSeats`: Inteiro estritamente maior que zero.
   * `MaxWorkspaces`: Inteiro estritamente maior que zero.
   * `MonthlyAdSpendCap`: Maior ou igual a zero.
+  * `MonthlyLanguageTokens`, `MonthlyImages`, `MonthlyVideoSeconds`, `MonthlySiteCrawls`: Inteiros maiores ou iguais a zero. Negativo falha com `Plan.InvalidLanguageTokens`, `Plan.InvalidImages`, `Plan.InvalidVideoSeconds` ou `Plan.InvalidSiteCrawls`.
 
 #### Payload de Entrada (JSON)
 ```json
@@ -91,7 +93,11 @@ Cadastra um novo plano comercial de assinatura com limites de uso, precificaçã
   "hasWhiteLabel": true,
   "hasCustomCname": true,
   "hasAiCopilot": false,
-  "hasCrossNetworkAutomations": true
+  "hasCrossNetworkAutomations": true,
+  "monthlyLanguageTokens": 1000000,
+  "monthlyImages": 200,
+  "monthlyVideoSeconds": 1800,
+  "monthlySiteCrawls": 100
 }
 ```
 
@@ -116,6 +122,10 @@ Cadastra um novo plano comercial de assinatura com limites de uso, precificaçã
 | `Plan.InvalidSeats` | Validation | O limite de assentos deve ser maior que zero. |
 | `Plan.InvalidWorkspaces` | Validation | O limite de workspaces deve ser maior que zero. |
 | `Plan.InvalidAdSpendCap` | Validation | O teto de ad spend mensal não pode ser negativo. |
+| `Plan.InvalidLanguageTokens` | Validation | O teto mensal de tokens não pode ser negativo. |
+| `Plan.InvalidImages` | Validation | O teto mensal de imagens não pode ser negativo. |
+| `Plan.InvalidVideoSeconds` | Validation | O teto mensal de segundos de vídeo não pode ser negativo. |
+| `Plan.InvalidSiteCrawls` | Validation | O teto mensal de crawls não pode ser negativo. |
 | `Plan.InvalidMonthlyPrice` | Validation | O preço mensal não pode ser negativo. |
 | `Plan.InvalidAnnualDiscount` | Validation | O desconto anual deve estar entre 0 e 100%. |
 | `Plan.NameAlreadyExists` | Conflict | Já existe um plano cadastrado com o mesmo nome. |
@@ -146,7 +156,11 @@ Atualiza os limites estruturais, precificação e chaveamento funcional de um pl
   "hasWhiteLabel": true,
   "hasCustomCname": true,
   "hasAiCopilot": true,
-  "hasCrossNetworkAutomations": true
+  "hasCrossNetworkAutomations": true,
+  "monthlyLanguageTokens": 1000000,
+  "monthlyImages": 200,
+  "monthlyVideoSeconds": 1800,
+  "monthlySiteCrawls": 100
 }
 ```
 
@@ -195,6 +209,10 @@ public sealed record PlanDto(
     bool HasCustomCname,
     bool HasAiCopilot,
     bool HasCrossNetworkAutomations,
+    int MonthlyLanguageTokens,
+    int MonthlyImages,
+    int MonthlyVideoSeconds,
+    int MonthlySiteCrawls,
     bool IsActive,
     DateTime CreatedAtUtc,
     DateTime? UpdatedAtUtc);
@@ -205,7 +223,7 @@ public sealed record PlanDto(
 ## 5. Interface Blazor Server: `PlanBuilder.razor`
 
 O componente interativo `PlanBuilder.razor` opera no modo **InteractiveServer** e permite à diretoria:
-1. **Configuração Visual de Cotas:** Ajuste dinâmico de assentos, workspaces e teto de ad spend.
+1. **Configuração Visual de Cotas:** Ajuste dinâmico de assentos, workspaces, teto de ad spend e tetos mensais dos agentes (tokens, imagens, segundos de vídeo e crawls).
 2. **Chaveamento de Feature Flags:** Switches visuais para White-Label, CNAME próprio, Copiloto de IA e Automações Cross-Network.
 3. **Tratamento Reativo de Erros:** Exibição semântica de falhas via banner de erro sem interrupção de ciclo com exceção.
 4. **Comunicação por EventCallbacks:** Emissão de `OnSaveSuccess` com o modelo atualizado e `OnCancel` para encerramento do diálogo.

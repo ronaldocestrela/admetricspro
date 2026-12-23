@@ -32,7 +32,7 @@ public sealed class AgentRunEnqueueCommitterTests(SqlServerFixture fixture)
 
         await using (var scope = OpenScope(connectionString, tenantId))
         {
-            var committed = await scope.Committer.CommitQueuedAsync(run, outbox.Value, CancellationToken.None);
+            var committed = await scope.Committer.CommitQueuedAsync(run, outbox.Value, [], CancellationToken.None);
             committed.IsSuccess.Should().BeTrue();
         }
 
@@ -86,13 +86,13 @@ public sealed class AgentRunEnqueueCommitterTests(SqlServerFixture fixture)
 
         await using (var scope = OpenScope(connectionString, tenantId))
         {
-            var committed = await scope.Committer.CommitQueuedAsync(first, firstOutbox, CancellationToken.None);
+            var committed = await scope.Committer.CommitQueuedAsync(first, firstOutbox, [], CancellationToken.None);
             committed.IsSuccess.Should().BeTrue();
         }
 
         await using (var scope = OpenScope(connectionString, tenantId))
         {
-            var conflict = await scope.Committer.CommitQueuedAsync(second, secondOutbox, CancellationToken.None);
+            var conflict = await scope.Committer.CommitQueuedAsync(second, secondOutbox, [], CancellationToken.None);
             conflict.IsFailure.Should().BeTrue();
             conflict.Error.Should().BeOfType<AgentRunInProgressError>().Which.RunId.Should().Be(first.Id);
         }
@@ -128,7 +128,7 @@ public sealed class AgentRunEnqueueCommitterTests(SqlServerFixture fixture)
 
         await using (var scope = OpenScope(connectionString, tenantId))
         {
-            var committed = await scope.Committer.CommitQueuedAsync(retry, outbox, CancellationToken.None);
+            var committed = await scope.Committer.CommitQueuedAsync(retry, outbox, [], CancellationToken.None);
             committed.IsSuccess.Should().BeTrue();
         }
 
@@ -164,7 +164,7 @@ public sealed class AgentRunEnqueueCommitterTests(SqlServerFixture fixture)
 
         await using (var scope = OpenScope(connectionString, tenantId))
         {
-            var committed = await scope.Committer.CommitQueuedAsync(next, outbox, CancellationToken.None);
+            var committed = await scope.Committer.CommitQueuedAsync(next, outbox, [], CancellationToken.None);
             committed.IsSuccess.Should().BeTrue();
         }
 

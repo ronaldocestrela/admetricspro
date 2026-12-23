@@ -97,7 +97,11 @@ public sealed class PlansController : ControllerBase
             request.HasWhiteLabel,
             request.HasCustomCname,
             request.HasAiCopilot,
-            request.HasCrossNetworkAutomations);
+            request.HasCrossNetworkAutomations,
+            request.MonthlyLanguageTokens,
+            request.MonthlyImages,
+            request.MonthlyVideoSeconds,
+            request.MonthlySiteCrawls);
 
         var result = await _sender.Send(command, cancellationToken);
         if (result.IsFailure)
@@ -145,7 +149,11 @@ public sealed class PlansController : ControllerBase
             request.HasWhiteLabel,
             request.HasCustomCname,
             request.HasAiCopilot,
-            request.HasCrossNetworkAutomations);
+            request.HasCrossNetworkAutomations,
+            request.MonthlyLanguageTokens,
+            request.MonthlyImages,
+            request.MonthlyVideoSeconds,
+            request.MonthlySiteCrawls);
 
         var result = await _sender.Send(command, cancellationToken);
         if (result.IsFailure)

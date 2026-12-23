@@ -5,6 +5,7 @@ using Agents.Application.Runs.Commands.ExecuteAgentRun;
 using Agents.Domain;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
+using Agents.Domain.Usage;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
 using NSubstitute;
@@ -24,6 +25,7 @@ public sealed class ExecuteAgentRunCommandTests
     private readonly IAgentsUnitOfWork _unitOfWork = Substitute.For<IAgentsUnitOfWork>();
     private readonly IAgentRunExecutor _executor = Substitute.For<IAgentRunExecutor>();
     private readonly IProposalGateRegistry _gates = ProposalGateRegistry.CreateDefault();
+    private readonly InMemoryAgentUsageLedgerRepository _ledger = new();
 
     /// <summary>
     /// Inicializa o executor falso com o JSON mínimo aceito.
@@ -32,7 +34,7 @@ public sealed class ExecuteAgentRunCommandTests
     {
         _unitOfWork.CommitAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(1));
         _executor.ExecuteAsync(Arg.Any<AgentRun>(), Arg.Any<CancellationToken>())
-            .Returns(Result<string>.Success(MinimumPayload));
+            .Returns(AgentRunExecutionOutcome.Success(MinimumPayload, providerCalled: true, UsageForSeo()));
     }
 
     /// <summary>
@@ -86,7 +88,7 @@ public sealed class ExecuteAgentRunCommandTests
     {
         var run = await SeedAsync(AgentRunStatus.Queued);
         _executor.ExecuteAsync(Arg.Any<AgentRun>(), Arg.Any<CancellationToken>())
-            .Returns(Result<string>.Success(string.Empty));
+            .Returns(AgentRunExecutionOutcome.Success(string.Empty, providerCalled: true, UsageForSeo()));
         var handler = CreateHandler();
 
         var result = await handler.Handle(new ExecuteAgentRunCommand(run.Id), CancellationToken.None);
@@ -161,7 +163,10 @@ public sealed class ExecuteAgentRunCommandTests
     {
         var run = await SeedAsync(AgentRunStatus.Queued);
         _executor.ExecuteAsync(Arg.Any<AgentRun>(), Arg.Any<CancellationToken>())
-            .Returns(Result<string>.Failure(Error.Failure("Agents.ProposalInvalid", "Payload vazio.")));
+            .Returns(AgentRunExecutionOutcome.Failure(
+                Error.Failure("Agents.ProposalInvalid", "Payload vazio."),
+                providerCalled: false,
+                AgentUsageReport.Zero));
         var handler = CreateHandler();
 
         var result = await handler.Handle(new ExecuteAgentRunCommand(run.Id), CancellationToken.None);
@@ -181,7 +186,7 @@ public sealed class ExecuteAgentRunCommandTests
     {
         var run = await SeedAsync(AgentRunStatus.Queued);
         _executor.ExecuteAsync(Arg.Any<AgentRun>(), Arg.Any<CancellationToken>())
-            .Returns(Result<string>.Failure(new TransientRunFailure()));
+            .Returns(AgentRunExecutionOutcome.Failure(new TransientRunFailure(), providerCalled: true, UsageForSeo()));
         var handler = CreateHandler();
 
         var result = await handler.Handle(new ExecuteAgentRunCommand(run.Id), CancellationToken.None);
@@ -210,8 +215,84 @@ public sealed class ExecuteAgentRunCommandTests
         _proposals.Items.Should().ContainSingle().Which.Id.Should().Be(existing.Id);
     }
 
+    /// <summary>
+    /// Sucesso liquida a reserva com o uso reportado pelo adaptador.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoSucceeded_DeveLiquidarReservaComUsoReportado()
+    {
+        var run = await SeedAsync(AgentRunStatus.Queued);
+        await SeedHeldReservationAsync(run.Id, AgentUsageClass.LanguageTokens, 8_000);
+        _executor.ExecuteAsync(Arg.Any<AgentRun>(), Arg.Any<CancellationToken>())
+            .Returns(AgentRunExecutionOutcome.Success(
+                MinimumPayload,
+                providerCalled: true,
+                new AgentUsageReport(3_000, 0, 0, 0)));
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(new ExecuteAgentRunCommand(run.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        _ledger.Consumed(AgentUsageClass.LanguageTokens).Should().Be(3_000);
+        _ledger.Held(AgentUsageClass.LanguageTokens).Should().Be(0);
+        _ledger.Reservations.Should().ContainSingle(item => item.Status == AgentUsageReservationStatus.Settled);
+    }
+
+    /// <summary>
+    /// Falha antes do provedor libera a reserva sem consumo.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoFalhaAntesDoProvedor_DeveLiberarReserva()
+    {
+        var run = await SeedAsync(AgentRunStatus.Queued);
+        await SeedHeldReservationAsync(run.Id, AgentUsageClass.LanguageTokens, 8_000);
+        _executor.ExecuteAsync(Arg.Any<AgentRun>(), Arg.Any<CancellationToken>())
+            .Returns(AgentRunExecutionOutcome.Failure(
+                Error.Failure("Agents.ProposalInvalid", "Sem provedor."),
+                providerCalled: false,
+                AgentUsageReport.Zero));
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(new ExecuteAgentRunCommand(run.Id), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        _ledger.Held(AgentUsageClass.LanguageTokens).Should().Be(0);
+        _ledger.Consumed(AgentUsageClass.LanguageTokens).Should().Be(0);
+        _ledger.Reservations.Should().ContainSingle(item => item.Status == AgentUsageReservationStatus.Released);
+    }
+
+    /// <summary>
+    /// Falha transitória conserva a reserva held.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoFalhaTransitoria_DeveManterReservaHeld()
+    {
+        var run = await SeedAsync(AgentRunStatus.Queued);
+        await SeedHeldReservationAsync(run.Id, AgentUsageClass.LanguageTokens, 8_000);
+        _executor.ExecuteAsync(Arg.Any<AgentRun>(), Arg.Any<CancellationToken>())
+            .Returns(AgentRunExecutionOutcome.Failure(new TransientRunFailure(), providerCalled: true, UsageForSeo()));
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(new ExecuteAgentRunCommand(run.Id), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        _ledger.Held(AgentUsageClass.LanguageTokens).Should().Be(8_000);
+        _ledger.Reservations.Should().ContainSingle(item => item.Status == AgentUsageReservationStatus.Held);
+    }
+
     private ExecuteAgentRunCommandHandler CreateHandler(IProposalGateRegistry? gates = null) =>
-        new(_runs, _proposals, _unitOfWork, _executor, gates ?? _gates);
+        new(_runs, _proposals, _unitOfWork, _executor, gates ?? _gates, _ledger);
+
+    private static AgentUsageReport UsageForSeo() => new(8_000, 0, 0, 1);
+
+    private async Task SeedHeldReservationAsync(Guid runId, AgentUsageClass usageClass, int units)
+    {
+        var month = await _ledger.GetOrCreateMonthAsync(2026, 12, usageClass, CancellationToken.None);
+        month.AddReserved(units);
+        var reservation = AgentUsageReservation.Hold(runId, usageClass, units, 2026, 12).Value;
+        await _ledger.AddReservationAsync(reservation, CancellationToken.None);
+        await _ledger.UpdateMonthAsync(month, CancellationToken.None);
+    }
 
     private async Task<AgentRun> SeedAsync(AgentRunStatus status)
     {
@@ -362,6 +443,71 @@ public sealed class ExecuteAgentRunCommandTests
             var current = AgentProposal.SelectCurrentApproved(
                 Items.Where(proposal => proposal.WorkspaceId == workspaceId && proposal.Kind == kind));
             return Task.FromResult(current.IsSuccess ? current.Value : null);
+        }
+    }
+
+    private sealed class InMemoryAgentUsageLedgerRepository : IAgentUsageLedgerRepository
+    {
+        private readonly Dictionary<(int Year, int Month, AgentUsageClass Class), AgentUsageMonth> _months = [];
+        private readonly List<AgentUsageReservation> _reservations = [];
+
+        public IReadOnlyList<AgentUsageReservation> Reservations => _reservations;
+
+        public int Held(AgentUsageClass usageClass) =>
+            _months.Values.Where(month => month.Class == usageClass).Sum(month => month.ReservedUnits);
+
+        public int Consumed(AgentUsageClass usageClass) =>
+            _months.Values.Where(month => month.Class == usageClass).Sum(month => month.ConsumedUnits);
+
+        /// <inheritdoc />
+        public Task<AgentUsageMonth> GetOrCreateMonthAsync(
+            int year,
+            int month,
+            AgentUsageClass usageClass,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var key = (year, month, usageClass);
+            if (!_months.TryGetValue(key, out var row))
+            {
+                row = AgentUsageMonth.Open(year, month, usageClass);
+                _months[key] = row;
+            }
+
+            return Task.FromResult(row);
+        }
+
+        /// <inheritdoc />
+        public Task AddReservationAsync(AgentUsageReservation reservation, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _reservations.Add(reservation);
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<AgentUsageReservation>> ListByRunIdAsync(
+            Guid runId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentUsageReservation> listed = _reservations.Where(item => item.RunId == runId).ToList();
+            return Task.FromResult(listed);
+        }
+
+        /// <inheritdoc />
+        public Task UpdateMonthAsync(AgentUsageMonth month, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _months[(month.PeriodYear, month.PeriodMonth, month.Class)] = month;
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task UpdateReservationAsync(AgentUsageReservation reservation, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
         }
     }
 }

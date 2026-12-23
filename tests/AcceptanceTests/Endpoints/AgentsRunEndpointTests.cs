@@ -10,9 +10,12 @@ using Agents.Domain;
 using Agents.Domain.Dossiers;
 using Agents.Domain.Handoffs;
 using Agents.Domain.Runs;
+using Agents.Domain.Usage;
 using BuildingBlocks.Application.Messaging;
+using BuildingBlocks.Application.Tenants.Queries.GetTenantAgentUsageCeilings;
 using BuildingBlocks.Domain.Messaging;
 using BuildingBlocks.Domain.Primitives;
+using MediatR;
 using BuildingBlocks.Domain.Tenants;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -177,15 +180,65 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
         produces.Should().Contain(attribute => attribute.StatusCode == StatusCodes.Status409Conflict);
     }
 
+    /// <summary>
+    /// Teto zero na classe do kind devolve 409 Agents.QuotaExceeded.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WhenQuotaExceeded_ShouldReturnConflict()
+    {
+        var workspaceId = Guid.NewGuid();
+        var host = CreateHost(
+            allowWrite: true,
+            seedDossier: true,
+            seedActiveRun: false,
+            workspaceId,
+            ceilings: new TenantAgentUsageCeilingsDto("Pro", 1_000_000, 200, 1_800, 0));
+        var response = await host.Client.PostAsync("/api/v1/agents/runs", JsonContent(ValidBody(workspaceId)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be(AgentsErrors.QuotaExceeded.Code);
+    }
+
+    /// <summary>
+    /// Replay de Succeeded devolve o snapshot mesmo com teto já estourado.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WhenSucceededReplayWithExhaustedQuota_ShouldReturnSnapshot()
+    {
+        var workspaceId = Guid.NewGuid();
+        var host = CreateHost(
+            allowWrite: true,
+            seedDossier: true,
+            seedActiveRun: false,
+            workspaceId,
+            seedSucceededRun: true,
+            ceilings: new TenantAgentUsageCeilingsDto("Pro", 0, 0, 0, 0));
+        var response = await host.Client.PostAsync("/api/v1/agents/runs", JsonContent(ValidBody(workspaceId)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions);
+        envelope!.IsSuccess.Should().BeTrue();
+        envelope.Value.Status.Should().Be(AgentRunStatus.Succeeded);
+    }
+
     private HttpClient CreateClient(bool allowWrite) =>
         CreateHost(allowWrite, seedDossier: false, seedActiveRun: false, Guid.NewGuid()).Client;
 
-    private RunHost CreateHost(bool allowWrite, bool seedDossier, bool seedActiveRun, Guid workspaceId)
+    private RunHost CreateHost(
+        bool allowWrite,
+        bool seedDossier,
+        bool seedActiveRun,
+        Guid workspaceId,
+        bool seedSucceededRun = false,
+        TenantAgentUsageCeilingsDto? ceilings = null)
     {
         var dossiers = new InMemoryClientDossierRepository();
         var runs = new InMemoryAgentRunRepository();
         var handoffs = new InMemoryAgentHandoffRepository();
+        var ledger = new InMemoryAgentUsageLedgerRepository();
         Guid activeRunId = Guid.Empty;
+        ceilings ??= new TenantAgentUsageCeilingsDto("Pro", 1_000_000, 200, 1_800, 100);
         if (seedDossier)
         {
             var dossier = ClientDossier.Create(
@@ -211,6 +264,15 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
             runs.AddAsync(run, CancellationToken.None).GetAwaiter().GetResult();
         }
 
+        if (seedSucceededRun)
+        {
+            var key = AgentRunIdempotencyKey.Create(workspaceId, AgentKind.Seo, "hash-1").Value;
+            var run = AgentRun.Queue(workspaceId, AgentKind.Seo, key, Guid.NewGuid()).Value;
+            run.MarkRunning().IsSuccess.Should().BeTrue();
+            run.Complete().IsSuccess.Should().BeTrue();
+            runs.AddAsync(run, CancellationToken.None).GetAwaiter().GetResult();
+        }
+
         var client = _factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
@@ -229,8 +291,18 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
                 services.AddScoped<IClientDossierRepository>(_ => dossiers);
                 services.AddScoped<IAgentRunRepository>(_ => runs);
                 services.AddScoped<IAgentHandoffRepository>(_ => handoffs);
+                services.AddScoped<IAgentUsageLedgerRepository>(_ => ledger);
                 services.AddScoped<IAgentRunEnqueueCommitter, RecordingCommitter>();
                 services.AddSingleton<IMessagingFeatureGate, EnabledMessagingGate>();
+                foreach (var descriptor in services
+                    .Where(item => item.ServiceType == typeof(IRequestHandler<GetTenantAgentUsageCeilingsQuery, Result<TenantAgentUsageCeilingsDto>>))
+                    .ToList())
+                {
+                    services.Remove(descriptor);
+                }
+
+                services.AddTransient<IRequestHandler<GetTenantAgentUsageCeilingsQuery, Result<TenantAgentUsageCeilingsDto>>>(
+                    _ => new FixedCeilingsHandler(ceilings));
             });
         }).CreateClient();
 
@@ -275,10 +347,75 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
         public Task<Result> CommitQueuedAsync(
             AgentRun run,
             IntegrationOutboxMessage outboxMessage,
+            IReadOnlyList<AgentUsageReservation> reservations,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(Result.Success());
+        }
+    }
+
+    private sealed class FixedCeilingsHandler(TenantAgentUsageCeilingsDto ceilings)
+        : IRequestHandler<GetTenantAgentUsageCeilingsQuery, Result<TenantAgentUsageCeilingsDto>>
+    {
+        public Task<Result<TenantAgentUsageCeilingsDto>> Handle(
+            GetTenantAgentUsageCeilingsQuery request,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(Result<TenantAgentUsageCeilingsDto>.Success(ceilings));
+        }
+    }
+
+    private sealed class InMemoryAgentUsageLedgerRepository : IAgentUsageLedgerRepository
+    {
+        private readonly Dictionary<(int Year, int Month, AgentUsageClass Class), AgentUsageMonth> _months = [];
+        private readonly List<AgentUsageReservation> _reservations = [];
+
+        public Task<AgentUsageMonth> GetOrCreateMonthAsync(
+            int year,
+            int month,
+            AgentUsageClass usageClass,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var key = (year, month, usageClass);
+            if (!_months.TryGetValue(key, out var row))
+            {
+                row = AgentUsageMonth.Open(year, month, usageClass);
+                _months[key] = row;
+            }
+
+            return Task.FromResult(row);
+        }
+
+        public Task AddReservationAsync(AgentUsageReservation reservation, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _reservations.Add(reservation);
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<AgentUsageReservation>> ListByRunIdAsync(
+            Guid runId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentUsageReservation> listed = _reservations.Where(item => item.RunId == runId).ToList();
+            return Task.FromResult(listed);
+        }
+
+        public Task UpdateMonthAsync(AgentUsageMonth month, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _months[(month.PeriodYear, month.PeriodMonth, month.Class)] = month;
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateReservationAsync(AgentUsageReservation reservation, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
         }
     }
 

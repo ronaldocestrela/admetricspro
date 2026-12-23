@@ -1,5 +1,5 @@
+using Agents.Application.Runs;
 using Agents.Domain.Runs;
-using BuildingBlocks.Domain.Primitives;
 
 namespace Agents.Application.Abstractions;
 
@@ -10,10 +10,10 @@ namespace Agents.Application.Abstractions;
 public interface IAgentRunExecutor
 {
     /// <summary>
-    /// Executa a corrida e devolve o JSON candidato da proposta, ou falha de negócio ou transitória.
+    /// Executa a corrida e devolve o JSON candidato, se o provedor foi chamado e o uso reportado.
     /// </summary>
     /// <param name="run">Execução já persistida, em <c>Running</c>.</param>
     /// <param name="cancellationToken">Token de cancelamento.</param>
-    /// <returns>JSON candidato, falha permanente ou <see cref="ITransientIntegrationFailure"/>.</returns>
-    Task<Result<string>> ExecuteAsync(AgentRun run, CancellationToken cancellationToken = default);
+    /// <returns>Resultado da execução, sem prompt.</returns>
+    Task<AgentRunExecutionOutcome> ExecuteAsync(AgentRun run, CancellationToken cancellationToken = default);
 }

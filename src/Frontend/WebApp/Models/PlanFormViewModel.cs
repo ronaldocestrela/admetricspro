@@ -62,6 +62,30 @@ public sealed class PlanFormViewModel
     public decimal MonthlyAdSpendCap { get; set; } = 25_000.00m;
 
     /// <summary>
+    /// Teto mensal de tokens de linguagem dos agentes.
+    /// </summary>
+    [Range(0, int.MaxValue, ErrorMessage = "O teto mensal de tokens não pode ser negativo.")]
+    public int MonthlyLanguageTokens { get; set; } = 200_000;
+
+    /// <summary>
+    /// Teto mensal de imagens geradas pelos agentes.
+    /// </summary>
+    [Range(0, int.MaxValue, ErrorMessage = "O teto mensal de imagens não pode ser negativo.")]
+    public int MonthlyImages { get; set; } = 50;
+
+    /// <summary>
+    /// Teto mensal de segundos de vídeo gerados pelos agentes.
+    /// </summary>
+    [Range(0, int.MaxValue, ErrorMessage = "O teto mensal de segundos de vídeo não pode ser negativo.")]
+    public int MonthlyVideoSeconds { get; set; } = 300;
+
+    /// <summary>
+    /// Teto mensal de crawls de site dos agentes.
+    /// </summary>
+    [Range(0, int.MaxValue, ErrorMessage = "O teto mensal de crawls não pode ser negativo.")]
+    public int MonthlySiteCrawls { get; set; } = 20;
+
+    /// <summary>
     /// Liberação de identidade visual customizada (White-Label completo).
     /// </summary>
     public bool HasWhiteLabel { get; set; }

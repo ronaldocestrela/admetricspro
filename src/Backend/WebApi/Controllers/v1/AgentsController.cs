@@ -14,6 +14,9 @@ using Agents.Application.Status.Queries.GetAgentsModuleStatus;
 using Agents.Domain;
 using Agents.Domain.Dossiers;
 using Agents.Domain.Runs;
+using BuildingBlocks.Application.Messaging;
+using BuildingBlocks.Application.MultiTenancy;
+using BuildingBlocks.Application.Tenants.Queries.GetTenantAgentUsageCeilings;
 using BuildingBlocks.Domain.Primitives;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -33,16 +36,22 @@ public sealed class AgentsController : ControllerBase
 {
     private readonly ISender _sender;
     private readonly IAgentsProposalDecisionAudit _decisionAudit;
+    private readonly ITenantContextAccessor _tenants;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="AgentsController"/>.
     /// </summary>
     /// <param name="sender">Mediador in-memory MediatR.</param>
     /// <param name="decisionAudit">Auditoria da decisão humana, disparada pelo host após o commit.</param>
-    public AgentsController(ISender sender, IAgentsProposalDecisionAudit decisionAudit)
+    /// <param name="tenants">Tenant resolvido no pipeline HTTP, usado para ler os tetos do plano.</param>
+    public AgentsController(
+        ISender sender,
+        IAgentsProposalDecisionAudit decisionAudit,
+        ITenantContextAccessor tenants)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         _decisionAudit = decisionAudit ?? throw new ArgumentNullException(nameof(decisionAudit));
+        _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
     }
 
     /// <summary>
@@ -174,6 +183,18 @@ public sealed class AgentsController : ControllerBase
             return BadRequest(Result<EnqueueAgentRunDto>.Failure(AgentsErrors.IdempotencyKeyInvalid));
         }
 
+        var tenantId = _tenants.TenantContext?.TenantId;
+        if (tenantId is null || tenantId.Value == Guid.Empty)
+        {
+            return BadRequest(Result<EnqueueAgentRunDto>.Failure(MessagingErrors.TenantRequired));
+        }
+
+        var ceilings = await _sender.Send(new GetTenantAgentUsageCeilingsQuery(tenantId.Value), cancellationToken);
+        if (ceilings.IsFailure)
+        {
+            return Map(Result<EnqueueAgentRunDto>.Failure(ceilings.Error));
+        }
+
         var result = await _sender.Send(
             new EnqueueAgentRunCommand(
                 request.WorkspaceId,
@@ -181,7 +202,11 @@ public sealed class AgentsController : ControllerBase
                 request.InputHash,
                 request.CorrelationId is null || request.CorrelationId == Guid.Empty
                     ? Guid.NewGuid()
-                    : request.CorrelationId.Value),
+                    : request.CorrelationId.Value,
+                ceilings.Value.MonthlyLanguageTokens,
+                ceilings.Value.MonthlyImages,
+                ceilings.Value.MonthlyVideoSeconds,
+                ceilings.Value.MonthlySiteCrawls),
             cancellationToken);
 
         return Map(result);

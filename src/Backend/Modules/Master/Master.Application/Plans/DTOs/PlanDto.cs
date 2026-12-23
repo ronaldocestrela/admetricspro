@@ -16,6 +16,10 @@ namespace Master.Application.Plans.DTOs;
 /// <param name="HasCustomCname">Whether custom CNAME is enabled.</param>
 /// <param name="HasAiCopilot">Whether AI Copilot is enabled.</param>
 /// <param name="HasCrossNetworkAutomations">Whether cross-network automations are enabled.</param>
+/// <param name="MonthlyLanguageTokens">Monthly language-token ceiling for agents.</param>
+/// <param name="MonthlyImages">Monthly image ceiling for agents.</param>
+/// <param name="MonthlyVideoSeconds">Monthly video-seconds ceiling for agents.</param>
+/// <param name="MonthlySiteCrawls">Monthly site-crawl ceiling for agents.</param>
 /// <param name="IsActive">Whether the plan is active for new subscriptions.</param>
 /// <param name="CreatedAtUtc">Creation timestamp in UTC.</param>
 /// <param name="UpdatedAtUtc">Last update timestamp in UTC, if any.</param>
@@ -33,6 +37,10 @@ public sealed record PlanDto(
     bool HasCustomCname,
     bool HasAiCopilot,
     bool HasCrossNetworkAutomations,
+    int MonthlyLanguageTokens,
+    int MonthlyImages,
+    int MonthlyVideoSeconds,
+    int MonthlySiteCrawls,
     bool IsActive,
     DateTime CreatedAtUtc,
     DateTime? UpdatedAtUtc);
