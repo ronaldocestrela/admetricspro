@@ -290,5 +290,16 @@ public sealed class AgentsCurrentApprovedProposalEndpointTests : IClassFixture<W
                 _items.Where(proposal => proposal.WorkspaceId == workspaceId && proposal.Kind == kind));
             return Task.FromResult(current.IsSuccess ? current.Value : null);
         }
+
+        public Task<IReadOnlyList<AgentProposal>> ListPendingByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentProposal> pending = _items
+                .Where(proposal => proposal.WorkspaceId == workspaceId && proposal.Status == ProposalStatus.PendingApproval)
+                .ToList();
+            return Task.FromResult(pending);
+        }
     }
 }

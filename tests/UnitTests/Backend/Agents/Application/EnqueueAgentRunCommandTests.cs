@@ -812,6 +812,16 @@ public sealed class EnqueueAgentRunCommandTests
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(_items.Count(run => run.WorkspaceId == workspaceId));
         }
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<AgentRun>> ListByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentRun> listed = _items.Where(run => run.WorkspaceId == workspaceId).ToList();
+            return Task.FromResult(listed);
+        }
     }
 
     private sealed class InMemoryClientDossierRepository : IClientDossierRepository

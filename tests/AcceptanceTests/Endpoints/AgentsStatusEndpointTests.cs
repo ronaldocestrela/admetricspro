@@ -201,6 +201,11 @@ public sealed class AgentsStatusEndpointTests : IClassFixture<WebApplicationFact
 
         public Task<int> CountByWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
             Task.FromResult(0);
+
+        public Task<IReadOnlyList<AgentRun>> ListByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AgentRun>>([]);
     }
 
     private sealed class EmptyAgentProposalRepository : IAgentProposalRepository
@@ -234,5 +239,10 @@ public sealed class AgentsStatusEndpointTests : IClassFixture<WebApplicationFact
             AgentKind kind,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<AgentProposal?>(null);
+
+        public Task<IReadOnlyList<AgentProposal>> ListPendingByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AgentProposal>>([]);
     }
 }

@@ -223,6 +223,16 @@ public sealed class GetAgentRunQueryTests
         /// <inheritdoc />
         public Task<int> CountByWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
             Task.FromResult(_items.Count(run => run.WorkspaceId == workspaceId));
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<AgentRun>> ListByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentRun> listed = _items.Where(run => run.WorkspaceId == workspaceId).ToList();
+            return Task.FromResult(listed);
+        }
     }
 
     private sealed class InMemoryAgentProposalRepository : IAgentProposalRepository
@@ -290,6 +300,18 @@ public sealed class GetAgentRunQueryTests
             var current = AgentProposal.SelectCurrentApproved(
                 _items.Where(proposal => proposal.WorkspaceId == workspaceId && proposal.Kind == kind));
             return Task.FromResult(current.IsSuccess ? current.Value : null);
+        }
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<AgentProposal>> ListPendingByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentProposal> pending = _items
+                .Where(proposal => proposal.WorkspaceId == workspaceId && proposal.Status == ProposalStatus.PendingApproval)
+                .ToList();
+            return Task.FromResult(pending);
         }
     }
 }

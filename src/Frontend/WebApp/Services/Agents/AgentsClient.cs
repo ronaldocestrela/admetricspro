@@ -1,9 +1,14 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Agents.Application.Dossiers.DTOs;
+using Agents.Application.Handoffs.DTOs;
+using Agents.Application.Proposals.DTOs;
+using Agents.Application.Runs.DTOs;
 using Agents.Domain;
 using Agents.Domain.Dossiers;
+using Agents.Domain.Runs;
 using BuildingBlocks.Domain.Primitives;
 using WebApp.State;
 
@@ -30,7 +35,7 @@ public sealed class AgentsClient : IAgentsClient
     private readonly HttpClient _httpClient;
     private readonly ITenantStateProvider _tenantStateProvider;
     private readonly ITenantSessionStateProvider _session;
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
     /// <summary>
     /// Inicializa o cliente com a sessão do circuito Blazor.
@@ -135,6 +140,165 @@ public sealed class AgentsClient : IAgentsClient
             return Result<ClientDossierDto>.Failure(
                 Error.Failure(NetworkErrorCode, $"Erro de comunicação ao salvar o dossiê: {ex.Message}"));
         }
+    }
+
+    /// <inheritdoc />
+    public Task<Result<IReadOnlyList<AgentRunDto>>> ListAgentRunsAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default) =>
+        GetForWorkspaceAsync<IReadOnlyList<AgentRunDto>>(
+            workspaceId,
+            $"/api/v1/agents/runs?workspaceId={workspaceId}",
+            "Erro de comunicação ao listar as execuções",
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Result<IReadOnlyList<PendingAgentProposalDto>>> ListPendingProposalsAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default) =>
+        GetForWorkspaceAsync<IReadOnlyList<PendingAgentProposalDto>>(
+            workspaceId,
+            $"/api/v1/agents/proposals?workspaceId={workspaceId}",
+            "Erro de comunicação ao listar as propostas pendentes",
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Result<AgentHandoffsDto>> GetHandoffsAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default) =>
+        GetForWorkspaceAsync<AgentHandoffsDto>(
+            workspaceId,
+            $"/api/v1/agents/handoffs?workspaceId={workspaceId}",
+            "Erro de comunicação ao obter os handoffs",
+            cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<Result<EnqueueAgentRunDto>> EnqueueAgentRunAsync(
+        Guid workspaceId,
+        AgentKind agentKind,
+        string inputHash,
+        Guid? correlationId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return Result<EnqueueAgentRunDto>.Failure(AgentsErrors.WorkspaceRequired);
+        }
+
+        try
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agents/runs")
+            {
+                Content = JsonContent.Create(
+                    new
+                    {
+                        workspaceId,
+                        agentKind = agentKind.ToString(),
+                        inputHash,
+                        correlationId,
+                    },
+                    options: JsonOptions),
+            };
+            AppendTenantHeader(message);
+
+            using var response = await _httpClient.SendAsync(message, cancellationToken);
+            var result = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions, cancellationToken);
+
+            return result ?? Result<EnqueueAgentRunDto>.Failure(
+                Error.Failure(InvalidResponseCode, "Resposta inválida ao enfileirar a execução."));
+        }
+        catch (Exception ex)
+        {
+            return Result<EnqueueAgentRunDto>.Failure(
+                Error.Failure(NetworkErrorCode, $"Erro de comunicação ao enfileirar a execução: {ex.Message}"));
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<Result<AgentProposalDecisionDto>> ApproveProposalAsync(
+        Guid proposalId,
+        Guid workspaceId,
+        string? comment,
+        CancellationToken cancellationToken = default) =>
+        DecideProposalAsync(proposalId, workspaceId, "approve", comment, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Result<AgentProposalDecisionDto>> RejectProposalAsync(
+        Guid proposalId,
+        Guid workspaceId,
+        string? comment,
+        CancellationToken cancellationToken = default) =>
+        DecideProposalAsync(proposalId, workspaceId, "reject", comment, cancellationToken);
+
+    private async Task<Result<T>> GetForWorkspaceAsync<T>(
+        Guid workspaceId,
+        string path,
+        string networkFailurePrefix,
+        CancellationToken cancellationToken)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return Result<T>.Failure(AgentsErrors.WorkspaceRequired);
+        }
+
+        try
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Get, path);
+            AppendTenantHeader(message);
+
+            using var response = await _httpClient.SendAsync(message, cancellationToken);
+            var result = await response.Content.ReadFromJsonAsync<Result<T>>(JsonOptions, cancellationToken);
+
+            return result ?? Result<T>.Failure(
+                Error.Failure(InvalidResponseCode, "Resposta inválida ao consultar o módulo Agents."));
+        }
+        catch (Exception ex)
+        {
+            return Result<T>.Failure(
+                Error.Failure(NetworkErrorCode, $"{networkFailurePrefix}: {ex.Message}"));
+        }
+    }
+
+    private async Task<Result<AgentProposalDecisionDto>> DecideProposalAsync(
+        Guid proposalId,
+        Guid workspaceId,
+        string action,
+        string? comment,
+        CancellationToken cancellationToken)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return Result<AgentProposalDecisionDto>.Failure(AgentsErrors.WorkspaceRequired);
+        }
+
+        try
+        {
+            using var message = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"/api/v1/agents/proposals/{proposalId}:{action}?workspaceId={workspaceId}")
+            {
+                Content = JsonContent.Create(new { comment }, options: JsonOptions),
+            };
+            AppendTenantHeader(message);
+
+            using var response = await _httpClient.SendAsync(message, cancellationToken);
+            var result = await response.Content.ReadFromJsonAsync<Result<AgentProposalDecisionDto>>(JsonOptions, cancellationToken);
+
+            return result ?? Result<AgentProposalDecisionDto>.Failure(
+                Error.Failure(InvalidResponseCode, "Resposta inválida ao decidir a proposta."));
+        }
+        catch (Exception ex)
+        {
+            return Result<AgentProposalDecisionDto>.Failure(
+                Error.Failure(NetworkErrorCode, $"Erro de comunicação ao decidir a proposta: {ex.Message}"));
+        }
+    }
+
+    private static JsonSerializerOptions CreateJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+        return options;
     }
 
     private void AppendTenantHeader(HttpRequestMessage request)

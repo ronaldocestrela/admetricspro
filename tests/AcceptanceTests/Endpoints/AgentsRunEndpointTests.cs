@@ -530,6 +530,15 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(_items.Count(run => run.WorkspaceId == workspaceId));
         }
+
+        public Task<IReadOnlyList<AgentRun>> ListByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentRun> listed = _items.Where(run => run.WorkspaceId == workspaceId).ToList();
+            return Task.FromResult(listed);
+        }
     }
 
     private sealed class InMemoryAgentHandoffRepository : IAgentHandoffRepository

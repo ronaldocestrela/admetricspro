@@ -4,7 +4,7 @@
 
 O bounded context **Agents** é a plataforma compartilhada dos agentes de aquisição. Ele guarda dossiê, execução, proposta, aprovação, handoff e cota. Os donos atuais permanecem nos seus módulos: ideias, posts, imagens e vídeos em **SocialPublishing**; campanhas em **Integrations**; métricas em **Analytics**. Estratégia é agregado de Agents porque é o artefato que os outros agentes citam.
 
-O módulo persiste execução, proposta, decisão, dossiê e handoff no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha. A subfase 4.3 garante no máximo uma proposta `Approved` vigente por workspace e `AgentKind`: aprovar uma nova aposenta a anterior, e `GET /api/v1/agents/proposals/current` lê a vigente. A subfase 5.1 grava o handoff da estratégia aprovada e recusa `POST /api/v1/agents/runs` de `SocialIdeation` e dos kinds pagos sem handoff vigente. A subfase 5.2 expõe `GET /api/v1/agents/handoffs` com destinos elegíveis, bloqueados e stale. A consulta não enfileira corrida, não publica, não gera mídia e não cria campanha. A subfase 6.1 reserva a cota mensal do plano no enqueue, liquida ou libera no execute e recusa estouro com `Agents.QuotaExceeded` antes da outbox. A subfase 6.2 avalia `agents.studio` e a flag do kind no enqueue e no execute; kill switch `killswitch.agents.dispatch` impede publicar `agents.run.requested.v1` e falha a corrida com `Agents.DispatchKilled`; `killswitch.agents.paid-mutations` recusa escrita em Integrations e não impede a proposta.
+O módulo persiste execução, proposta, decisão, dossiê e handoff no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha. A subfase 4.3 garante no máximo uma proposta `Approved` vigente por workspace e `AgentKind`: aprovar uma nova aposenta a anterior, e `GET /api/v1/agents/proposals/current` lê a vigente. A subfase 5.1 grava o handoff da estratégia aprovada e recusa `POST /api/v1/agents/runs` de `SocialIdeation` e dos kinds pagos sem handoff vigente. A subfase 5.2 expõe `GET /api/v1/agents/handoffs` com destinos elegíveis, bloqueados e stale. A consulta não enfileira corrida, não publica, não gera mídia e não cria campanha. A subfase 6.1 reserva a cota mensal do plano no enqueue, liquida ou libera no execute e recusa estouro com `Agents.QuotaExceeded` antes da outbox. A subfase 6.2 avalia `agents.studio` e a flag do kind no enqueue e no execute; kill switch `killswitch.agents.dispatch` impede publicar `agents.run.requested.v1` e falha a corrida com `Agents.DispatchKilled`; `killswitch.agents.paid-mutations` recusa escrita em Integrations e não impede a proposta. A subfase 7.1 expõe `GET /api/v1/agents/runs` e `GET /api/v1/agents/proposals` e mostra dossiê, corridas, pendentes e handoffs em `/workspaces/{workspaceId}/agents`. Aprovar ou recusar na tela chama os `POST` da 4.2 e não publica, não gera mídia e não cria campanha. O acompanhamento contínuo da corrida (`Queued`/`Running`) fica na subfase 7.2.
 
 Stack e limites (detalhados no ADR 0055):
 
@@ -53,7 +53,7 @@ Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não la
 
 ## 4. Fora de escopo desta subfase
 
-- Estúdio Blazor: Fase 7. A tela do dossiê não lista histórico, corridas, aprovações nem handoffs. O acompanhamento da corrida no Blazor fica na Fase 7. Handoff de pacote de conteúdo para imagem/vídeo e de verba paga: roadmaps 02 e 03. `ImageGeneration` e `VideoGeneration` entram na tabela de reserva da 6.1; o gate genérico já os cobre. Auto-apply de mídia paga (`agents.paid.auto-apply`) nasce desligado e só é avaliado no roadmap 03.
+- Acompanhamento contínuo da corrida no Blazor: subfase 7.2. A tela do dossiê não lista histórico, corridas, aprovações nem handoffs. Handoff de pacote de conteúdo para imagem/vídeo e de verba paga: roadmaps 02 e 03. `ImageGeneration` e `VideoGeneration` entram na tabela de reserva da 6.1; o gate genérico já os cobre. Auto-apply de mídia paga (`agents.paid.auto-apply`) nasce desligado e só é avaliado no roadmap 03.
 - Crawl, relatório de SEO, relatório de GEO e texto de estratégia: roadmap 01.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
 - Criar, editar ou pausar campanha: roadmap 03.
@@ -545,7 +545,7 @@ A agência edita o briefing vigente no Blazor. O componente `ClientDossierForm` 
 | Rota | Quando |
 | :--- | :--- |
 | `/workspaces/{workspaceId}/agents/dossier` | Abre o dossiê daquele workspace e torna o workspace ativo na sessão. |
-| `/agents/dossier` | Atalho da barra lateral («Dossiê do cliente», depois de «Voz da marca»). Usa o workspace já selecionado. |
+| `/agents/dossier` | Atalho da barra lateral («Dossiê do cliente», depois de «Estúdio de agentes»). Usa o workspace já selecionado. |
 
 Sem workspace selecionado, a página pede a seleção na barra lateral e não monta o formulário.
 
@@ -950,3 +950,126 @@ Workspace sem linhas é estado válido: `200` com os cinco destinos em `blocked`
 | `Auth.Unauthorized` | 401 | JWT ausente ou inválido |
 | `Auth.Forbidden` | 403 | Sem `AgentsRead` ou fora da carteira |
 | `Agents.WorkspaceRequired` | 400 | `workspaceId` vazio |
+
+## 15. HTTP — listar execuções (Subfase 7.1)
+
+### `GET /api/v1/agents/runs`
+
+- **Autenticação:** esquema `Tenant` (JWT).
+- **Autorização:** `TenantPermission.AgentsRead` (`agents.read`), com carteira quando o papel exige. A consulta declara a permissão com o atributo de `BuildingBlocks.Application`.
+- **Query:** `workspaceId` (GUID obrigatório). Vazio devolve `Agents.WorkspaceRequired` no controller e no handler.
+
+Workspace sem linhas é estado válido: `200` com lista vazia. A ordem é `QueuedAtUtc` descendente e, no empate, `RunId` descendente. O corpo de sucesso é `Result<IReadOnlyList<AgentRunDto>>`. Cada item reusa o snapshot da subfase 3.3: sem prompt, sem `payloadJson` e sem resposta crua do modelo. Sem paginação nesta subfase.
+
+#### Exemplo de resposta (`200 OK`)
+
+```json
+{
+  "isSuccess": true,
+  "isFailure": false,
+  "error": { "code": "", "description": "", "type": 0 },
+  "value": [
+    {
+      "runId": "3f1c2a4e-8b7d-4e1a-9c2f-6d5e4b3a2910",
+      "workspaceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "agentKind": "Seo",
+      "status": "Queued",
+      "attempt": 1,
+      "failureCode": null,
+      "failureDescription": null,
+      "inputHash": "studio-v1",
+      "idempotencyKey": "7c9e6679-7425-40de-944b-e07fc1f90ae7:Seo:studio-v1",
+      "correlationId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+      "queuedAtUtc": "2026-12-20T20:00:00Z",
+      "proposalId": null
+    }
+  ]
+}
+```
+
+| Código | HTTP | Quando |
+| :--- | :---: | :--- |
+| `Auth.Unauthorized` | 401 | JWT ausente ou inválido |
+| `Auth.Forbidden` | 403 | Sem `AgentsRead` ou fora da carteira |
+| `Agents.WorkspaceRequired` | 400 | `workspaceId` vazio |
+
+## 16. HTTP — listar propostas pendentes (Subfase 7.1)
+
+### `GET /api/v1/agents/proposals`
+
+- **Autenticação:** esquema `Tenant` (JWT).
+- **Autorização:** `TenantPermission.AgentsRead` (`agents.read`), com carteira quando o papel exige. A consulta declara a permissão com o atributo de `BuildingBlocks.Application`.
+- **Query:** `workspaceId` (GUID obrigatório). Vazio devolve `Agents.WorkspaceRequired`.
+
+Só entram propostas `PendingApproval` daquele workspace. A ordem é `Version` descendente e, no empate, `ProposalId` descendente. Aprovada, recusada ou substituída não entra. O corpo de sucesso é `Result<IReadOnlyList<PendingAgentProposalDto>>` e inclui `payloadJson` do gate, para a pessoa revisar antes de decidir. Não inclui prompt, resposta crua nem decisão. Sem paginação nesta subfase. A rota de coleção não colide com `GET /proposals/current`.
+
+#### Exemplo de resposta (`200 OK`)
+
+```json
+{
+  "isSuccess": true,
+  "isFailure": false,
+  "error": { "code": "", "description": "", "type": 0 },
+  "value": [
+    {
+      "proposalId": "a1b2c3d4-e5f6-4789-abcd-ef0123456789",
+      "workspaceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "agentKind": "Seo",
+      "runId": "3f1c2a4e-8b7d-4e1a-9c2f-6d5e4b3a2910",
+      "version": 1,
+      "status": "PendingApproval",
+      "payloadJson": "{\"schema\":\"agents.fake.v1\"}"
+    }
+  ]
+}
+```
+
+| Código | HTTP | Quando |
+| :--- | :---: | :--- |
+| `Auth.Unauthorized` | 401 | JWT ausente ou inválido |
+| `Auth.Forbidden` | 403 | Sem `AgentsRead` ou fora da carteira |
+| `Agents.WorkspaceRequired` | 400 | `workspaceId` vazio |
+
+## 17. UI — estúdio de agentes (Subfase 7.1)
+
+A agência opera dossiê, corridas, propostas pendentes e handoffs no Blazor. A página `AgentStudioPage` fala só com `IAgentsClient`, que chama a Web API. Não há `DbContext`, MediatR de persistência, SDK de modelo nem storage no frontend. A edição do briefing continua na tela da subfase 2.3.
+
+| Rota | Quando |
+| :--- | :--- |
+| `/workspaces/{workspaceId}/agents` | Abre o estúdio daquele workspace e torna o workspace ativo na sessão. |
+| `/agents` | Atalho da barra lateral («Estúdio de agentes», antes de «Dossiê do cliente»). Usa o workspace já selecionado. |
+
+Sem workspace selecionado, a página pede a seleção na barra lateral e não consulta a API.
+
+### Fluxo
+
+1. Lê o dossiê vigente, a lista de corridas, as pendentes e os handoffs.
+2. Sem dossiê (`Agents.DossierNotFound`), mostra o estado vazio e o atalho para `/workspaces/{workspaceId}/agents/dossier`. O botão enfileirar fica desligado.
+3. Com dossiê, o resumo mostra oferta, URL, ICP e versão, com link para editar.
+4. Enfileirar envia `POST /api/v1/agents/runs` com o kind escolhido e `inputHash` `studio-v{versão}` (o hífen evita o separador `:` recusado pela chave idempotente). Depois recarrega as listas. Não há polling nesta subfase.
+5. Cada pendente mostra o JSON do gate, um campo de comentário e os botões aprovar e recusar. Recusa sem comentário não chama a API. Aprovar e recusar chamam os `POST` da 4.2 e recarregam. Aprovar não publica, não gera mídia e não cria campanha.
+6. Handoffs aparecem em elegíveis, bloqueados e stale.
+
+### Estados
+
+| Estado | O que a tela faz |
+| :--- | :--- |
+| Dossiê ausente | Alerta e link para o formulário. Listas ainda carregam. |
+| Sem corridas ou sem pendentes | Texto de lista vazia. |
+| Carga, enqueue ou decisão com falha | Alerta com o código estável e a descrição, inclusive `Agents.QuotaExceeded`, `Agents.HandoffStale`, `Agents.AgentDisabled` e `Auth.Forbidden`. |
+| Recusa sem comentário | Alerta local. A API não é chamada. |
+
+### Permissões por ação
+
+A tela não replica a matriz de papéis. Os botões ficam visíveis; a API devolve `Auth.Forbidden` quando falta permissão.
+
+| Ação | Permissão |
+| :--- | :--- |
+| Abrir o estúdio, ler dossiê, corridas, pendentes e handoffs | `agents.read` |
+| Enfileirar corrida | `agents.runs.write` |
+| Aprovar ou recusar proposta | `agents.proposal.decide` |
+| Gravar dossiê | `agents.dossier.write` (somente na rota do formulário) |
+
+### Erros de borda do cliente HTTP
+
+Os mesmos da subfase 2.3: `Agents.InvalidResponse`, `Agents.NetworkError` e `Agents.WorkspaceRequired` quando o workspace é vazio.

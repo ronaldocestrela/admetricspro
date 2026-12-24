@@ -138,6 +138,66 @@ public sealed class AgentRepositoryTests(SqlServerFixture fixture)
     }
 
     /// <summary>
+    /// Lista as execuções do workspace e ignora outro workspace do mesmo tenant.
+    /// </summary>
+    [Fact]
+    public async Task RunRepository_Should_ListByWorkspace()
+    {
+        var tenantId = Guid.NewGuid();
+        var connectionString = await CreateMigratedDatabaseAsync(tenantId);
+        await using var scope = OpenScope(connectionString, tenantId);
+
+        var workspaceId = Guid.NewGuid();
+        var otherWorkspaceId = Guid.NewGuid();
+        var first = AgentRun.Queue(workspaceId, AgentKind.Seo, "list-a", Guid.NewGuid()).Value;
+        var second = AgentRun.Queue(workspaceId, AgentKind.Geo, "list-b", Guid.NewGuid()).Value;
+        var other = AgentRun.Queue(otherWorkspaceId, AgentKind.Seo, "list-other", Guid.NewGuid()).Value;
+
+        await scope.Runs.AddAsync(first, CancellationToken.None);
+        await scope.Runs.AddAsync(second, CancellationToken.None);
+        await scope.Runs.AddAsync(other, CancellationToken.None);
+        await scope.UnitOfWork.CommitAsync(CancellationToken.None);
+
+        var listed = await scope.Runs.ListByWorkspaceAsync(workspaceId, CancellationToken.None);
+        listed.Should().HaveCount(2);
+        listed.Should().Contain(item => item.Id == first.Id);
+        listed.Should().Contain(item => item.Id == second.Id);
+        listed.Should().NotContain(item => item.WorkspaceId == otherWorkspaceId);
+
+        (await scope.Runs.ListByWorkspaceAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Lista só propostas pendentes do workspace e ignora aprovadas e outro workspace.
+    /// </summary>
+    [Fact]
+    public async Task ProposalRepository_Should_ListPendingByWorkspace()
+    {
+        var tenantId = Guid.NewGuid();
+        var connectionString = await CreateMigratedDatabaseAsync(tenantId);
+        await using var scope = OpenScope(connectionString, tenantId);
+
+        var workspaceId = Guid.NewGuid();
+        var otherWorkspaceId = Guid.NewGuid();
+        var pending = AgentProposal.Create(workspaceId, AgentKind.Seo, Guid.NewGuid(), """{"pending":true}""").Value;
+        var approved = AgentProposal.Create(workspaceId, AgentKind.Geo, Guid.NewGuid(), """{"ok":true}""").Value;
+        approved.Approve(Guid.NewGuid(), DateTime.UtcNow, null).IsSuccess.Should().BeTrue();
+        var other = AgentProposal.Create(otherWorkspaceId, AgentKind.Seo, Guid.NewGuid(), """{"other":true}""").Value;
+
+        await scope.Proposals.AddAsync(pending, CancellationToken.None);
+        await scope.Proposals.AddAsync(approved, CancellationToken.None);
+        await scope.Proposals.AddAsync(other, CancellationToken.None);
+        await scope.UnitOfWork.CommitAsync(CancellationToken.None);
+
+        var listed = await scope.Proposals.ListPendingByWorkspaceAsync(workspaceId, CancellationToken.None);
+        listed.Should().ContainSingle(item => item.Id == pending.Id);
+        listed.Should().NotContain(item => item.Id == approved.Id);
+        listed.Should().NotContain(item => item.WorkspaceId == otherWorkspaceId);
+
+        (await scope.Proposals.ListPendingByWorkspaceAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeEmpty();
+    }
+
+    /// <summary>
     /// Lê a aprovada vigente e impede duas Approved do mesmo workspace e kind.
     /// </summary>
     [Fact]
@@ -284,6 +344,8 @@ public sealed class AgentRepositoryTests(SqlServerFixture fixture)
             Guid.NewGuid(),
             AgentKind.Seo,
             canceled));
+        await AssertCanceledAsync(() => runs.ListByWorkspaceAsync(Guid.NewGuid(), canceled));
+        await AssertCanceledAsync(() => proposals.ListPendingByWorkspaceAsync(Guid.NewGuid(), canceled));
         await AssertCanceledAsync(() => unitOfWork.CommitAsync(canceled));
 
         resolver.WasCalled.Should().BeFalse();

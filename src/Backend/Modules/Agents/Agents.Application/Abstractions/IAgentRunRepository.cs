@@ -52,4 +52,14 @@ public interface IAgentRunRepository
     /// <param name="cancellationToken">Token de cancelamento.</param>
     /// <returns>Quantidade de execuções do workspace.</returns>
     Task<int> CountByWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lista as execuções persistidas de um workspace.
+    /// </summary>
+    /// <param name="workspaceId">Identificador do workspace.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>As execuções do workspace, sem ordem garantida.</returns>
+    Task<IReadOnlyList<AgentRun>> ListByWorkspaceAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default);
 }

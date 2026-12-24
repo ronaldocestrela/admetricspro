@@ -82,6 +82,19 @@ public sealed class AgentRunRepository : IAgentRunRepository
             .CountAsync(run => run.WorkspaceId == workspaceId, cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<AgentRun>> ListByWorkspaceAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await RequireContextAsync(cancellationToken);
+        return await context.AgentRuns
+            .AsNoTracking()
+            .Where(run => run.WorkspaceId == workspaceId)
+            .ToListAsync(cancellationToken);
+    }
+
     private async Task<AgentsDbContext> RequireContextAsync(CancellationToken cancellationToken)
     {
         var contextResult = await _contextAccessor.GetDbContextAsync(cancellationToken);

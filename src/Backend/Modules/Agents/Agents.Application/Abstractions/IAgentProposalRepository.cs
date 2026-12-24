@@ -75,4 +75,14 @@ public interface IAgentProposalRepository
         Guid workspaceId,
         AgentKind kind,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lista as propostas <see cref="ProposalStatus.PendingApproval"/> de um workspace.
+    /// </summary>
+    /// <param name="workspaceId">Identificador do workspace.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>As pendentes do workspace, sem ordem garantida.</returns>
+    Task<IReadOnlyList<AgentProposal>> ListPendingByWorkspaceAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default);
 }

@@ -6,9 +6,11 @@ using Agents.Application.Handoffs.Queries.GetAgentHandoffs;
 using Agents.Application.Proposals.Commands.DecideAgentProposal;
 using Agents.Application.Proposals.DTOs;
 using Agents.Application.Proposals.Queries.GetCurrentApprovedProposal;
+using Agents.Application.Proposals.Queries.ListPendingAgentProposals;
 using Agents.Application.Runs.Commands.EnqueueAgentRun;
 using Agents.Application.Runs.DTOs;
 using Agents.Application.Runs.Queries.GetAgentRun;
+using Agents.Application.Runs.Queries.ListAgentRuns;
 using Agents.Application.Status.DTOs;
 using Agents.Application.Status.Queries.GetAgentsModuleStatus;
 using Agents.Domain;
@@ -213,6 +215,31 @@ public sealed class AgentsController : ControllerBase
     }
 
     /// <summary>
+    /// Lista as execuções do workspace, da mais recente para a mais antiga.
+    /// </summary>
+    /// <param name="workspaceId">Workspace esperado. Vazio devolve <c>Agents.WorkspaceRequired</c>.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Os snapshots das execuções, ou falha de contrato ou autorização.</returns>
+    [HttpGet("runs")]
+    [EndpointSummary("Lista as execuções de agente de um workspace")]
+    [ProducesResponseType(typeof(Result<IReadOnlyList<AgentRunDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<IReadOnlyList<AgentRunDto>>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<IReadOnlyList<AgentRunDto>>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<IReadOnlyList<AgentRunDto>>), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<Result<IReadOnlyList<AgentRunDto>>>> ListRuns(
+        [FromQuery] Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<IReadOnlyList<AgentRunDto>>.Failure(AgentsErrors.WorkspaceRequired));
+        }
+
+        var result = await _sender.Send(new ListAgentRunsQuery(workspaceId), cancellationToken);
+        return Map(result);
+    }
+
+    /// <summary>
     /// Obtém o snapshot de uma execução no workspace informado.
     /// </summary>
     /// <param name="runId">Identificador da execução.</param>
@@ -242,6 +269,31 @@ public sealed class AgentsController : ControllerBase
         }
 
         var result = await _sender.Send(new GetAgentRunQuery(runId, workspaceId), cancellationToken);
+        return Map(result);
+    }
+
+    /// <summary>
+    /// Lista as propostas pendentes de aprovação do workspace.
+    /// </summary>
+    /// <param name="workspaceId">Workspace esperado. Vazio devolve <c>Agents.WorkspaceRequired</c>.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>As pendentes com o JSON do gate, ou falha de contrato ou autorização.</returns>
+    [HttpGet("proposals")]
+    [EndpointSummary("Lista as propostas pendentes de aprovação de um workspace")]
+    [ProducesResponseType(typeof(Result<IReadOnlyList<PendingAgentProposalDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<IReadOnlyList<PendingAgentProposalDto>>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<IReadOnlyList<PendingAgentProposalDto>>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<IReadOnlyList<PendingAgentProposalDto>>), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<Result<IReadOnlyList<PendingAgentProposalDto>>>> ListPendingProposals(
+        [FromQuery] Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<IReadOnlyList<PendingAgentProposalDto>>.Failure(AgentsErrors.WorkspaceRequired));
+        }
+
+        var result = await _sender.Send(new ListPendingAgentProposalsQuery(workspaceId), cancellationToken);
         return Map(result);
     }
 

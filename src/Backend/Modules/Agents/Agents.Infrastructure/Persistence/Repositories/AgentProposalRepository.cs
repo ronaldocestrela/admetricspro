@@ -147,6 +147,21 @@ public sealed class AgentProposalRepository : IAgentProposalRepository
         return current.IsSuccess ? current.Value : null;
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<AgentProposal>> ListPendingByWorkspaceAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await RequireContextAsync(cancellationToken);
+        return await context.AgentProposals
+            .AsNoTracking()
+            .Where(proposal =>
+                proposal.WorkspaceId == workspaceId
+                && proposal.Status == ProposalStatus.PendingApproval)
+            .ToListAsync(cancellationToken);
+    }
+
     private async Task<AgentsDbContext> RequireContextAsync(CancellationToken cancellationToken)
     {
         var contextResult = await _contextAccessor.GetDbContextAsync(cancellationToken);

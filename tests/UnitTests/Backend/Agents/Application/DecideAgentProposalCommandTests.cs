@@ -534,6 +534,18 @@ public sealed class DecideAgentProposalCommandTests
                 _items.Where(proposal => proposal.WorkspaceId == workspaceId && proposal.Kind == kind));
             return Task.FromResult(current.IsSuccess ? current.Value : null);
         }
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<AgentProposal>> ListPendingByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AgentProposal> pending = _items
+                .Where(proposal => proposal.WorkspaceId == workspaceId && proposal.Status == ProposalStatus.PendingApproval)
+                .ToList();
+            return Task.FromResult(pending);
+        }
     }
 
     private sealed class InMemoryClientDossierRepository : IClientDossierRepository

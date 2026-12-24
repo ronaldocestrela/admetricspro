@@ -1,11 +1,15 @@
-using Agents.Domain.Dossiers;
 using Agents.Application.Dossiers.DTOs;
+using Agents.Application.Handoffs.DTOs;
+using Agents.Application.Proposals.DTOs;
+using Agents.Application.Runs.DTOs;
+using Agents.Domain.Dossiers;
+using Agents.Domain.Runs;
 using BuildingBlocks.Domain.Primitives;
 
 namespace WebApp.Services.Agents;
 
 /// <summary>
-/// Cliente HTTP do módulo Agents. Nesta fase lê e grava o dossiê vigente do workspace.
+/// Cliente HTTP do módulo Agents. Lê e grava o dossiê, lista corridas e propostas, consulta handoffs, enfileira e decide.
 /// </summary>
 public interface IAgentsClient
 {
@@ -47,5 +51,79 @@ public interface IAgentsClient
         IReadOnlyList<string> forbiddenTerms,
         IReadOnlyList<string> competitors,
         IReadOnlyList<string> disallowedClaims,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lista as execuções do workspace, da mais recente para a mais antiga.
+    /// </summary>
+    /// <param name="workspaceId">Workspace dono das corridas.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Os snapshots ou falha semântica.</returns>
+    Task<Result<IReadOnlyList<AgentRunDto>>> ListAgentRunsAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lista as propostas pendentes de aprovação do workspace.
+    /// </summary>
+    /// <param name="workspaceId">Workspace dono das propostas.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>As pendentes com o JSON do gate, ou falha semântica.</returns>
+    Task<Result<IReadOnlyList<PendingAgentProposalDto>>> ListPendingProposalsAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lista os destinos de handoff elegíveis, bloqueados e stale.
+    /// </summary>
+    /// <param name="workspaceId">Workspace consultado.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A classificação da UI ou falha semântica.</returns>
+    Task<Result<AgentHandoffsDto>> GetHandoffsAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Enfileira uma execução. Não envia teto de cota nem flag.
+    /// </summary>
+    /// <param name="workspaceId">Workspace da corrida.</param>
+    /// <param name="agentKind">Tipo de agente.</param>
+    /// <param name="inputHash">Hash opaco da entrada.</param>
+    /// <param name="correlationId">Correlação opcional.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>O identificador e o status, ou falha semântica inclusive <c>Agents.QuotaExceeded</c>.</returns>
+    Task<Result<EnqueueAgentRunDto>> EnqueueAgentRunAsync(
+        Guid workspaceId,
+        AgentKind agentKind,
+        string inputHash,
+        Guid? correlationId = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Aprova uma proposta pendente. Não publica, não gera mídia e não cria campanha.
+    /// </summary>
+    /// <param name="proposalId">Identificador da proposta.</param>
+    /// <param name="workspaceId">Workspace esperado.</param>
+    /// <param name="comment">Comentário opcional.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A decisão gravada ou falha semântica.</returns>
+    Task<Result<AgentProposalDecisionDto>> ApproveProposalAsync(
+        Guid proposalId,
+        Guid workspaceId,
+        string? comment,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Recusa uma proposta pendente. O comentário é obrigatório no servidor.
+    /// </summary>
+    /// <param name="proposalId">Identificador da proposta.</param>
+    /// <param name="workspaceId">Workspace esperado.</param>
+    /// <param name="comment">Comentário da recusa.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A decisão gravada ou falha semântica.</returns>
+    Task<Result<AgentProposalDecisionDto>> RejectProposalAsync(
+        Guid proposalId,
+        Guid workspaceId,
+        string? comment,
         CancellationToken cancellationToken = default);
 }
