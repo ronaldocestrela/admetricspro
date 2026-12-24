@@ -234,6 +234,7 @@ public abstract class BunitTestBase : BunitContext
             NSubstitute.Arg.Any<CancellationToken>())
             .Returns(BuildingBlocks.Domain.Primitives.Result<Analytics.Application.Dashboard.DTOs.ExecutiveDashboardDto>.Success(defaultDashboard));
 
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<ITenantStateProvider>(TenantStateProvider);
         Services.AddSingleton<ITenantSessionStateProvider>(TenantSessionStateProvider);
         Services.AddSingleton<IBrowserStorageService>(BrowserStorageService);

@@ -100,6 +100,44 @@ public sealed class AgentStudioPageTests : BunitTestBase
     }
 
     /// <summary>
+    /// Lista vazia não monta o painel de acompanhamento.
+    /// </summary>
+    [Fact]
+    public void Page_WhenNoRuns_ShouldKeepEmptyStateWithoutStatusPanel()
+    {
+        var workspaceId = Guid.NewGuid();
+        ArrangeStudio(workspaceId);
+
+        var cut = Render<AgentStudioPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='agent-studio-runs-empty']").Should().NotBeNull();
+            cut.FindAll("[data-testid='agent-run-status']").Count.Should().Be(0);
+        });
+        _agentsClient.DidNotReceiveWithAnyArgs().GetAgentRunAsync(default, default, default);
+    }
+
+    /// <summary>
+    /// Corrida <c>Queued</c> monta o painel e consulta o <c>GET</c> da execução.
+    /// </summary>
+    [Fact]
+    public void Page_WhenQueuedRun_ShouldMountStatusPanelAndGetRun()
+    {
+        var workspaceId = Guid.NewGuid();
+        var queued = SampleRun(workspaceId, AgentRunStatus.Queued, null);
+        ArrangeStudio(workspaceId, runs: [queued]);
+
+        var cut = Render<AgentStudioPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='agent-run-status']").Should().NotBeNull();
+            _agentsClient.Received().GetAgentRunAsync(queued.RunId, workspaceId, Arg.Any<CancellationToken>());
+        });
+    }
+
+    /// <summary>
     /// Proposta pendente mostra aprovar e recusar.
     /// </summary>
     [Fact]
@@ -274,8 +312,14 @@ public sealed class AgentStudioPageTests : BunitTestBase
                 .Returns(Task.FromResult(Result<ClientDossierDto>.Success(SampleDossier(workspaceId))));
         }
 
+        var listed = runs ?? [];
         _agentsClient.ListAgentRunsAsync(workspaceId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(Result<IReadOnlyList<AgentRunDto>>.Success(runs ?? [])));
+            .Returns(Task.FromResult(Result<IReadOnlyList<AgentRunDto>>.Success(listed)));
+        foreach (var run in listed)
+        {
+            _agentsClient.GetAgentRunAsync(run.RunId, workspaceId, Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult(Result<AgentRunDto>.Success(run)));
+        }
         _agentsClient.ListPendingProposalsAsync(workspaceId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<IReadOnlyList<PendingAgentProposalDto>>.Success(pending ?? [])));
         _agentsClient.GetHandoffsAsync(workspaceId, Arg.Any<CancellationToken>())

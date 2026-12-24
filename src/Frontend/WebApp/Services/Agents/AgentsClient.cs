@@ -153,6 +153,24 @@ public sealed class AgentsClient : IAgentsClient
             cancellationToken);
 
     /// <inheritdoc />
+    public Task<Result<AgentRunDto>> GetAgentRunAsync(
+        Guid runId,
+        Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (runId == Guid.Empty)
+        {
+            return Task.FromResult(Result<AgentRunDto>.Failure(AgentsErrors.RunNotFound));
+        }
+
+        return GetForWorkspaceAsync<AgentRunDto>(
+            workspaceId,
+            $"/api/v1/agents/runs/{runId}?workspaceId={workspaceId}",
+            "Erro de comunicação ao obter a execução",
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
     public Task<Result<IReadOnlyList<PendingAgentProposalDto>>> ListPendingProposalsAsync(
         Guid workspaceId,
         CancellationToken cancellationToken = default) =>

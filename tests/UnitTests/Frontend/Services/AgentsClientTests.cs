@@ -260,6 +260,87 @@ public sealed class AgentsClientTests
     }
 
     /// <summary>
+    /// GET consulta o snapshot da corrida com tenant e bearer.
+    /// </summary>
+    [Fact]
+    public async Task GetAgentRunAsync_ShouldSendTenantHeaderAndDeserializeResult()
+    {
+        var workspaceId = Guid.NewGuid();
+        var run = SampleRun(workspaceId);
+        string? capturedTenant = null;
+        var handler = new TestHttpMessageHandler((request, _) =>
+        {
+            request.Method.Should().Be(HttpMethod.Get);
+            request.RequestUri!.PathAndQuery.Should().Be($"/api/v1/agents/runs/{run.RunId}?workspaceId={workspaceId}");
+            request.Headers.TryGetValues("X-Tenant-Id", out var values).Should().BeTrue();
+            capturedTenant = values!.First();
+            request.Headers.Authorization!.Parameter.Should().Be("token-dossie");
+            return Json(Result<AgentRunDto>.Success(run));
+        });
+
+        var result = await CreateClient(handler).GetAgentRunAsync(run.RunId, workspaceId);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.RunId.Should().Be(run.RunId);
+        result.Value.Status.Should().Be(AgentRunStatus.Queued);
+        capturedTenant.Should().Be(_tenantId.ToString());
+    }
+
+    /// <summary>
+    /// Identificadores vazios falham antes de abrir a rede.
+    /// </summary>
+    [Fact]
+    public async Task GetAgentRunAsync_WhenIdsAreEmpty_ShouldFailBeforeHttp()
+    {
+        var called = false;
+        var handler = new TestHttpMessageHandler((_, _) =>
+        {
+            called = true;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        var client = CreateClient(handler);
+
+        var emptyWorkspace = await client.GetAgentRunAsync(Guid.NewGuid(), Guid.Empty);
+        var emptyRun = await client.GetAgentRunAsync(Guid.Empty, Guid.NewGuid());
+
+        called.Should().BeFalse();
+        emptyWorkspace.Error.Code.Should().Be(AgentsErrors.WorkspaceRequired.Code);
+        emptyRun.Error.Code.Should().Be(AgentsErrors.RunNotFound.Code);
+    }
+
+    /// <summary>
+    /// Corpo JSON nulo na consulta da corrida vira falha de borda, sem lançar.
+    /// </summary>
+    [Fact]
+    public async Task GetAgentRunAsync_WhenBodyIsNull_ShouldReturnInvalidResponse()
+    {
+        var handler = new TestHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("null", System.Text.Encoding.UTF8, "application/json"),
+        });
+
+        var result = await CreateClient(handler).GetAgentRunAsync(Guid.NewGuid(), Guid.NewGuid());
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Agents.InvalidResponse");
+    }
+
+    /// <summary>
+    /// Falha de transporte na consulta da corrida vira código de borda, sem lançar.
+    /// </summary>
+    [Fact]
+    public async Task GetAgentRunAsync_WhenTransportFails_ShouldReturnNetworkError()
+    {
+        var handler = new TestHttpMessageHandler((_, _) => throw new HttpRequestException("offline"));
+
+        var result = await CreateClient(handler).GetAgentRunAsync(Guid.NewGuid(), Guid.NewGuid());
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Agents.NetworkError");
+        result.Error.Description.Should().Contain("offline");
+    }
+
+    /// <summary>
     /// GET lista as propostas pendentes do workspace.
     /// </summary>
     [Fact]
@@ -420,6 +501,7 @@ public sealed class AgentsClientTests
         var client = CreateClient(handler);
 
         var runs = await client.ListAgentRunsAsync(Guid.Empty);
+        var run = await client.GetAgentRunAsync(Guid.NewGuid(), Guid.Empty);
         var proposals = await client.ListPendingProposalsAsync(Guid.Empty);
         var handoffs = await client.GetHandoffsAsync(Guid.Empty);
         var enqueue = await client.EnqueueAgentRunAsync(Guid.Empty, AgentKind.Seo, "studio:1");
@@ -428,6 +510,7 @@ public sealed class AgentsClientTests
 
         called.Should().BeFalse();
         runs.Error.Code.Should().Be(AgentsErrors.WorkspaceRequired.Code);
+        run.Error.Code.Should().Be(AgentsErrors.WorkspaceRequired.Code);
         proposals.Error.Code.Should().Be(AgentsErrors.WorkspaceRequired.Code);
         handoffs.Error.Code.Should().Be(AgentsErrors.WorkspaceRequired.Code);
         enqueue.Error.Code.Should().Be(AgentsErrors.WorkspaceRequired.Code);

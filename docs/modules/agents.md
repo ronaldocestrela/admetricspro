@@ -4,7 +4,7 @@
 
 O bounded context **Agents** é a plataforma compartilhada dos agentes de aquisição. Ele guarda dossiê, execução, proposta, aprovação, handoff e cota. Os donos atuais permanecem nos seus módulos: ideias, posts, imagens e vídeos em **SocialPublishing**; campanhas em **Integrations**; métricas em **Analytics**. Estratégia é agregado de Agents porque é o artefato que os outros agentes citam.
 
-O módulo persiste execução, proposta, decisão, dossiê e handoff no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha. A subfase 4.3 garante no máximo uma proposta `Approved` vigente por workspace e `AgentKind`: aprovar uma nova aposenta a anterior, e `GET /api/v1/agents/proposals/current` lê a vigente. A subfase 5.1 grava o handoff da estratégia aprovada e recusa `POST /api/v1/agents/runs` de `SocialIdeation` e dos kinds pagos sem handoff vigente. A subfase 5.2 expõe `GET /api/v1/agents/handoffs` com destinos elegíveis, bloqueados e stale. A consulta não enfileira corrida, não publica, não gera mídia e não cria campanha. A subfase 6.1 reserva a cota mensal do plano no enqueue, liquida ou libera no execute e recusa estouro com `Agents.QuotaExceeded` antes da outbox. A subfase 6.2 avalia `agents.studio` e a flag do kind no enqueue e no execute; kill switch `killswitch.agents.dispatch` impede publicar `agents.run.requested.v1` e falha a corrida com `Agents.DispatchKilled`; `killswitch.agents.paid-mutations` recusa escrita em Integrations e não impede a proposta. A subfase 7.1 expõe `GET /api/v1/agents/runs` e `GET /api/v1/agents/proposals` e mostra dossiê, corridas, pendentes e handoffs em `/workspaces/{workspaceId}/agents`. Aprovar ou recusar na tela chama os `POST` da 4.2 e não publica, não gera mídia e não cria campanha. O acompanhamento contínuo da corrida (`Queued`/`Running`) fica na subfase 7.2.
+O módulo persiste execução, proposta, decisão, dossiê e handoff no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha. A subfase 4.3 garante no máximo uma proposta `Approved` vigente por workspace e `AgentKind`: aprovar uma nova aposenta a anterior, e `GET /api/v1/agents/proposals/current` lê a vigente. A subfase 5.1 grava o handoff da estratégia aprovada e recusa `POST /api/v1/agents/runs` de `SocialIdeation` e dos kinds pagos sem handoff vigente. A subfase 5.2 expõe `GET /api/v1/agents/handoffs` com destinos elegíveis, bloqueados e stale. A consulta não enfileira corrida, não publica, não gera mídia e não cria campanha. A subfase 6.1 reserva a cota mensal do plano no enqueue, liquida ou libera no execute e recusa estouro com `Agents.QuotaExceeded` antes da outbox. A subfase 6.2 avalia `agents.studio` e a flag do kind no enqueue e no execute; kill switch `killswitch.agents.dispatch` impede publicar `agents.run.requested.v1` e falha a corrida com `Agents.DispatchKilled`; `killswitch.agents.paid-mutations` recusa escrita em Integrations e não impede a proposta. A subfase 7.1 expõe `GET /api/v1/agents/runs` e `GET /api/v1/agents/proposals` e mostra dossiê, corridas, pendentes e handoffs em `/workspaces/{workspaceId}/agents`. Aprovar ou recusar na tela chama os `POST` da 4.2 e não publica, não gera mídia e não cria campanha. A subfase 7.2 acompanha cada corrida `Queued` ou `Running` com `GET /api/v1/agents/runs/{runId}` a cada 2 segundos e para em `Succeeded` ou `Failed`.
 
 Stack e limites (detalhados no ADR 0055):
 
@@ -53,7 +53,7 @@ Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não la
 
 ## 4. Fora de escopo desta subfase
 
-- Acompanhamento contínuo da corrida no Blazor: subfase 7.2. A tela do dossiê não lista histórico, corridas, aprovações nem handoffs. Handoff de pacote de conteúdo para imagem/vídeo e de verba paga: roadmaps 02 e 03. `ImageGeneration` e `VideoGeneration` entram na tabela de reserva da 6.1; o gate genérico já os cobre. Auto-apply de mídia paga (`agents.paid.auto-apply`) nasce desligado e só é avaliado no roadmap 03.
+- A tela do dossiê não lista histórico, corridas, aprovações nem handoffs. Handoff de pacote de conteúdo para imagem/vídeo e de verba paga: roadmaps 02 e 03. `ImageGeneration` e `VideoGeneration` entram na tabela de reserva da 6.1; o gate genérico já os cobre. Auto-apply de mídia paga (`agents.paid.auto-apply`) nasce desligado e só é avaliado no roadmap 03.
 - Crawl, relatório de SEO, relatório de GEO e texto de estratégia: roadmap 01.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
 - Criar, editar ou pausar campanha: roadmap 03.
@@ -1046,7 +1046,7 @@ Sem workspace selecionado, a página pede a seleção na barra lateral e não co
 1. Lê o dossiê vigente, a lista de corridas, as pendentes e os handoffs.
 2. Sem dossiê (`Agents.DossierNotFound`), mostra o estado vazio e o atalho para `/workspaces/{workspaceId}/agents/dossier`. O botão enfileirar fica desligado.
 3. Com dossiê, o resumo mostra oferta, URL, ICP e versão, com link para editar.
-4. Enfileirar envia `POST /api/v1/agents/runs` com o kind escolhido e `inputHash` `studio-v{versão}` (o hífen evita o separador `:` recusado pela chave idempotente). Depois recarrega as listas. Não há polling nesta subfase.
+4. Enfileirar envia `POST /api/v1/agents/runs` com o kind escolhido e `inputHash` `studio-v{versão}` (o hífen evita o separador `:` recusado pela chave idempotente). Depois recarrega as listas. O acompanhamento contínuo de cada linha entra na subfase 7.2.
 5. Cada pendente mostra o JSON do gate, um campo de comentário e os botões aprovar e recusar. Recusa sem comentário não chama a API. Aprovar e recusar chamam os `POST` da 4.2 e recarregam. Aprovar não publica, não gera mídia e não cria campanha.
 6. Handoffs aparecem em elegíveis, bloqueados e stale.
 
@@ -1073,3 +1073,32 @@ A tela não replica a matriz de papéis. Os botões ficam visíveis; a API devol
 ### Erros de borda do cliente HTTP
 
 Os mesmos da subfase 2.3: `Agents.InvalidResponse`, `Agents.NetworkError` e `Agents.WorkspaceRequired` quando o workspace é vazio.
+
+## 18. UI — acompanhamento de corrida (Subfase 7.2)
+
+Cada linha da lista de corridas monta `AgentRunStatusPanel`. O painel fala só com `IAgentsClient.GetAgentRunAsync`, que chama `GET /api/v1/agents/runs/{runId}?workspaceId=`. Não há `DbContext`, MediatR de persistência, SDK de modelo nem storage no frontend. A consulta exige `agents.read`.
+
+O painel consulta na montagem. Enquanto o status for `Queued` ou `Running`, espera 2 segundos no `TimeProvider` do circuito e consulta de novo. `Succeeded` e `Failed` encerram o laço. `Dispose` do painel (saída da página, troca de workspace ou recarga da lista) cancela o token e impede nova consulta.
+
+Quando a corrida sai de `Queued` ou `Running` para um estado terminal, a página recarrega as propostas pendentes e os handoffs. Uma corrida que já chega `Succeeded` ou `Failed` na lista consulta uma vez e não abre o laço. Aprovar continua sem publicar, sem gerar mídia e sem criar campanha.
+
+O JSON acompanhado é o snapshot da 3.3: kind, status, tentativa, falha estável e `proposalId`. Sem prompt, sem `payloadJson` e sem resposta crua do modelo.
+
+### Estados
+
+| Estado | O que a tela faz |
+| :--- | :--- |
+| Sem corridas | Texto de lista vazia. Nenhum painel e nenhum `GET` por identificador. |
+| `Queued` ou `Running` | Mostra kind, status e tentativa. Continua consultando a cada 2 segundos. |
+| `Succeeded` | Mostra o status terminal e o `proposalId` quando houver. Para o laço. |
+| `Failed` | Mostra `failureCode` e `failureDescription`. Para o laço. |
+| `Agents.RunNotFound` | Mostra o código estável e a descrição. Para o laço. |
+| `Agents.WorkspaceRequired` | Mostra o código estável. Para o laço. |
+| `Auth.Forbidden` | Mostra o código estável. Para o laço. |
+| `Agents.NetworkError` ou `Agents.InvalidResponse` | Mostra o código de borda e tenta de novo no próximo intervalo. |
+
+### Permissão
+
+| Ação | Permissão |
+| :--- | :--- |
+| Acompanhar a corrida | `agents.read` |

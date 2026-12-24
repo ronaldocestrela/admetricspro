@@ -9,7 +9,7 @@ using BuildingBlocks.Domain.Primitives;
 namespace WebApp.Services.Agents;
 
 /// <summary>
-/// Cliente HTTP do módulo Agents. Lê e grava o dossiê, lista corridas e propostas, consulta handoffs, enfileira e decide.
+/// Cliente HTTP do módulo Agents. Lê e grava o dossiê, lista e consulta corridas, lista propostas, consulta handoffs, enfileira e decide.
 /// </summary>
 public interface IAgentsClient
 {
@@ -60,6 +60,18 @@ public interface IAgentsClient
     /// <param name="cancellationToken">Token de cancelamento.</param>
     /// <returns>Os snapshots ou falha semântica.</returns>
     Task<Result<IReadOnlyList<AgentRunDto>>> ListAgentRunsAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lê o snapshot de uma execução. Não devolve prompt nem JSON da proposta.
+    /// </summary>
+    /// <param name="runId">Identificador da execução.</param>
+    /// <param name="workspaceId">Workspace esperado.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>O snapshot ou falha semântica, inclusive <c>Agents.RunNotFound</c>.</returns>
+    Task<Result<AgentRunDto>> GetAgentRunAsync(
+        Guid runId,
         Guid workspaceId,
         CancellationToken cancellationToken = default);
 

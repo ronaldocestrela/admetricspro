@@ -99,14 +99,11 @@
                     <ul class="list-group" data-testid="agent-studio-runs">
                         @foreach (var run in _runs)
                         {
-                            <li class="list-group-item" data-testid="agent-studio-run">
-                                <span>@run.AgentKind</span>
-                                · <span>@run.Status</span>
-                                · tentativa @run.Attempt
-                                @if (!string.IsNullOrWhiteSpace(run.FailureCode))
-                                {
-                                    <span> · @run.FailureCode</span>
-                                }
+                            <li class="list-group-item" data-testid="agent-studio-run" @key="run.RunId">
+                                <AgentRunStatusPanel RunId="run.RunId"
+                                                     WorkspaceId="_activeWorkspaceId"
+                                                     InitialSnapshot="run"
+                                                     OnTerminal="HandleRunTerminalAsync" />
                             </li>
                         }
                     </ul>
@@ -300,6 +297,38 @@
         }
 
         _isLoading = false;
+    }
+
+    private async Task HandleRunTerminalAsync()
+    {
+        if (_activeWorkspaceId == Guid.Empty)
+        {
+            return;
+        }
+
+        var pending = await AgentsClient.ListPendingProposalsAsync(_activeWorkspaceId);
+        if (pending.IsFailure)
+        {
+            _error = FormatError(pending.Error);
+            _pending = [];
+        }
+        else
+        {
+            _pending = pending.Value;
+        }
+
+        var handoffs = await AgentsClient.GetHandoffsAsync(_activeWorkspaceId);
+        if (handoffs.IsFailure)
+        {
+            _error = FormatError(handoffs.Error);
+            _handoffs = null;
+        }
+        else
+        {
+            _handoffs = handoffs.Value;
+        }
+
+        await InvokeAsync(StateHasChanged);
     }
 
     private async Task EnqueueAsync()
