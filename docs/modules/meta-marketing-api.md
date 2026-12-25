@@ -2,7 +2,7 @@
 
 ## Diagnóstico inicial — 15/10/2026
 
-- Backend ASP.NET Core .NET 10, frontend Blazor Server, EF Core/SQL Server, MediatR e Result. Banco dedicado por tenant; workspaces são clientes dentro desse banco.
+- Backend ASP.NET Core .NET 10, frontend Blazor Server, EF Core/SQL Server, ICommandBus e Result. Banco dedicado por tenant; workspaces são clientes dentro desse banco.
 - OAuth compartilhado e adaptador Meta já existem. Não criar um segundo OAuth.
 - State assinado tem TTL, mas faltam nonce, vínculo ao usuário e consumo persistente de uso único. O callback não compara tenant e redirect URI com o contexto atual.
 - O host emite JWT de tenant, mas não registra sua validação no pipeline HTTP. Clientes HTTP de integração ainda não enviam Bearer.

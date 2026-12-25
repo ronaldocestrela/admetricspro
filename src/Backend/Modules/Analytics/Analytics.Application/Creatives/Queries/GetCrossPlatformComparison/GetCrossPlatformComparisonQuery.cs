@@ -1,7 +1,7 @@
 using Analytics.Application.Creatives.DTOs;
 using Analytics.Domain.Creatives;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
+using BuildingBlocks.Application.Messaging;
 
 namespace Analytics.Application.Creatives.Queries.GetCrossPlatformComparison;
 
@@ -20,12 +20,12 @@ public sealed record GetCrossPlatformComparisonQuery(
     string? AssetName = null,
     string? PreviewUrl = null,
     DateTime? StartDateUtc = null,
-    DateTime? EndDateUtc = null) : IRequest<Result<CrossPlatformComparisonDto>>;
+    DateTime? EndDateUtc = null) : IQuery<CrossPlatformComparisonDto>;
 
 /// <summary>
 /// Manipulador da consulta comparativa cross-platform.
 /// </summary>
-public sealed class GetCrossPlatformComparisonQueryHandler : IRequestHandler<GetCrossPlatformComparisonQuery, Result<CrossPlatformComparisonDto>>
+public sealed class GetCrossPlatformComparisonQueryHandler : IQueryHandler<GetCrossPlatformComparisonQuery, CrossPlatformComparisonDto>
 {
     private readonly ICreativeHubDataProvider _dataProvider;
     private readonly ICreativeHubAggregator _aggregator;

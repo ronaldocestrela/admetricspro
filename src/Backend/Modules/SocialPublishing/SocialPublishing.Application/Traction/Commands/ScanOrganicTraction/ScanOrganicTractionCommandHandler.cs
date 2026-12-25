@@ -1,7 +1,6 @@
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Insights;
 using SocialPublishing.Application.Traction;
@@ -25,7 +24,7 @@ public sealed class ScanOrganicTractionCommandHandler
     private readonly IOrganicInsightsReader _insightsReader;
     private readonly IOrganicTokenProtector _tokenProtector;
     private readonly ISocialPublishingUnitOfWork _unitOfWork;
-    private readonly IPublisher _publisher;
+    private readonly IEventPublisher _publisher;
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
@@ -39,7 +38,7 @@ public sealed class ScanOrganicTractionCommandHandler
         IOrganicInsightsReader insightsReader,
         IOrganicTokenProtector tokenProtector,
         ISocialPublishingUnitOfWork unitOfWork,
-        IPublisher publisher,
+        IEventPublisher publisher,
         TimeProvider timeProvider)
     {
         _tenantContextAccessor = tenantContextAccessor ?? throw new ArgumentNullException(nameof(tenantContextAccessor));
@@ -171,7 +170,7 @@ public sealed class ScanOrganicTractionCommandHandler
                 await _unitOfWork.CommitAsync(cancellationToken);
 
                 var fingerprint = OrganicMediaFingerprint.FromObjectKey(candidate.PrimaryMediaObjectKey);
-                await _publisher.Publish(
+                await _publisher.PublishAsync(
                     new OrganicTractionDetectedNotification(
                         tenantContext.TenantId.Value,
                         workspaceId,

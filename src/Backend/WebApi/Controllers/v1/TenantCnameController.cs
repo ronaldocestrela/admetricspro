@@ -2,10 +2,10 @@ using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
 using Master.Application.Tenants.Commands.ConfigureTenantCustomDomain;
 using Master.Application.Tenants.Queries.GetTenantCustomDomain;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -16,7 +16,7 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/tenants/cname")]
 public sealed class TenantCnameController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly ITenantContextAccessor _tenantContextAccessor;
 
     /// <summary>
@@ -25,7 +25,7 @@ public sealed class TenantCnameController : ControllerBase
     /// <param name="sender">Mediador in-memory para envio de comandos e consultas.</param>
     /// <param name="tenantContextAccessor">Acessor do contexto do inquilino ativo.</param>
     public TenantCnameController(
-        ISender sender,
+        ICommandBus sender,
         ITenantContextAccessor tenantContextAccessor)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
@@ -52,7 +52,7 @@ public sealed class TenantCnameController : ControllerBase
                 Error.Unauthorized("Tenant.Unresolved", "Contexto de inquilino não identificado para a requisição.")));
         }
 
-        var result = await _sender.Send(new GetTenantCustomDomainQuery(tenantId.Value), cancellationToken);
+        var result = await _sender.SendAsync(new GetTenantCustomDomainQuery(tenantId.Value), cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -98,7 +98,7 @@ public sealed class TenantCnameController : ControllerBase
         }
 
         var command = new ConfigureTenantCustomDomainCommand(tenantId.Value, request.CustomDomain);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -136,7 +136,7 @@ public sealed class TenantCnameController : ControllerBase
         }
 
         var command = new RemoveTenantCustomDomainCommand(tenantId.Value);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {

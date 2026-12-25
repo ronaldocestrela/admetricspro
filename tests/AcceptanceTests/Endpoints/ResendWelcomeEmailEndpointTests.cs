@@ -48,9 +48,9 @@ public sealed class ResendWelcomeEmailEndpointTests : IClassFixture<WebApplicati
             builder.ConfigureServices(services =>
             {
                 services.AddScoped<ITenantRepository>(_ => new FakeTenantRepository(tenant));
-                services.AddScoped<ITenantNotificationLogRepository, FakeTenantNotificationLogRepository>();
-                services.AddScoped<BuildingBlocks.Application.Persistence.IUnitOfWork, FakeUnitOfWork>();
-                services.AddSingleton<IEmailSender, InMemoryEmailSender>();
+                services.AddScoped<ITenantNotificationLogRepository>(sp => ActivatorUtilities.CreateInstance<FakeTenantNotificationLogRepository>(sp));
+                services.AddScoped<BuildingBlocks.Application.Persistence.IUnitOfWork>(sp => ActivatorUtilities.CreateInstance<FakeUnitOfWork>(sp));
+                services.AddSingleton<IEmailSender>(sp => ActivatorUtilities.CreateInstance<InMemoryEmailSender>(sp));
             });
         }).CreateClient();
 

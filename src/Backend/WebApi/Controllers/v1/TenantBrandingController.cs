@@ -1,5 +1,4 @@
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Tenants.Application.Branding;
@@ -9,6 +8,7 @@ using Tenants.Application.Branding.Commands.UploadTenantBrandAsset;
 using Tenants.Application.Branding.DTOs;
 using Tenants.Application.Branding.Queries.GetTenantBranding;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -19,13 +19,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/tenants/branding")]
 public sealed class TenantBrandingController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="TenantBrandingController"/>.
     /// </summary>
     /// <param name="sender">Mediador in-memory de comandos e consultas.</param>
-    public TenantBrandingController(ISender sender)
+    public TenantBrandingController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -42,7 +42,7 @@ public sealed class TenantBrandingController : ControllerBase
     public async Task<ActionResult<Result<TenantBrandingDetailsDto>>> GetBranding(
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetTenantBrandingQuery(ResolveRequestOrigin()), cancellationToken);
+        var result = await _sender.SendAsync(new GetTenantBrandingQuery(ResolveRequestOrigin()), cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -86,7 +86,7 @@ public sealed class TenantBrandingController : ControllerBase
             request.FaviconUrl,
             ResolveRequestOrigin());
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -141,7 +141,7 @@ public sealed class TenantBrandingController : ControllerBase
             stream,
             ResolveRequestOrigin());
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -176,7 +176,7 @@ public sealed class TenantBrandingController : ControllerBase
             return UnprocessableEntity(Result<TenantBrandingDetailsDto>.Failure(TenantBrandAssetSlotParser.InvalidSlot));
         }
 
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new DeleteTenantBrandAssetCommand(parsedSlot, ResolveRequestOrigin()),
             cancellationToken);
 

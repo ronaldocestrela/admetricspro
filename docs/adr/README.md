@@ -16,7 +16,7 @@ Este repositório registra todas as decisões arquiteturais fundamentais adotada
 | [0006](file:///home/rony/LPR/AdMetricsPro/docs/adr/0006-dynamic-tenant-resolution-pipeline.md) | Pipeline Dinâmico de Resolução de Tenant (Header, Subdomínio e JWT) | Aceito | 2026-09-03 |
 | [0007](file:///home/rony/LPR/AdMetricsPro/docs/adr/0007-tenant-connection-resolver-and-dynamic-dbcontext.md) | Resolução de Conexão com Cache Seguro e TenantDbContext Dinâmico | Aceito | 2026-09-03 |
 | [0008](file:///home/rony/LPR/AdMetricsPro/docs/adr/0008-automatic-migrations-pipeline-and-tenant-provisioning.md) | Pipeline de Migrações Automáticas e Provisionamento de Tenants | Aceito | 2026-09-03 |
-| [0009](file:///home/rony/LPR/AdMetricsPro/docs/adr/0009-in-memory-messaging-and-validation-pipeline.md) | Comunicação Inter-Módulos In-Memory e Pipeline de Validação MediatR | Aceito | 2026-09-03 |
+| [0009](file:///home/rony/LPR/AdMetricsPro/docs/adr/0009-in-memory-messaging-and-validation-pipeline.md) | Comunicação Inter-Módulos In-Memory e Pipeline de Validação MediatR | Substituído pelo 0056 | 2026-09-03 |
 | [0010](file:///home/rony/LPR/AdMetricsPro/docs/adr/0010-blazor-server-frontend-and-tenant-state.md) | Frontend em Blazor Server Interativo e Gerenciamento de Estado White-Label | Aceito | 2026-09-03 |
 | [0011](file:///home/rony/LPR/AdMetricsPro/docs/adr/0011-dunning-and-tenant-lifecycle.md) | Ciclo de Vida do Tenant e Régua de Cobrança / Inadimplência (Dunning) | Aceito | 2026-09-03 |
 | [0012](file:///home/rony/LPR/AdMetricsPro/docs/adr/0012-impersonation-token-and-security-policy.md) | Tokens de Impersonação Temporários e Políticas de Segurança (Shadow Mode) | Aceito | 2026-09-03 |
@@ -65,6 +65,7 @@ Este repositório registra todas as decisões arquiteturais fundamentais adotada
 | [0053](0053-minio-object-storage.md) | Armazenamento de objetos com MinIO e fronteira SQL × byte | Aceito | 2026-11-25 |
 | [0054](0054-editorial-planning-agent.md) | Agente de IA para proposta de cronograma editorial com gate de domínio | Aceito | 2026-11-30 |
 | [0055](0055-agents-studio-bounded-context.md) | Bounded context Agents e banco dedicado por tenant | Aceito | 2026-12-14 |
+| [0056](0056-wolverine-in-process-mediator.md) | Mediador in-process com Wolverine | Aceito | 2026-12-23 |
 
 ---
 

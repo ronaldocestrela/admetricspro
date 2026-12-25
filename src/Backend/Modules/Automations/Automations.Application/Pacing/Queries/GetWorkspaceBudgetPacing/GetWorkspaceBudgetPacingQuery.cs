@@ -3,7 +3,7 @@ using Automations.Application.Pacing.Services;
 using Automations.Domain.Pacing;
 using BuildingBlocks.Domain.Automations.Pacing;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
+using BuildingBlocks.Application.Messaging;
 
 namespace Automations.Application.Pacing.Queries.GetWorkspaceBudgetPacing;
 
@@ -18,12 +18,12 @@ public sealed record GetWorkspaceBudgetPacingQuery(
     Guid WorkspaceId,
     int? Year = null,
     int? Month = null,
-    DateTime? AsOfDateUtc = null) : IRequest<Result<WorkspaceBudgetPacingDto>>;
+    DateTime? AsOfDateUtc = null) : IQuery<WorkspaceBudgetPacingDto>;
 
 /// <summary>
 /// Manipulador da consulta <see cref="GetWorkspaceBudgetPacingQuery"/>.
 /// </summary>
-public sealed class GetWorkspaceBudgetPacingQueryHandler : IRequestHandler<GetWorkspaceBudgetPacingQuery, Result<WorkspaceBudgetPacingDto>>
+public sealed class GetWorkspaceBudgetPacingQueryHandler : IQueryHandler<GetWorkspaceBudgetPacingQuery, WorkspaceBudgetPacingDto>
 {
     private readonly IBudgetPacingDataProvider _dataProvider;
     private readonly IBudgetPacingCalculator _calculator;

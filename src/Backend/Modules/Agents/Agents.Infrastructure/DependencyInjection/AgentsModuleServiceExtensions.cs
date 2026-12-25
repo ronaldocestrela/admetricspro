@@ -19,7 +19,7 @@ namespace Agents.Infrastructure.DependencyInjection;
 public static class AgentsModuleServiceExtensions
 {
     /// <summary>
-    /// Registra MediatR, validadores, persistência do schema agents, o ledger de cota, o gate de proposta e o migrador do módulo.
+    /// Registra validadores, persistência do schema agents, o ledger de cota, o gate de proposta e o migrador do módulo.
     /// </summary>
     /// <param name="services">Coleção de serviços da aplicação.</param>
     /// <param name="configuration">Configuração da aplicação, reservada para opções futuras do módulo.</param>

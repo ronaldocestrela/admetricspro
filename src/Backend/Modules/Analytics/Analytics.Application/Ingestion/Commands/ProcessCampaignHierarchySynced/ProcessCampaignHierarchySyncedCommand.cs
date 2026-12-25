@@ -2,7 +2,6 @@ using Analytics.Application.Taxonomy.Queries.BatchClassifyTaxonomy;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Primitives;
 using Integrations.Application.Campaigns.Queries.GetCampaignHierarchy;
-using MediatR;
 
 namespace Analytics.Application.Ingestion.Commands.ProcessCampaignHierarchySynced;
 
@@ -20,13 +19,13 @@ public sealed record ProcessCampaignHierarchySyncedCommand(
 /// </summary>
 public sealed class ProcessCampaignHierarchySyncedCommandHandler : ICommandHandler<ProcessCampaignHierarchySyncedCommand>
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="ProcessCampaignHierarchySyncedCommandHandler"/>.
     /// </summary>
     /// <param name="sender">Mediador para consultas cross-módulo.</param>
-    public ProcessCampaignHierarchySyncedCommandHandler(ISender sender)
+    public ProcessCampaignHierarchySyncedCommandHandler(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -34,7 +33,7 @@ public sealed class ProcessCampaignHierarchySyncedCommandHandler : ICommandHandl
     /// <inheritdoc />
     public async Task<Result> Handle(ProcessCampaignHierarchySyncedCommand command, CancellationToken cancellationToken)
     {
-        var hierarchy = await _sender.Send(
+        var hierarchy = await _sender.SendAsync(
             new GetCampaignHierarchyQuery(command.WorkspaceId, command.ConnectedAdAccountId),
             cancellationToken);
 
@@ -69,7 +68,7 @@ public sealed class ProcessCampaignHierarchySyncedCommandHandler : ICommandHandl
             return Result.Success();
         }
 
-        var classify = await _sender.Send(new BatchClassifyTaxonomyQuery(items), cancellationToken);
+        var classify = await _sender.SendAsync(new BatchClassifyTaxonomyQuery(items), cancellationToken);
         return classify.IsFailure ? Result.Failure(classify.Error) : Result.Success();
     }
 }

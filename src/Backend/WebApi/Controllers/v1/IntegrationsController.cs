@@ -1,11 +1,11 @@
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Tenants.Application.Integrations.Commands.ConnectDemoAdAccount;
 using Tenants.Application.Integrations.DTOs;
 using Tenants.Application.Integrations.Queries.GetConnectedAdAccounts;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -17,13 +17,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/[controller]")]
 public sealed class IntegrationsController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="IntegrationsController"/>.
     /// </summary>
     /// <param name="sender">Mediador in-memory para envio de comandos e consultas.</param>
-    public IntegrationsController(ISender sender)
+    public IntegrationsController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -50,7 +50,7 @@ public sealed class IntegrationsController : ControllerBase
         }
 
         var command = new ConnectDemoAdAccountCommand(request.WorkspaceId, request.Platform);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -78,7 +78,7 @@ public sealed class IntegrationsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new GetConnectedAdAccountsQuery(workspaceId);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
         return Ok(result);
     }
 }

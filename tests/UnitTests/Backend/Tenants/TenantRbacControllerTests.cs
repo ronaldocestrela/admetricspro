@@ -2,7 +2,6 @@ using BuildingBlocks.Application.Security;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Tenants;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
@@ -15,6 +14,7 @@ using Tenants.Application.Users.Commands.ChangeTenantUserRole;
 using WebApi.Controllers.v1;
 using WebApi.Models;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Tenants;
 
@@ -23,7 +23,7 @@ namespace UnitTests.Backend.Tenants;
 /// </summary>
 public sealed class TenantRbacControllerTests
 {
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly ICurrentUserContext _currentUserContext = Substitute.For<ICurrentUserContext>();
     private readonly TenantRbacController _controller;
 
@@ -55,7 +55,7 @@ public sealed class TenantRbacControllerTests
             },
             ["ManageBilling", "ManageSettings"]);
 
-        _sender.Send(Arg.Any<GetTenantRbacMatrixQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetTenantRbacMatrixQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<TenantRbacMatrixDto>.Success(matrixDto));
 
         // Act
@@ -81,7 +81,7 @@ public sealed class TenantRbacControllerTests
         var userId = Guid.NewGuid();
         var permissionsDto = new TenantUserPermissionsDto(userId, "MediaManager", ["ViewCampaigns", "EditCampaigns"]);
 
-        _sender.Send(Arg.Is<GetTenantUserPermissionsQuery>(q => q.UserId == userId), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Is<GetTenantUserPermissionsQuery>(q => q.UserId == userId), Arg.Any<CancellationToken>())
             .Returns(Result<TenantUserPermissionsDto>.Success(permissionsDto));
 
         // Act
@@ -105,7 +105,7 @@ public sealed class TenantRbacControllerTests
     {
         // Arrange
         var userId = Guid.NewGuid();
-        _sender.Send(Arg.Is<GetTenantUserPermissionsQuery>(q => q.UserId == userId), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Is<GetTenantUserPermissionsQuery>(q => q.UserId == userId), Arg.Any<CancellationToken>())
             .Returns(Result<TenantUserPermissionsDto>.Failure(Error.NotFound("TenantUser.NotFound", "Não localizado.")));
 
         // Act
@@ -129,7 +129,7 @@ public sealed class TenantRbacControllerTests
         _currentUserContext.UserId.Returns(operatorId);
         _currentUserContext.UserEmail.Returns("admin@agencia.com");
 
-        _sender.Send(Arg.Any<ChangeTenantUserRoleCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ChangeTenantUserRoleCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
         var request = new ChangeTenantUserRoleApiRequest(TenantRole.SquadLeader);
@@ -152,7 +152,7 @@ public sealed class TenantRbacControllerTests
         // Arrange
         var responseDto = new TenantAuditLogsResponse([], 0, 1, 50);
 
-        _sender.Send(Arg.Any<GetTenantAuditLogsQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetTenantAuditLogsQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<TenantAuditLogsResponse>.Success(responseDto));
 
         // Act

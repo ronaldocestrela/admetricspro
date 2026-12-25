@@ -6,7 +6,6 @@ using Master.Application.Messaging;
 using Master.Application.Repositories;
 using Master.Domain.Tenants;
 using Master.Domain.Tenants.Events;
-using MediatR;
 using Microsoft.Extensions.Logging;
 
 namespace Master.Application.Billing.Dunning;
@@ -18,7 +17,7 @@ public sealed class DunningEngineService : IDunningEngineService
 {
     private readonly ITenantRepository _tenantRepository;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IPublisher _publisher;
+    private readonly IEventPublisher _publisher;
     private readonly ILogger<DunningEngineService> _logger;
     private readonly IMessagingFeatureGate _messagingFeatureGate;
     private readonly ICatalogIntegrationOutboxWriter _catalogOutboxWriter;
@@ -35,7 +34,7 @@ public sealed class DunningEngineService : IDunningEngineService
     public DunningEngineService(
         ITenantRepository tenantRepository,
         IUnitOfWork unitOfWork,
-        IPublisher publisher,
+        IEventPublisher publisher,
         ILogger<DunningEngineService> logger,
         IMessagingFeatureGate messagingFeatureGate,
         ICatalogIntegrationOutboxWriter catalogOutboxWriter)
@@ -150,7 +149,7 @@ public sealed class DunningEngineService : IDunningEngineService
 
         foreach (var domainEvent in eventsToDispatch)
         {
-            await _publisher.Publish(new DomainEventNotification<TenantGracePeriodExceededEvent>(domainEvent), cancellationToken);
+            await _publisher.PublishAsync(new DomainEventNotification<TenantGracePeriodExceededEvent>(domainEvent), cancellationToken);
         }
 
         var summary = new DunningExecutionSummary(

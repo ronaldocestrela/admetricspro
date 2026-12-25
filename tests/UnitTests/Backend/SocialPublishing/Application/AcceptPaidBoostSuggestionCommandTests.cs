@@ -1,6 +1,5 @@
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
 using NSubstitute;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Traction.Commands.AcceptPaidBoostSuggestion;
@@ -10,6 +9,7 @@ using SocialPublishing.Domain;
 using SocialPublishing.Domain.Connections;
 using SocialPublishing.Domain.Traction;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.SocialPublishing.Application;
 
@@ -32,7 +32,7 @@ public sealed class AcceptPaidBoostSuggestionCommandTests
         var draftId = Guid.NewGuid();
 
         host.Sender
-            .Send(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>())
+            .SendAsync(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<Guid>.Success(draftId));
 
         var result = await host.AcceptHandler.Handle(
@@ -45,7 +45,7 @@ public sealed class AcceptPaidBoostSuggestionCommandTests
         suggestion.Status.Should().Be(PaidBoostSuggestionStatus.Accepted);
         suggestion.PaidDraftId.Should().Be(draftId);
 
-        await host.Sender.Received(1).Send(
+        await host.Sender.Received(1).SendAsync(
             Arg.Is<CreatePaidBoostDraftCommand>(c =>
                 c.WorkspaceId == host.LifecycleHost.WorkspaceId &&
                 c.SuggestionId == suggestion.Id &&
@@ -68,7 +68,7 @@ public sealed class AcceptPaidBoostSuggestionCommandTests
         var integrationError = Error.NotFound("Meta.AccountNotLinked", "Conta Meta não vinculada ativamente a este workspace.");
 
         host.Sender
-            .Send(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>())
+            .SendAsync(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<Guid>.Failure(integrationError));
 
         var result = await host.AcceptHandler.Handle(
@@ -80,7 +80,7 @@ public sealed class AcceptPaidBoostSuggestionCommandTests
         suggestion.Status.Should().Be(PaidBoostSuggestionStatus.Open);
         suggestion.PaidDraftId.Should().BeNull();
         await host.UnitOfWork.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
-        await host.Sender.Received(1).Send(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>());
+        await host.Sender.Received(1).SendAsync(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -100,7 +100,7 @@ public sealed class AcceptPaidBoostSuggestionCommandTests
         result.IsSuccess.Should().BeTrue();
         result.Value.Status.Should().Be(PaidBoostSuggestionStatus.Dismissed);
         suggestion.Status.Should().Be(PaidBoostSuggestionStatus.Dismissed);
-        await host.Sender.DidNotReceive().Send(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>());
+        await host.Sender.DidNotReceive().SendAsync(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>());
         await host.UnitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
 
@@ -121,7 +121,7 @@ public sealed class AcceptPaidBoostSuggestionCommandTests
         result.IsFailure.Should().BeTrue();
         result.Error.Type.Should().Be(ErrorType.NotFound);
         result.Error.Code.Should().Be(SocialErrors.BoostSuggestionNotFound.Code);
-        await host.Sender.DidNotReceive().Send(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>());
+        await host.Sender.DidNotReceive().SendAsync(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -157,7 +157,7 @@ public sealed class AcceptPaidBoostSuggestionCommandTests
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be(SocialErrors.InvalidTransition.Code);
-        await host.Sender.DidNotReceive().Send(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>());
+        await host.Sender.DidNotReceive().SendAsync(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -175,7 +175,7 @@ public sealed class AcceptPaidBoostSuggestionCommandTests
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be(SocialErrors.PostNotFound.Code);
-        await host.Sender.DidNotReceive().Send(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>());
+        await host.Sender.DidNotReceive().SendAsync(Arg.Any<CreatePaidBoostDraftCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -206,7 +206,7 @@ public sealed class AcceptPaidBoostSuggestionCommandTests
     {
         var lifecycle = new OrganicPostLifecycleCommandTestHost();
         var suggestionRepository = new BoostInMemoryPaidBoostSuggestionRepository();
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
         var unitOfWork = lifecycle.UnitOfWork;
         unitOfWork.CommitAsync(Arg.Any<CancellationToken>()).Returns(1);
 
@@ -226,7 +226,7 @@ public sealed class AcceptPaidBoostSuggestionCommandTests
     private sealed record BoostTestHost(
         OrganicPostLifecycleCommandTestHost LifecycleHost,
         BoostInMemoryPaidBoostSuggestionRepository SuggestionRepository,
-        ISender Sender,
+        ICommandBus Sender,
         ISocialPublishingUnitOfWork UnitOfWork,
         AcceptPaidBoostSuggestionCommandHandler AcceptHandler,
         DismissPaidBoostSuggestionCommandHandler DismissHandler);

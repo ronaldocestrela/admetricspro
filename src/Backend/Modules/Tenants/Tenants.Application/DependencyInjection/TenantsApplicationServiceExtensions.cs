@@ -1,6 +1,8 @@
 using System.Reflection;
+using BuildingBlocks.Application.Behaviors;
 using BuildingBlocks.Application.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
+using BuildingBlocks.Application.Messaging;
 
 namespace Tenants.Application.DependencyInjection;
 
@@ -10,7 +12,7 @@ namespace Tenants.Application.DependencyInjection;
 public static class TenantsApplicationServiceExtensions
 {
     /// <summary>
-    /// Registra manipuladores MediatR, validadores FluentValidation e comportamentos do módulo Tenants.
+    /// Registra validadores FluentValidation e comportamentos do módulo Tenants.
     /// </summary>
     /// <param name="services">A coleção de serviços da aplicação.</param>
     /// <returns>A coleção de serviços para encadeamento fluente.</returns>
@@ -19,7 +21,7 @@ public static class TenantsApplicationServiceExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddMessaging(typeof(TenantsApplicationServiceExtensions).Assembly);
-        services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(Tenants.Application.Rbac.Behaviors.TenantAuthorizationBehavior<,>));
+        services.AddTransient(typeof(ICommandPipelineBehavior<,>), typeof(Tenants.Application.Rbac.Behaviors.TenantAuthorizationBehavior<,>));
 
         return services;
     }

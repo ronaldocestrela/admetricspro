@@ -1,16 +1,16 @@
 using BuildingBlocks.Application.Integrations;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Security;
 
 /// <summary>Protege as rotas de integração por identidade assinada, tenant e carteira de workspaces.</summary>
 /// <param name="tenants">Contexto do tenant autenticado.</param>
 /// <param name="sender">Mediador de contratos e comandos.</param>
-public sealed class IntegrationAccessFilter(ITenantContextAccessor tenants, ISender sender) : IAsyncActionFilter
+public sealed class IntegrationAccessFilter(ITenantContextAccessor tenants, ICommandBus sender) : IAsyncActionFilter
 {
     /// <summary>Identifica as rotas de integração e os consumidores de seus dados persistidos.</summary>
     /// <param name="path">Caminho HTTP.</param>
@@ -83,7 +83,7 @@ public sealed class IntegrationAccessFilter(ITenantContextAccessor tenants, ISen
             permission = BuildingBlocks.Domain.Tenants.TenantPermission.EditCampaigns;
         if (context.Controller is Controllers.v1.ReportsController)
             permission = BuildingBlocks.Domain.Tenants.TenantPermission.ExportReports;
-        var result = await sender.Send(new ValidateIntegrationWorkspaceQuery(workspaceId, manage, editCampaigns,
+        var result = await sender.SendAsync(new ValidateIntegrationWorkspaceQuery(workspaceId, manage, editCampaigns,
             permission, IncludeInactive: context.Controller is Controllers.v1.WorkspacesController), http.RequestAborted);
         if (result.IsFailure || !result.Value)
         {

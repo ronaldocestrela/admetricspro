@@ -27,7 +27,7 @@ namespace SocialPublishing.Infrastructure.DependencyInjection;
 public static class SocialPublishingModuleServiceExtensions
 {
     /// <summary>
-    /// Registra MediatR, validadores FluentValidation e behaviors do módulo SocialPublishing.
+    /// Registra validadores FluentValidation e behaviors do módulo SocialPublishing.
     /// </summary>
     /// <param name="services">Coleção de serviços da aplicação.</param>
     /// <param name="configuration">Configuração da aplicação (reservada para opções futuras do módulo).</param>

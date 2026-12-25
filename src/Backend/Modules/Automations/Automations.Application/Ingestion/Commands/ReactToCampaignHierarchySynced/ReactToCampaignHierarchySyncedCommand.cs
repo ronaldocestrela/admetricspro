@@ -1,7 +1,6 @@
 using Automations.Application.SafetyGuards.Commands.CheckLandingPages;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 
 namespace Automations.Application.Ingestion.Commands.ReactToCampaignHierarchySynced;
 
@@ -16,13 +15,13 @@ public sealed record ReactToCampaignHierarchySyncedCommand(Guid WorkspaceId) : I
 /// </summary>
 public sealed class ReactToCampaignHierarchySyncedCommandHandler : ICommandHandler<ReactToCampaignHierarchySyncedCommand>
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="ReactToCampaignHierarchySyncedCommandHandler"/>.
     /// </summary>
     /// <param name="sender">Mediador in-process.</param>
-    public ReactToCampaignHierarchySyncedCommandHandler(ISender sender)
+    public ReactToCampaignHierarchySyncedCommandHandler(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -36,7 +35,7 @@ public sealed class ReactToCampaignHierarchySyncedCommandHandler : ICommandHandl
                 Error.Validation("IngestionReaction.EmptyWorkspaceId", "O workspace é obrigatório para reação pós-hierarquia."));
         }
 
-        var check = await _sender.Send(new CheckLandingPagesCommand(command.WorkspaceId), cancellationToken);
+        var check = await _sender.SendAsync(new CheckLandingPagesCommand(command.WorkspaceId), cancellationToken);
         return check.IsFailure ? Result.Failure(check.Error) : Result.Success();
     }
 }

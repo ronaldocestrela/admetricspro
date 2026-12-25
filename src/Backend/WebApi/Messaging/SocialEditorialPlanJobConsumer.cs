@@ -2,7 +2,6 @@ using System.Text.Json;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Messaging.Contracts;
 using MassTransit;
-using MediatR;
 using SocialPublishing.Application.Jobs;
 using SocialPublishing.Application.Planning.Commands.GenerateEditorialPlan;
 using SocialPublishing.Application.Planning.DTOs;
@@ -29,8 +28,8 @@ public sealed class SocialEditorialPlanJobConsumer(IServiceScopeFactory scopeFac
             async (services, job, ct) =>
             {
                 var parameters = JsonSerializer.Deserialize<EditorialPlanJobParameters>(job.ParametersJson)!;
-                var sender = services.GetRequiredService<ISender>();
-                var result = await sender.Send(
+                var sender = services.GetRequiredService<ICommandBus>();
+                var result = await sender.SendAsync(
                     new GenerateEditorialPlanCommand(
                         parameters.WorkspaceId,
                         parameters.RangeStart,

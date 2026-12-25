@@ -1,11 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using BuildingBlocks.Application.Tenants.Queries.GetTenantPlanLimits;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Tenants;
 using FluentAssertions;
-using MediatR;
+using Master.Application.Repositories;
+using Master.Domain.Plans;
+using Master.Domain.Tenants;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
@@ -47,19 +48,18 @@ public sealed class WorkspacesEndpointTests : IClassFixture<WebApplicationFactor
         // Arrange
         var fakeRepo = new FakeWorkspaceRepository();
         var fakeUow = new FakeTenantUnitOfWork();
-        var fakeLimitsHandler = new FakePlanLimitsHandler(maxWorkspaces: 3);
-
         var client = _factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
             { ["TenantJwt:SecretKey"] = JwtTestKey }));
             builder.ConfigureServices(services =>
             {
-                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator, TestPermissionEvaluator>();
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(sp => ActivatorUtilities.CreateInstance<TestPermissionEvaluator>(sp));
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddScoped<IWorkspaceRepository>(_ => fakeRepo);
                 services.AddScoped<ITenantUnitOfWork>(_ => fakeUow);
-                services.AddScoped<IRequestHandler<GetTenantPlanLimitsQuery, Result<TenantPlanLimitsDto>>>(_ => fakeLimitsHandler);
+                services.AddScoped<ITenantRepository>(_ => new FakeTenantRepository());
+                services.AddScoped<IPlanRepository>(_ => new FakePlanRepository(maxWorkspaces: 3));
             });
         }).CreateClient();
 
@@ -101,7 +101,6 @@ public sealed class WorkspacesEndpointTests : IClassFixture<WebApplicationFactor
         }
 
         var fakeUow = new FakeTenantUnitOfWork();
-        var fakeLimitsHandler = new FakePlanLimitsHandler(maxWorkspaces: 3);
 
         var client = _factory.WithWebHostBuilder(builder =>
         {
@@ -109,11 +108,12 @@ public sealed class WorkspacesEndpointTests : IClassFixture<WebApplicationFactor
             { ["TenantJwt:SecretKey"] = JwtTestKey }));
             builder.ConfigureServices(services =>
             {
-                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator, TestPermissionEvaluator>();
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(sp => ActivatorUtilities.CreateInstance<TestPermissionEvaluator>(sp));
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddScoped<IWorkspaceRepository>(_ => fakeRepo);
                 services.AddScoped<ITenantUnitOfWork>(_ => fakeUow);
-                services.AddScoped<IRequestHandler<GetTenantPlanLimitsQuery, Result<TenantPlanLimitsDto>>>(_ => fakeLimitsHandler);
+                services.AddScoped<ITenantRepository>(_ => new FakeTenantRepository());
+                services.AddScoped<IPlanRepository>(_ => new FakePlanRepository(maxWorkspaces: 3));
             });
         }).CreateClient();
 
@@ -148,8 +148,8 @@ public sealed class WorkspacesEndpointTests : IClassFixture<WebApplicationFactor
             { ["TenantJwt:SecretKey"] = JwtTestKey }));
             builder.ConfigureServices(services =>
             {
-                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator, TestPermissionEvaluator>();
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(sp => ActivatorUtilities.CreateInstance<TestPermissionEvaluator>(sp));
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddScoped<IWorkspaceRepository>(_ => fakeRepo);
             });
         }).CreateClient();
@@ -181,8 +181,8 @@ public sealed class WorkspacesEndpointTests : IClassFixture<WebApplicationFactor
             { ["TenantJwt:SecretKey"] = JwtTestKey }));
             builder.ConfigureServices(services =>
             {
-                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator, TestPermissionEvaluator>();
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(sp => ActivatorUtilities.CreateInstance<TestPermissionEvaluator>(sp));
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddScoped<IWorkspaceRepository>(_ => fakeRepo);
             });
         }).CreateClient();
@@ -270,20 +270,45 @@ public sealed class WorkspacesEndpointTests : IClassFixture<WebApplicationFactor
         public Task<int> CommitAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
     }
 
-    private sealed class FakePlanLimitsHandler : IRequestHandler<GetTenantPlanLimitsQuery, Result<TenantPlanLimitsDto>>
+    private sealed class FakeTenantRepository : ITenantRepository
     {
-        private readonly int _maxWorkspaces;
+        private readonly Tenant _tenant = Tenant.Create("Agência Teste", "11222333000181", "agencia-teste", SubscriptionTier.Starter).Value;
 
-        public FakePlanLimitsHandler(int maxWorkspaces)
+        public Task AddAsync(Tenant entity, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void Update(Tenant entity) { }
+        public void Remove(Tenant entity) { }
+        public Task<Tenant?> GetByIdAsync(TenantId id, CancellationToken cancellationToken = default) => Task.FromResult<Tenant?>(_tenant);
+        public Task<Tenant?> GetBySubdomainAsync(string subdomain, CancellationToken cancellationToken = default) => Task.FromResult<Tenant?>(_tenant);
+        public Task<Tenant?> GetByCustomDomainAsync(string customDomain, CancellationToken cancellationToken = default) => Task.FromResult<Tenant?>(null);
+        public Task<Tenant?> GetByCnpjAsync(string cnpj, CancellationToken cancellationToken = default) => Task.FromResult<Tenant?>(_tenant);
+        public Task<IReadOnlyList<Tenant>> GetTenantsForDunningEvaluationAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Tenant>>(Array.Empty<Tenant>());
+        public Task<IReadOnlyList<Tenant>> GetTenantsForTrialNoticeEvaluationAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Tenant>>(Array.Empty<Tenant>());
+    }
+
+    private sealed class FakePlanRepository : IPlanRepository
+    {
+        private readonly SubscriptionPlan _plan;
+
+        public FakePlanRepository(int maxWorkspaces)
         {
-            _maxWorkspaces = maxWorkspaces;
+            _plan = SubscriptionPlan.Create(
+                "Starter",
+                "Plano de teste",
+                SubscriptionTier.Starter,
+                99m,
+                0,
+                PlanLimits.Create(3, maxWorkspaces, 50_000m).Value,
+                PlanFeatures.Create(false, false, false, false).Value).Value;
         }
 
-        public Task<Result<TenantPlanLimitsDto>> Handle(GetTenantPlanLimitsQuery request, CancellationToken cancellationToken)
-        {
-            return Task.FromResult(Result<TenantPlanLimitsDto>.Success(
-                new TenantPlanLimitsDto("Starter", _maxWorkspaces, 3, 50000m)));
-        }
+        public Task AddAsync(SubscriptionPlan entity, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void Update(SubscriptionPlan entity) { }
+        public void Remove(SubscriptionPlan entity) { }
+        public Task<SubscriptionPlan?> GetByIdAsync(PlanId id, CancellationToken cancellationToken = default) => Task.FromResult<SubscriptionPlan?>(_plan);
+        public Task<bool> ExistsByNameAsync(string name, PlanId? excludePlanId = null, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<SubscriptionPlan?> GetByTierAsync(SubscriptionTier tier, CancellationToken cancellationToken = default) => Task.FromResult<SubscriptionPlan?>(_plan);
     }
 
     private sealed class WorkspaceResultEnvelope<T>

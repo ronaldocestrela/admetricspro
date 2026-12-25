@@ -10,7 +10,7 @@ namespace Master.Application.DependencyInjection;
 public static class MasterApplicationServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers MediatR handlers, FluentValidation validators, and application behaviors for the Master module.
+    /// Registers in-process handlers, FluentValidation validators, and application behaviors for the Master module.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The service collection for method chaining.</returns>

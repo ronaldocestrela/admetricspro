@@ -2,7 +2,6 @@ using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Infrastructure.MultiTenancy;
 using FluentAssertions;
-using MediatR;
 using NSubstitute;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Traction;
@@ -17,6 +16,7 @@ using SocialPublishing.Domain.Connections;
 using SocialPublishing.Domain.Planning;
 using SocialPublishing.Domain.Posts;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.SocialPublishing.Application;
 
@@ -366,8 +366,8 @@ public sealed class GenerateEditorialPlanCommandTests
             _generator,
             tenantAccessor);
 
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<GenerateSlotCopyCommand>(), Arg.Any<CancellationToken>())
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<GenerateSlotCopyCommand>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => slotCopyHandler.Handle(
                 callInfo.Arg<GenerateSlotCopyCommand>(),
                 callInfo.Arg<CancellationToken>()));

@@ -6,11 +6,11 @@ using BuildingBlocks.Domain.Campaigns;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Infrastructure.Persistence;
 using FluentAssertions;
-using MediatR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Automations;
 
@@ -21,7 +21,7 @@ namespace UnitTests.Backend.Automations;
 public sealed class OverspendingGuardTests : IDisposable
 {
     private readonly SqliteConnection _connection;
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly ISecurityAlertNotifier _alertNotifier = Substitute.For<ISecurityAlertNotifier>();
     private readonly ITenantDbContextAccessor _contextAccessor = Substitute.For<ITenantDbContextAccessor>();
     private readonly TenantDbContext _dbContext;
@@ -46,7 +46,7 @@ public sealed class OverspendingGuardTests : IDisposable
         _contextAccessor.GetDbContextAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<TenantDbContext>.Success(_dbContext)));
 
-        _sender.Send(Arg.Any<PauseCampaignCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<PauseCampaignCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result.Success()));
 
         _alertNotifier.DispatchAlertAsync(Arg.Any<SafetyAlertPayload>(), Arg.Any<CancellationToken>())
@@ -143,7 +143,7 @@ public sealed class OverspendingGuardTests : IDisposable
         result.Value.PausedCampaignsCount.Should().Be(0);
         result.Value.Incidents.Should().BeEmpty();
 
-        await _sender.DidNotReceive().Send(Arg.Any<PauseCampaignCommand>(), Arg.Any<CancellationToken>());
+        await _sender.DidNotReceive().SendAsync(Arg.Any<PauseCampaignCommand>(), Arg.Any<CancellationToken>());
         await _alertNotifier.DidNotReceive().DispatchAlertAsync(Arg.Any<SafetyAlertPayload>(), Arg.Any<CancellationToken>());
     }
 
@@ -168,7 +168,7 @@ public sealed class OverspendingGuardTests : IDisposable
         // Assert
         result.IsSuccess.Should().BeTrue();
         result.Value.ViolatedCampaignsCount.Should().Be(0);
-        await _sender.DidNotReceive().Send(Arg.Any<PauseCampaignCommand>(), Arg.Any<CancellationToken>());
+        await _sender.DidNotReceive().SendAsync(Arg.Any<PauseCampaignCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -202,8 +202,8 @@ public sealed class OverspendingGuardTests : IDisposable
         incident.CurrentSpend.Should().Be(125m);
         incident.DailyBudget.Should().Be(100m);
 
-        // Verifica despacho do comando PauseCampaignCommand via MediatR
-        await _sender.Received(1).Send(
+        // Verifica despacho do comando PauseCampaignCommand via ICommandBus
+        await _sender.Received(1).SendAsync(
             Arg.Is<PauseCampaignCommand>(cmd =>
                 cmd.WorkspaceId == _workspaceId &&
                 cmd.CampaignId == campaignId &&
@@ -251,7 +251,7 @@ public sealed class OverspendingGuardTests : IDisposable
         result.IsSuccess.Should().BeTrue();
         result.Value.EvaluatedCampaignsCount.Should().Be(0);
         result.Value.ViolatedCampaignsCount.Should().Be(0);
-        await _sender.DidNotReceive().Send(Arg.Any<PauseCampaignCommand>(), Arg.Any<CancellationToken>());
+        await _sender.DidNotReceive().SendAsync(Arg.Any<PauseCampaignCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -274,6 +274,6 @@ public sealed class OverspendingGuardTests : IDisposable
         // Assert
         result.IsSuccess.Should().BeTrue();
         result.Value.EvaluatedCampaignsCount.Should().Be(0);
-        await _sender.DidNotReceive().Send(Arg.Any<PauseCampaignCommand>(), Arg.Any<CancellationToken>());
+        await _sender.DidNotReceive().SendAsync(Arg.Any<PauseCampaignCommand>(), Arg.Any<CancellationToken>());
     }
 }

@@ -3,14 +3,13 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Campaigns;
 using BuildingBlocks.Domain.Primitives;
 using Integrations.Domain.Campaigns;
-using MediatR;
 
 namespace Integrations.Application.Campaigns.Queries;
 
 /// <summary>Exporta métricas diárias do repositório do tenant sem gerar dados sintéticos.</summary>
 /// <param name="sender">Mediador de autorização de carteira.</param>
 /// <param name="metrics">Repositório de métricas de Integrations.</param>
-public sealed class GetDashboardMetricPointsQueryHandler(ISender sender, ICampaignMetricsRepository metrics)
+public sealed class GetDashboardMetricPointsQueryHandler(ICommandBus sender, ICampaignMetricsRepository metrics)
     : IQueryHandler<GetDashboardMetricPointsQuery, IReadOnlyList<DashboardMetricPoint>>
 {
     /// <inheritdoc />
@@ -18,7 +17,7 @@ public sealed class GetDashboardMetricPointsQueryHandler(ISender sender, ICampai
     {
         if (request.StartDateUtc > request.EndDateUtc)
             return Result<IReadOnlyList<DashboardMetricPoint>>.Failure(Error.Validation("Dashboard.InvalidDateRange", "Período inválido."));
-        var workspaces = await sender.Send(new GetAnalyticsWorkspaceIdsQuery(request.WorkspaceId), cancellationToken);
+        var workspaces = await sender.SendAsync(new GetAnalyticsWorkspaceIdsQuery(request.WorkspaceId), cancellationToken);
         if (workspaces.IsFailure) return Result<IReadOnlyList<DashboardMetricPoint>>.Failure(workspaces.Error);
         var points = new List<DashboardMetricPoint>();
         foreach (var workspaceId in workspaces.Value.Distinct())

@@ -4,9 +4,12 @@ using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
 using Agents.Infrastructure.DependencyInjection;
 using Agents.Infrastructure.Persistence;
+using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Messaging;
 using BuildingBlocks.Infrastructure.DependencyInjection;
+using BuildingBlocks.Infrastructure.Emails;
+using BuildingBlocks.Infrastructure.Messaging;
 using BuildingBlocks.Infrastructure.MultiTenancy;
 using BuildingBlocks.Infrastructure.Persistence;
 using BuildingBlocks.Messaging.Contracts;
@@ -28,6 +31,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using WebApi.AgentsFlags;
+using Wolverine;
 using WebApi.Background;
 using WebApi.Configuration;
 using WebApi.Messaging;
@@ -92,22 +96,34 @@ public sealed class AgentRunRequestedCircuitTests(SqlServerFixture sqlFixture, R
                 ["RabbitMQ:VirtualHost"] = "/",
                 ["RabbitMQ:Username"] = rabbitFixture.Username,
                 ["RabbitMQ:Password"] = rabbitFixture.Password,
+                ["Email:Provider"] = "InMemory",
             })
             .Build();
 
         var host = Host.CreateDefaultBuilder()
+            .UseEnvironment(Environments.Development)
+            .UseWolverine(opts =>
+            {
+                WolverineInProcessDiscovery.Configure(
+                    opts,
+                    typeof(Master.Application.DependencyInjection.MasterApplicationServiceCollectionExtensions).Assembly,
+                    typeof(global::Agents.Application.Runs.Commands.EnqueueAgentRun.EnqueueAgentRunCommand).Assembly);
+            })
             .ConfigureServices(services =>
             {
                 services.AddSingleton<IConfiguration>(configuration);
                 services.AddLogging();
                 services.AddMultiTenancy();
+                services.AddSingleton<IMessagingFeatureGate, ConfigurationMessagingFeatureGate>();
+                services.AddEmailInfrastructure(configuration);
                 services.AddMasterCatalog(masterConnection);
-                services.AddSingleton<ITenantConnectionResolver>(sp =>
+                services.AddScoped<ITenantConnectionResolver>(sp =>
                     new AccessorBackedTenantConnectionResolver(
                         sp.GetRequiredService<ITenantContextAccessor>(),
                         connectionMap));
                 services.AddMasterApplication();
                 services.AddAgentsModule(configuration);
+                services.AddInProcessMessagingAdapters();
                 services.RemoveAll<IAgentsFeaturePolicy>();
                 services.AddScoped<IAgentsFeaturePolicy, AgentsFeatureFlagPolicy>();
                 services.AddTenantPersistence<TenantDbContext>();
@@ -166,7 +182,8 @@ public sealed class AgentRunRequestedCircuitTests(SqlServerFixture sqlFixture, R
                     item.EventId == outbox.EventId && item.ConsumerName == AgentRunRequestedConsumer.ConsumerName);
             inbox.Should().NotBeNull();
 
-            var publishEndpoint = host.Services.GetRequiredService<IPublishEndpoint>();
+            await using var publishScope = host.Services.CreateAsyncScope();
+            var publishEndpoint = publishScope.ServiceProvider.GetRequiredService<IPublishEndpoint>();
             await publishEndpoint.Publish(
                 new IntegrationEventTransportMessage
                 {

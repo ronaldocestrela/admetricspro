@@ -266,11 +266,11 @@ public sealed class AgentsProposalDecisionEndpointTests : IClassFixture<WebAppli
             {
                 services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(_ =>
                     new TestPermissionEvaluator(allowDecide));
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddSingleton(proposals);
                 services.AddScoped<IAgentProposalRepository>(_ => proposals);
-                services.AddScoped<IAgentsUnitOfWork, NoOpAgentsUnitOfWork>();
-                services.AddScoped<IAgentsProposalDecisionAudit, NoOpDecisionAudit>();
+                services.AddScoped<IAgentsUnitOfWork>(sp => ActivatorUtilities.CreateInstance<NoOpAgentsUnitOfWork>(sp));
+                services.AddScoped<IAgentsProposalDecisionAudit>(sp => ActivatorUtilities.CreateInstance<NoOpDecisionAudit>(sp));
             });
         }).CreateClient();
 

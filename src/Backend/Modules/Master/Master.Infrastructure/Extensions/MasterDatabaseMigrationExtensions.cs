@@ -15,6 +15,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using BuildingBlocks.Application.Messaging;
 
 namespace Master.Infrastructure.Extensions;
 
@@ -71,7 +72,7 @@ public static class MasterDatabaseMigrationExtensions
         services.AddSecurityServices();
         services.AddScoped<Master.Application.Auditing.IMasterAuditRepository, MasterAuditRepository>();
         services.AddScoped<Master.Application.Auditing.IMasterAuditService, Master.Application.Auditing.MasterAuditService>();
-        services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(Master.Application.Auditing.AuditImpersonationBehavior<,>));
+        services.AddTransient(typeof(BuildingBlocks.Application.Behaviors.ICommandPipelineBehavior<,>), typeof(Master.Application.Auditing.AuditImpersonationBehavior<,>));
         services.AddScoped<Master.Application.Integrations.Repositories.IApiQuotaRepository, ApiQuotaRepository>();
         services.AddScoped<Master.Application.Integrations.Repositories.ITenantApiConnectionRepository, TenantApiConnectionRepository>();
         services.AddScoped<Master.Application.Integrations.Services.IApiQuotaTrackerService, Master.Infrastructure.Integrations.InMemoryApiQuotaTracker>();

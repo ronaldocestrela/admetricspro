@@ -1,11 +1,11 @@
 using BuildingBlocks.Application.Storage;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using SocialPublishing.Application.Media.Queries.GetPublicOrganicMediaStream;
 using SocialPublishing.Domain;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -17,13 +17,13 @@ namespace WebApi.Controllers.v1;
 [AllowAnonymous]
 public sealed class PublicMediaController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa o controller de mídia pública.
     /// </summary>
     /// <param name="sender">Mediador in-memory.</param>
-    public PublicMediaController(ISender sender)
+    public PublicMediaController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -43,7 +43,7 @@ public sealed class PublicMediaController : ControllerBase
         [FromRoute] string token,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetPublicOrganicMediaStreamQuery(token), cancellationToken);
+        var result = await _sender.SendAsync(new GetPublicOrganicMediaStreamQuery(token), cancellationToken);
         if (result.IsFailure)
         {
             if (result.Error.Code == StorageErrors.KeyInvalid.Code)

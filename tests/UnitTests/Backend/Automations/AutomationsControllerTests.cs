@@ -9,11 +9,11 @@ using Automations.Application.Rules.Queries.ListRulesByWorkspace;
 using BuildingBlocks.Domain.Automations;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using WebApi.Controllers.v1;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Automations;
 
@@ -22,12 +22,12 @@ namespace UnitTests.Backend.Automations;
 /// </summary>
 public sealed class AutomationsControllerTests
 {
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly AutomationsController _controller;
     private readonly Guid _workspaceId = Guid.NewGuid();
 
     /// <summary>
-    /// Inicializa o controlador com mock do ISender.
+    /// Inicializa o controlador com mock do ICommandBus.
     /// </summary>
     public AutomationsControllerTests()
     {
@@ -41,7 +41,7 @@ public sealed class AutomationsControllerTests
     public async Task CreateRule_ShouldReturnCreated_WhenSuccessful()
     {
         var ruleId = Guid.NewGuid();
-        _sender.Send(Arg.Any<CreateRuleCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<CreateRuleCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<Guid>.Success(ruleId));
 
         var condition = new MetricPredicate("TikTokAds", RuleScope.Campaign, MetricType.Cpa, ComparisonOperator.GreaterThan, 50m, 48);
@@ -72,7 +72,7 @@ public sealed class AutomationsControllerTests
     public async Task ListRules_ShouldReturnOk_WithRulesList()
     {
         var rules = new List<AutomationRuleDto>();
-        _sender.Send(Arg.Any<ListRulesByWorkspaceQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ListRulesByWorkspaceQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<IReadOnlyList<AutomationRuleDto>>.Success(rules));
 
         var response = await _controller.ListRules(_workspaceId, CancellationToken.None);
@@ -88,7 +88,7 @@ public sealed class AutomationsControllerTests
     [Fact]
     public async Task GetRuleById_ShouldReturnNotFound_WhenRuleDoesNotExist()
     {
-        _sender.Send(Arg.Any<GetRuleByIdQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetRuleByIdQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<AutomationRuleDto>.Failure(Error.NotFound("AutomationRule.NotFound", "Não localizada.")));
 
         var response = await _controller.GetRuleById(Guid.NewGuid(), _workspaceId, CancellationToken.None);
@@ -107,7 +107,7 @@ public sealed class AutomationsControllerTests
         var ruleId = Guid.NewGuid();
         var report = new RuleEvaluationReportDto(ruleId, "Regra", true, 1, 1, new[] { "Sucesso" });
 
-        _sender.Send(Arg.Any<EvaluateRuleCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<EvaluateRuleCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<RuleEvaluationReportDto>.Success(report));
 
         var request = new WebApi.Models.EvaluateRuleApiRequest { WorkspaceId = _workspaceId };

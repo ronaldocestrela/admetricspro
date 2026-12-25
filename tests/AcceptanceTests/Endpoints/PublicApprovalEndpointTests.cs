@@ -132,7 +132,7 @@ public sealed class PublicApprovalEndpointTests : IClassFixture<WebApplicationFa
             {
                 services.AddScoped<IApprovalLinkRepository>(_ => linkRepo);
                 services.AddScoped<IOrganicPostRepository>(_ => postRepo);
-                services.AddScoped<ISocialPublishingUnitOfWork, PublicApprovalStubUnitOfWork>();
+                services.AddScoped<ISocialPublishingUnitOfWork>(sp => ActivatorUtilities.CreateInstance<PublicApprovalStubUnitOfWork>(sp));
                 services.AddSingleton<TimeProvider>(new FixedTimeProvider(FixedUtc));
                 services.AddScoped<ITenantBrandingRepository>(_ => new StubTenantBrandingRepository());
                 services.AddScoped<ITenantAuthService>(_ => new StubTenantAuthService());

@@ -1,6 +1,5 @@
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Tenants.Application.Jobs.Queries.GetUserInitiatedJob;
@@ -13,7 +12,7 @@ namespace WebApi.Controllers.v1;
 [Authorize(AuthenticationSchemes = "Tenant")]
 [ApiController]
 [Route("api/v1/workspaces/{workspaceId:guid}/jobs")]
-public sealed class JobsController(ISender sender) : ControllerBase
+public sealed class JobsController(ICommandBus sender) : ControllerBase
 {
     /// <summary>
     /// Obtém o status de um job assíncrono.
@@ -32,7 +31,7 @@ public sealed class JobsController(ISender sender) : ControllerBase
         [FromRoute] Guid jobId,
         CancellationToken cancellationToken = default)
     {
-        var result = await sender.Send(new GetUserInitiatedJobQuery(workspaceId, jobId), cancellationToken);
+        var result = await sender.SendAsync(new GetUserInitiatedJobQuery(workspaceId, jobId), cancellationToken);
         if (result.IsFailure && result.Error.Type == ErrorType.NotFound)
         {
             return NotFound(result);

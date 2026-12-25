@@ -2,7 +2,6 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Tenants;
-using MediatR;
 using Tenants.Application.Branding.DTOs;
 using Tenants.Application.Branding.Repositories;
 using Tenants.Application.Persistence;
@@ -19,7 +18,7 @@ public sealed class UpdateTenantBrandingCommandHandler : ICommandHandler<UpdateT
     private readonly ITenantBrandPublicUrlResolver _urlResolver;
     private readonly ITenantUnitOfWork _unitOfWork;
     private readonly ITenantContextAccessor _tenantContextAccessor;
-    private readonly IPublisher _publisher;
+    private readonly IEventPublisher _publisher;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="UpdateTenantBrandingCommandHandler"/>.
@@ -36,7 +35,7 @@ public sealed class UpdateTenantBrandingCommandHandler : ICommandHandler<UpdateT
         ITenantBrandPublicUrlResolver urlResolver,
         ITenantUnitOfWork unitOfWork,
         ITenantContextAccessor tenantContextAccessor,
-        IPublisher publisher)
+        IEventPublisher publisher)
     {
         _brandingRepository = brandingRepository ?? throw new ArgumentNullException(nameof(brandingRepository));
         _brandAssetStore = brandAssetStore ?? throw new ArgumentNullException(nameof(brandAssetStore));

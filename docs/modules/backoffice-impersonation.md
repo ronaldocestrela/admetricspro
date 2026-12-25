@@ -177,7 +177,7 @@ Todas as operações e comandos executados sob o contexto de Shadow Mode são au
 Sempre que `IsImpersonated == true`:
 - A validação de domínio em `MasterAuditEntry.Record(...)` exige obrigatoriamente `SuperAdminId`, `SupportTicketId` e `ImpersonationSessionId`.
 - A tag `performed_by_superadmin` (`MasterAuditTags.PerformedBySuperadmin`) é inserida na coleção `Tags`.
-- O interceptador `AuditImpersonationBehavior<TRequest, TResponse>` no pipeline do MediatR e o serviço `IMasterAuditService` garantem a captura automática e transparente para todos os módulos sem acoplamento.
+- O interceptador `AuditImpersonationBehavior<TRequest, TResponse>` no pipeline do ICommandBus e o serviço `IMasterAuditService` garantem a captura automática e transparente para todos os módulos sem acoplamento.
 
 ---
 

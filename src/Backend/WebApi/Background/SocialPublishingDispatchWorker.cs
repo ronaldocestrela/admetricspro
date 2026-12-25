@@ -5,7 +5,6 @@ using BuildingBlocks.Infrastructure.MultiTenancy;
 using Master.Application.FeatureFlags.Services;
 using Master.Application.Tenants.Queries.GetTenants;
 using Master.Domain.FeatureFlags;
-using MediatR;
 using Microsoft.Extensions.Options;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Options;
@@ -15,7 +14,7 @@ using SocialPublishing.Application.Traction.Commands.ScanOrganicTraction;
 namespace WebApi.Background;
 
 /// <summary>
-/// Worker que percorre tenants elegíveis e despacha publicações orgânicas devidas via MediatR.
+/// Worker que percorre tenants elegíveis e despacha publicações orgânicas devidas via ICommandBus.
 /// </summary>
 /// <param name="scopeFactory">Fábrica de escopos por tenant.</param>
 /// <param name="options">Opções de agendamento.</param>
@@ -86,8 +85,8 @@ public sealed class SocialPublishingDispatchWorker(
             return;
         }
 
-        var sender = catalog.GetRequiredService<ISender>();
-        var tenants = await sender.Send(new GetTenantsQuery(), cancellationToken);
+        var sender = catalog.GetRequiredService<ICommandBus>();
+        var tenants = await sender.SendAsync(new GetTenantsQuery(), cancellationToken);
         if (tenants.IsFailure)
         {
             logger.LogWarning("Catálogo de tenants indisponível para disparo orgânico: {Code}", tenants.Error.Code);
@@ -138,11 +137,11 @@ public sealed class SocialPublishingDispatchWorker(
         }
         else
         {
-            var sender = services.GetRequiredService<ISender>();
-            await sender.Send(new DispatchDuePublicationsCommand(), cancellationToken);
+            var sender = services.GetRequiredService<ICommandBus>();
+            await sender.SendAsync(new DispatchDuePublicationsCommand(), cancellationToken);
         }
 
-        var tractionSender = services.GetRequiredService<ISender>();
-        await tractionSender.Send(new ScanOrganicTractionCommand(), cancellationToken);
+        var tractionSender = services.GetRequiredService<ICommandBus>();
+        await tractionSender.SendAsync(new ScanOrganicTractionCommand(), cancellationToken);
     }
 }

@@ -1,6 +1,5 @@
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using Tenants.Application.Branding.Commands.UpdateTenantBranding;
@@ -8,6 +7,7 @@ using Tenants.Application.Branding.DTOs;
 using Tenants.Application.Branding.Queries.GetTenantBranding;
 using WebApi.Controllers.v1;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Tenants;
 
@@ -16,7 +16,7 @@ namespace UnitTests.Backend.Tenants;
 /// </summary>
 public sealed class TenantBrandingControllerTests
 {
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly TenantBrandingController _controller;
 
     /// <summary>
@@ -42,7 +42,7 @@ public sealed class TenantBrandingControllerTests
             "https://cdn.example.com/fav.ico",
             DateTime.UtcNow);
 
-        _sender.Send(Arg.Any<GetTenantBrandingQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetTenantBrandingQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<TenantBrandingDetailsDto>.Success(dto));
 
         // Act
@@ -78,7 +78,7 @@ public sealed class TenantBrandingControllerTests
             request.FaviconUrl,
             DateTime.UtcNow);
 
-        _sender.Send(Arg.Any<UpdateTenantBrandingCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<UpdateTenantBrandingCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<TenantBrandingDetailsDto>.Success(dto));
 
         // Act

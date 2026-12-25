@@ -37,7 +37,7 @@ public sealed class PlansEndpointTests : IClassFixture<WebApplicationFactory<Pro
         {
             builder.ConfigureServices(services =>
             {
-                services.AddScoped<IPlanReadOnlyRepository, FakePlanReadOnlyRepository>();
+                services.AddScoped<IPlanReadOnlyRepository>(sp => ActivatorUtilities.CreateInstance<FakePlanReadOnlyRepository>(sp));
             });
         }).CreateClient();
 

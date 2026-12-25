@@ -1,10 +1,10 @@
 using BuildingBlocks.Domain.Primitives;
 using Master.Application.Billing.Dunning;
 using Master.Domain.Tenants;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -15,13 +15,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/[controller]")]
 public sealed class BillingController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="BillingController"/>.
     /// </summary>
     /// <param name="sender">Mediador de comandos e consultas.</param>
-    public BillingController(ISender sender)
+    public BillingController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -42,7 +42,7 @@ public sealed class BillingController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var command = new ExecuteDunningCycleCommand(request?.ReferenceDateUtc);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -79,7 +79,7 @@ public sealed class BillingController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var command = new Master.Application.Billing.Trial.ExecuteTrialNoticeCycleCommand(request?.ReferenceDateUtc);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -124,7 +124,7 @@ public sealed class BillingController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new Master.Application.Billing.Checkout.Queries.GetCheckoutPreview.GetCheckoutPreviewQuery(tenantId, tier, billingCycle);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -178,7 +178,7 @@ public sealed class BillingController : ControllerBase
             request.ExpiryYear,
             request.Ccv);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -222,7 +222,7 @@ public sealed class BillingController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new Master.Application.Billing.Checkout.Queries.GetPaymentStatus.GetPaymentStatusQuery(transactionId);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -291,7 +291,7 @@ public sealed class BillingController : ControllerBase
             Amount: value,
             EventDateUtc: DateTime.UtcNow);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {

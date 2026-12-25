@@ -13,7 +13,6 @@ using Integrations.Application.Persistence;
 using Integrations.Domain.Meta;
 using Master.Application.Tenants.Queries.GetTenantDetails;
 using Master.Application.Tenants.Queries.GetTenants;
-using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -45,14 +44,14 @@ public sealed class MetaSynchronizationWorkerTests
             journal.TryBeginAsync(Arg.Any<BuildingBlocks.Domain.Integrations.MetaApiOperation>(), Arg.Any<CancellationToken>()).Returns(Result<bool>.Success(true));
             return journal;
         });
-        services.AddScoped<ISender>(sp =>
+        services.AddScoped<ICommandBus>(sp =>
         {
             var context = sp.GetRequiredService<ITenantContextAccessor>();
             contexts.Add(context);
             context.TenantContext.TenantId.Should().NotBeNull();
-            var sender = Substitute.For<ISender>();
-            sender.Send(Arg.Any<SyncCampaignHierarchyCommand>(), Arg.Any<CancellationToken>()).Returns(Result<SyncCampaignHierarchySummaryDto>.Success(new(1, 0, 0, 0, DateTime.UtcNow, new[] { "MetaAds" })));
-            sender.Send(Arg.Any<SyncCampaignMetricsCommand>(), Arg.Any<CancellationToken>()).Returns(Result<SyncCampaignMetricsSummaryDto>.Success(new(1, 0, 0m, 0, 0, 0m, 0m, DateTime.UtcNow, "Daily", new[] { "MetaAds" })));
+            var sender = Substitute.For<ICommandBus>();
+            sender.SendAsync(Arg.Any<SyncCampaignHierarchyCommand>(), Arg.Any<CancellationToken>()).Returns(Result<SyncCampaignHierarchySummaryDto>.Success(new(1, 0, 0, 0, DateTime.UtcNow, new[] { "MetaAds" })));
+            sender.SendAsync(Arg.Any<SyncCampaignMetricsCommand>(), Arg.Any<CancellationToken>()).Returns(Result<SyncCampaignMetricsSummaryDto>.Success(new(1, 0, 0m, 0, 0, 0m, 0m, DateTime.UtcNow, "Daily", new[] { "MetaAds" })));
             return sender;
         });
         services.AddLogging();
@@ -94,22 +93,22 @@ public sealed class MetaSynchronizationWorkerTests
                 return Result.Success();
             });
 
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>()).Returns(
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>()).Returns(
             Result<IReadOnlyList<TenantDetailsResponse>>.Success(
             [
                 new(tenantActive, "A", "00000000000000", "a", "Active", "Pro", null, DateTime.UtcNow),
                 new(tenantSuspended, "S", "00000000000001", "s", "Suspended", "Pro", null, DateTime.UtcNow)
             ]));
 
-        sender.Send(Arg.Any<GetWorkspacesQuery>(), Arg.Any<CancellationToken>()).Returns(
+        sender.SendAsync(Arg.Any<GetWorkspacesQuery>(), Arg.Any<CancellationToken>()).Returns(
             Result<IReadOnlyList<WorkspaceDto>>.Success(
             [
                 new(workspaceActive, "WS", "00000000000000", 1000m, null, true, DateTime.UtcNow, null),
                 new(workspaceInactive, "WS2", "00000000000001", 500m, null, false, DateTime.UtcNow, null)
             ]));
 
-        sender.Send(Arg.Any<GetConnectedAdAccountsQuery>(), Arg.Any<CancellationToken>())
+        sender.SendAsync(Arg.Any<GetConnectedAdAccountsQuery>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
                 var query = callInfo.ArgAt<GetConnectedAdAccountsQuery>(0);
@@ -144,8 +143,8 @@ public sealed class MetaSynchronizationWorkerTests
         await worker.RunCycleAsync(default);
 
         outboxAdds.Should().Be(2);
-        await sender.DidNotReceive().Send(Arg.Any<SyncCampaignHierarchyCommand>(), Arg.Any<CancellationToken>());
-        await sender.DidNotReceive().Send(Arg.Any<SyncCampaignMetricsCommand>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<SyncCampaignHierarchyCommand>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<SyncCampaignMetricsCommand>(), Arg.Any<CancellationToken>());
     }
 
     private static MetaSynchronizationWorker CreateWorker(ServiceProvider provider, bool messagingEnabled)

@@ -6,7 +6,6 @@ using BuildingBlocks.Infrastructure.MultiTenancy;
 using Integrations.Application.Messaging;
 using Integrations.Application.Persistence;
 using Master.Application.Tenants.Queries.GetTenants;
-using MediatR;
 using Microsoft.Extensions.Options;
 using Tenants.Application.Integrations.DTOs;
 using Tenants.Application.Integrations.Queries.GetConnectedAdAccounts;
@@ -69,19 +68,19 @@ public sealed class MetaSynchronizationWorker(
             }
         }
 
-        var tenants = await catalog.ServiceProvider.GetRequiredService<ISender>().Send(new GetTenantsQuery(), cancellationToken);
+        var tenants = await catalog.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new GetTenantsQuery(), cancellationToken);
         if (tenants.IsFailure) { logger.LogWarning("Catálogo Meta indisponível: {Code}", tenants.Error.Code); return; }
         foreach (var tenant in tenants.Value.Where(t => t.Status is "Active" or "Trial"))
         {
             using var tenantScope = scopeFactory.CreateScope();
             tenantScope.ServiceProvider.GetRequiredService<ITenantContextAccessor>().TenantContext =
                 TenantContext.Create(tenant.Id, tenant.Subdomain, TenantResolutionSource.None);
-            var sender = tenantScope.ServiceProvider.GetRequiredService<ISender>();
-            var workspaces = await sender.Send(new GetWorkspacesQuery(true), cancellationToken);
+            var sender = tenantScope.ServiceProvider.GetRequiredService<ICommandBus>();
+            var workspaces = await sender.SendAsync(new GetWorkspacesQuery(true), cancellationToken);
             if (workspaces.IsFailure) continue;
             foreach (var workspace in workspaces.Value.Where(w => w.IsActive))
             {
-                var accounts = await sender.Send(new GetConnectedAdAccountsQuery(workspace.Id), cancellationToken);
+                var accounts = await sender.SendAsync(new GetConnectedAdAccountsQuery(workspace.Id), cancellationToken);
                 if (accounts.IsFailure) continue;
                 foreach (var account in accounts.Value.Where(a => a.WorkspaceId == workspace.Id && a.Platform == "MetaAds" && !a.IsDemo && a.Status == "Connected"))
                 {

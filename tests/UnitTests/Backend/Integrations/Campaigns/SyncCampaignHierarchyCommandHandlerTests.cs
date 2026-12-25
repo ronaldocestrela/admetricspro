@@ -13,7 +13,6 @@ using Integrations.Domain.Campaigns;
 using Integrations.Domain.Campaigns.Models;
 using Integrations.Domain.Campaigns.Sync;
 using Integrations.Domain.OAuth;
-using MediatR;
 using NSubstitute;
 
 namespace UnitTests.Backend.Integrations.Campaigns;
@@ -28,7 +27,7 @@ public sealed class SyncCampaignHierarchyCommandHandlerTests
     private readonly IOAuthEncryptionService _encryptionService = Substitute.For<IOAuthEncryptionService>();
     private readonly ICampaignHierarchySyncDispatcher _syncDispatcher = Substitute.For<ICampaignHierarchySyncDispatcher>();
     private readonly IIntegrationsUnitOfWork _unitOfWork = Substitute.For<IIntegrationsUnitOfWork>();
-    private readonly IPublisher _publisher = Substitute.For<IPublisher>();
+    private readonly IEventPublisher _publisher = Substitute.For<IEventPublisher>();
     private readonly ITenantContextAccessor _tenantContextAccessor = Substitute.For<ITenantContextAccessor>();
     private readonly IMessagingFeatureGate _messagingFeatureGate = Substitute.For<IMessagingFeatureGate>();
     private readonly IIntegrationOutboxWriter _outboxWriter = Substitute.For<IIntegrationOutboxWriter>();
@@ -145,7 +144,7 @@ public sealed class SyncCampaignHierarchyCommandHandlerTests
         result.Value.TotalAdsSynced.Should().Be(1);
 
         await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
-        await _publisher.Received(1).Publish(
+        await _publisher.Received(1).PublishAsync(
             Arg.Is<DomainEventNotification<CampaignHierarchySyncedEvent>>(
                 n => n.DomainEvent.Platform == "MetaAds" &&
                      n.DomainEvent.CampaignsSynced == 1 &&
@@ -223,6 +222,6 @@ public sealed class SyncCampaignHierarchyCommandHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         await _outboxWriter.Received(1).AddAsync(Arg.Any<BuildingBlocks.Domain.Messaging.IntegrationOutboxMessage>(), Arg.Any<CancellationToken>());
-        await _publisher.DidNotReceive().Publish(Arg.Any<DomainEventNotification<CampaignHierarchySyncedEvent>>(), Arg.Any<CancellationToken>());
+        await _publisher.DidNotReceive().PublishAsync(Arg.Any<DomainEventNotification<CampaignHierarchySyncedEvent>>(), Arg.Any<CancellationToken>());
     }
 }

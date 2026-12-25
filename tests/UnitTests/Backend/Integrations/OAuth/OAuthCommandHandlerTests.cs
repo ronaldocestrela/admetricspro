@@ -11,8 +11,8 @@ using Integrations.Application.OAuth.Queries.GetOAuthConnectionsStatus;
 using Integrations.Application.Persistence;
 using Integrations.Domain.OAuth;
 using NSubstitute;
-using MediatR;
 using BuildingBlocks.Application.Integrations;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Integrations.OAuth;
 
@@ -39,7 +39,7 @@ public sealed class OAuthCommandHandlerTests
         result.Value.Status.Should().Be("AwaitingAccountSelection");
         result.Value.ExternalAccountId.Should().Be("new-user");
         _encryptionService.Received(1).Encrypt("new-token", OAuthTokenVault.EncryptionPurpose(_workspaceId, vault.Id, OAuthPlatform.MetaAds));
-        await _sender.Received(1).Send(new DisconnectMetaAccountsCommand(_workspaceId), Arg.Any<CancellationToken>());
+        await _sender.Received(1).SendAsync(new DisconnectMetaAccountsCommand(_workspaceId), Arg.Any<CancellationToken>());
         await _vaultRepository.DidNotReceive().AddAsync(Arg.Any<OAuthTokenVault>(), Arg.Any<CancellationToken>());
     }
 
@@ -64,7 +64,7 @@ public sealed class OAuthCommandHandlerTests
     private readonly IIntegrationsUnitOfWork _unitOfWork = Substitute.For<IIntegrationsUnitOfWork>();
 
     private readonly ICurrentUserContext _user = Substitute.For<ICurrentUserContext>();
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly Guid _userId = Guid.NewGuid();
 
     private readonly Guid _tenantId = Guid.NewGuid();
@@ -77,8 +77,8 @@ public sealed class OAuthCommandHandlerTests
     {
         _user.UserId.Returns(_userId);
         _user.IsAuthenticated.Returns(true);
-        _sender.Send(Arg.Any<ValidateIntegrationWorkspaceQuery>(), Arg.Any<CancellationToken>()).Returns(Result<bool>.Success(true));
-        _sender.Send(Arg.Any<DisconnectMetaAccountsCommand>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
+        _sender.SendAsync(Arg.Any<ValidateIntegrationWorkspaceQuery>(), Arg.Any<CancellationToken>()).Returns(Result<bool>.Success(true));
+        _sender.SendAsync(Arg.Any<DisconnectMetaAccountsCommand>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
         _vaultRepository.ConsumeStateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
         var tenantContext = Substitute.For<ITenantContext>();
         tenantContext.TenantId.Returns(_tenantId);

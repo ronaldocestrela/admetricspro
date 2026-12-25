@@ -4,12 +4,12 @@ using Analytics.Application.Blended.Dtos;
 using Analytics.Application.Blended.Queries.CalculateBlendedMetrics;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using WebApi.Controllers.v1;
 using WebApi.Models;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Analytics;
 
@@ -18,7 +18,7 @@ namespace UnitTests.Backend.Analytics;
 /// </summary>
 public sealed class AnalyticsBlendedAndAttributionControllerTests
 {
-    private readonly ISender _senderMock = Substitute.For<ISender>();
+    private readonly ICommandBus _senderMock = Substitute.For<ICommandBus>();
 
     private AnalyticsController CreateController() => new(_senderMock);
 
@@ -34,7 +34,7 @@ public sealed class AnalyticsBlendedAndAttributionControllerTests
             "BRL", 10000m, 30000m, 50000m, 100000, 2000, 100, 50, 5.0m, 3.0m, 200.0m, 100.0m, 5.0m, 100.0m, 2.0m,
             new List<BlendedChannelBreakdownDto>());
 
-        _senderMock.Send(Arg.Any<CalculateBlendedMetricsQuery>(), Arg.Any<CancellationToken>())
+        _senderMock.SendAsync(Arg.Any<CalculateBlendedMetricsQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<BlendedMetricsDto>.Success(dto));
 
         var request = new CalculateBlendedMetricsApiRequest(
@@ -93,7 +93,7 @@ public sealed class AnalyticsBlendedAndAttributionControllerTests
             1.0m,
             500m);
 
-        _senderMock.Send(Arg.Any<CalculateAttributionQuery>(), Arg.Any<CancellationToken>())
+        _senderMock.SendAsync(Arg.Any<CalculateAttributionQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<AttributionComparisonDto>.Success(dto));
 
         var request = new CalculateAttributionApiRequest(

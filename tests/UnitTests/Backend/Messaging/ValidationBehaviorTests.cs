@@ -3,7 +3,6 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
 using FluentValidation;
-using MediatR;
 using Xunit;
 
 namespace UnitTests.Backend.Messaging;
@@ -29,7 +28,7 @@ public sealed class ValidationBehaviorTests
         var command = new SampleCommand("Valid Name", 100m);
         var expectedResult = Result.Success();
 
-        RequestHandlerDelegate<Result> next = (CancellationToken _) => Task.FromResult(expectedResult);
+        CommandPipelineDelegate<Result> next = (CancellationToken _) => Task.FromResult(expectedResult);
 
         // Act
         var result = await behavior.Handle(command, next, CancellationToken.None);
@@ -55,7 +54,7 @@ public sealed class ValidationBehaviorTests
         var command = new SampleCommand("Campaign Alpha", 250m);
         var expectedResult = Result.Success();
 
-        RequestHandlerDelegate<Result> next = (CancellationToken _) => Task.FromResult(expectedResult);
+        CommandPipelineDelegate<Result> next = (CancellationToken _) => Task.FromResult(expectedResult);
 
         // Act
         var result = await behavior.Handle(command, next, CancellationToken.None);
@@ -81,7 +80,7 @@ public sealed class ValidationBehaviorTests
         var command = new SampleCommand("", -10m);
 
         var nextInvoked = false;
-        RequestHandlerDelegate<Result> next = (CancellationToken _) =>
+        CommandPipelineDelegate<Result> next = (CancellationToken _) =>
         {
             nextInvoked = true;
             return Task.FromResult(Result.Success());
@@ -118,7 +117,7 @@ public sealed class ValidationBehaviorTests
         var command = new SampleValueCommand("", 0);
 
         var nextInvoked = false;
-        RequestHandlerDelegate<Result<int>> next = (CancellationToken _) =>
+        CommandPipelineDelegate<Result<int>> next = (CancellationToken _) =>
         {
             nextInvoked = true;
             return Task.FromResult(Result<int>.Success(42));
@@ -154,7 +153,7 @@ public sealed class ValidationBehaviorTests
         var query = new SampleQuery("ab");
 
         var nextInvoked = false;
-        RequestHandlerDelegate<Result<string>> next = (CancellationToken _) =>
+        CommandPipelineDelegate<Result<string>> next = (CancellationToken _) =>
         {
             nextInvoked = true;
             return Task.FromResult(Result<string>.Success("All data"));

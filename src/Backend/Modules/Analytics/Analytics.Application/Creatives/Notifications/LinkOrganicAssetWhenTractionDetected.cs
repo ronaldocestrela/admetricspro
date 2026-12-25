@@ -1,6 +1,5 @@
 using Analytics.Domain;
 using Analytics.Domain.Creatives;
-using MediatR;
 using Microsoft.Extensions.Logging;
 using SocialPublishing.Contracts.Notifications;
 
@@ -10,7 +9,6 @@ namespace Analytics.Application.Creatives.Notifications;
 /// Registra ou atualiza ativos orgânicos no Creative Hub quando a tração é detectada.
 /// </summary>
 public sealed class LinkOrganicAssetWhenTractionDetected
-    : INotificationHandler<OrganicTractionDetectedNotification>
 {
     private readonly ICreativeHubAssetRepository _assetRepository;
     private readonly ILogger<LinkOrganicAssetWhenTractionDetected> _logger;

@@ -1,5 +1,5 @@
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
+using BuildingBlocks.Application.Messaging;
 
 namespace Master.Application.Tenants.Commands.TerminateImpersonationSession;
 
@@ -12,4 +12,4 @@ namespace Master.Application.Tenants.Commands.TerminateImpersonationSession;
 public sealed record TerminateImpersonationSessionCommand(
     Guid TenantId,
     Guid SessionId,
-    string? Reason = null) : IRequest<Result>;
+    string? Reason = null) : ICommand;

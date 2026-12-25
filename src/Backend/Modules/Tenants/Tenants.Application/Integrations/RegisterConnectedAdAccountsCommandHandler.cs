@@ -2,7 +2,6 @@ using BuildingBlocks.Application.Integrations;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Tenants;
-using MediatR;
 using Tenants.Application.Integrations.Repositories;
 using Tenants.Application.Persistence;
 
@@ -12,13 +11,13 @@ namespace Tenants.Application.Integrations;
 /// <param name="accounts">Repositório existente de contas ou hierarquia.</param>
 /// <param name="sender">Mediador de contratos e comandos.</param>
 /// <param name="unitOfWork">Unidade de trabalho do módulo.</param>
-public sealed class RegisterConnectedAdAccountsCommandHandler(IConnectedAdAccountRepository accounts, ISender sender, ITenantUnitOfWork unitOfWork)
+public sealed class RegisterConnectedAdAccountsCommandHandler(IConnectedAdAccountRepository accounts, ICommandBus sender, ITenantUnitOfWork unitOfWork)
     : ICommandHandler<RegisterConnectedAdAccountsCommand, IReadOnlyList<Guid>>
 {
     /// <inheritdoc />
     public async Task<Result<IReadOnlyList<Guid>>> Handle(RegisterConnectedAdAccountsCommand request, CancellationToken cancellationToken)
     {
-        var access = await sender.Send(new ValidateIntegrationWorkspaceQuery(request.WorkspaceId), cancellationToken);
+        var access = await sender.SendAsync(new ValidateIntegrationWorkspaceQuery(request.WorkspaceId), cancellationToken);
         if (access.IsFailure) return Result<IReadOnlyList<Guid>>.Failure(access.Error);
         if (!access.Value) return Result<IReadOnlyList<Guid>>.Failure(Error.Forbidden("Meta.Forbidden", "Sem permissão para vincular contas."));
         var existing = await accounts.GetByWorkspaceIdAsync(request.WorkspaceId, cancellationToken);
@@ -48,13 +47,13 @@ public sealed class RegisterConnectedAdAccountsCommandHandler(IConnectedAdAccoun
 /// <param name="accounts">Repositório existente de contas ou hierarquia.</param>
 /// <param name="sender">Mediador de contratos e comandos.</param>
 /// <param name="unitOfWork">Unidade de trabalho do módulo.</param>
-public sealed class DisconnectMetaAccountsCommandHandler(IConnectedAdAccountRepository accounts, ISender sender, ITenantUnitOfWork unitOfWork)
+public sealed class DisconnectMetaAccountsCommandHandler(IConnectedAdAccountRepository accounts, ICommandBus sender, ITenantUnitOfWork unitOfWork)
     : ICommandHandler<DisconnectMetaAccountsCommand>
 {
     /// <inheritdoc />
     public async Task<Result> Handle(DisconnectMetaAccountsCommand request, CancellationToken cancellationToken)
     {
-        var access = await sender.Send(new ValidateIntegrationWorkspaceQuery(request.WorkspaceId), cancellationToken);
+        var access = await sender.SendAsync(new ValidateIntegrationWorkspaceQuery(request.WorkspaceId), cancellationToken);
         if (access.IsFailure) return Result.Failure(access.Error);
         if (!access.Value) return Result.Failure(Error.Forbidden("Meta.Forbidden", "Sem permissão para desvincular contas."));
         var existing = await accounts.GetByWorkspaceIdAsync(request.WorkspaceId, cancellationToken);

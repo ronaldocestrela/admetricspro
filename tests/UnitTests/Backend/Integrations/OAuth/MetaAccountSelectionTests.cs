@@ -6,8 +6,8 @@ using Integrations.Application.Meta;
 using Integrations.Application.Persistence;
 using Integrations.Domain.Meta;
 using Integrations.Domain.OAuth;
-using MediatR;
 using NSubstitute;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Integrations.OAuth;
 
@@ -27,12 +27,12 @@ public sealed class MetaAccountSelectionTests
             new("act_11", "Cliente A", "BRL", null, 1, ["ANALYZE"]) ]));
         var encryption = Substitute.For<IOAuthEncryptionService>();
         encryption.Decrypt("encrypted", Arg.Any<string?>()).Returns("token");
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<ValidateIntegrationWorkspaceQuery>(), Arg.Any<CancellationToken>()).Returns(Result<bool>.Success(true));
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<ValidateIntegrationWorkspaceQuery>(), Arg.Any<CancellationToken>()).Returns(Result<bool>.Success(true));
         var handler = new SelectMetaAdAccountsCommandHandler(vaults, encryption, api, sender, Substitute.For<IIntegrationsUnitOfWork>());
         var result = await handler.Handle(new(workspace, ["act_999"]), default);
         result.Error.Code.Should().Be("Meta.AccountNotAuthorized");
-        await sender.DidNotReceive().Send(Arg.Any<RegisterConnectedAdAccountsCommand>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<RegisterConnectedAdAccountsCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>Uma autorização revogada nunca deve ser usada para consultar a Meta.</summary>
@@ -45,8 +45,8 @@ public sealed class MetaAccountSelectionTests
         var vaults = Substitute.For<IOAuthTokenVaultRepository>();
         vaults.GetByWorkspaceAndPlatformAsync(workspace, "MetaAds", Arg.Any<CancellationToken>()).Returns(vault);
         var api = Substitute.For<IMetaAdAccountsApi>();
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<ValidateIntegrationWorkspaceQuery>(), Arg.Any<CancellationToken>()).Returns(Result<bool>.Success(true));
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<ValidateIntegrationWorkspaceQuery>(), Arg.Any<CancellationToken>()).Returns(Result<bool>.Success(true));
         var handler = new GetMetaAdAccountsQueryHandler(vaults, Substitute.For<IOAuthEncryptionService>(), api, sender, Substitute.For<IIntegrationsUnitOfWork>());
         var result = await handler.Handle(new(workspace), default);
         result.IsFailure.Should().BeTrue();

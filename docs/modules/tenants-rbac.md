@@ -6,7 +6,7 @@ Este documento descreve as diretrizes arquiteturais, a matriz de permissões can
 
 ## 1. Visão Geral e Arquitetura
 
-O controle de acesso baseado em funções (**Role-Based Access Control - RBAC**) no **AdMetricsPro** estabelece privilégios granulares para cada membro da agência e observadores externos, operando de forma desacoplada através do avaliador `IPermissionEvaluator` e protegido no pipeline in-memory via `TenantAuthorizationBehavior` (MediatR).
+O controle de acesso baseado em funções (**Role-Based Access Control - RBAC**) no **AdMetricsPro** estabelece privilégios granulares para cada membro da agência e observadores externos, operando de forma desacoplada através do avaliador `IPermissionEvaluator` e protegido no pipeline in-process via `TenantAuthorizationBehavior` (`ICommandBus`).
 
 ### 1.1 Entidades e Papéis Operacionais (`TenantRole`)
 1. **Owner (Proprietário da Agência):** Acesso irrestrito total, incluindo gerenciamento de planos, faturamento raiz (`ManageBilling`) e auditoria.

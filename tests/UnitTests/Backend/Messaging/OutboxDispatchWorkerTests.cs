@@ -15,7 +15,6 @@ using Master.Application.Tenants.Queries.GetTenantDetails;
 using Master.Application.Tenants.Queries.GetTenants;
 using Master.Domain.FeatureFlags;
 using Master.Domain.Tenants;
-using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -23,6 +22,7 @@ using NSubstitute;
 using WebApi.Background;
 using WebApi.Configuration;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Messaging;
 
@@ -37,7 +37,7 @@ public sealed class OutboxDispatchWorkerTests
     [Fact]
     public async Task RunCycleAsync_MessagingDesligado_NaoConsultaTenants()
     {
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
         var worker = CreateWorker(
             sender,
             Substitute.For<IFeatureFlagService>(),
@@ -45,7 +45,7 @@ public sealed class OutboxDispatchWorkerTests
             dispatchEnabled: true);
 
         await worker.RunCycleAsync(CancellationToken.None);
-        await sender.DidNotReceive().Send(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -54,7 +54,7 @@ public sealed class OutboxDispatchWorkerTests
     [Fact]
     public async Task RunCycleAsync_KillSwitchArmado_NaoConsultaTenants()
     {
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
         var featureFlags = Substitute.For<IFeatureFlagService>();
         featureFlags
             .IsFeatureEnabledAsync(MasterCatalogFeatureFlagKeys.MessagingDispatch, null, Arg.Any<CancellationToken>())
@@ -63,7 +63,7 @@ public sealed class OutboxDispatchWorkerTests
         var worker = CreateWorker(sender, featureFlags, messagingEnabled: true, dispatchEnabled: true);
         await worker.RunCycleAsync(CancellationToken.None);
 
-        await sender.DidNotReceive().Send(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -90,8 +90,8 @@ public sealed class OutboxDispatchWorkerTests
         publisher.PublishAsync(Arg.Any<IntegrationOutboxMessage>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>())
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<IReadOnlyList<TenantDetailsResponse>>.Success(
             [
                 new TenantDetailsResponse(
@@ -104,7 +104,7 @@ public sealed class OutboxDispatchWorkerTests
                     null,
                     DateTime.UtcNow),
             ]));
-        sender.Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>())
+        sender.SendAsync(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result.Success()));
 
         var featureFlags = Substitute.For<IFeatureFlagService>();
@@ -124,13 +124,13 @@ public sealed class OutboxDispatchWorkerTests
         await publisher.Received(1).PublishAsync(
             Arg.Is<IntegrationOutboxMessage>(line => line.MessageType == "messaging.ping.v1"),
             Arg.Any<CancellationToken>());
-        await sender.Received(1).Send(
+        await sender.Received(1).SendAsync(
             Arg.Is<ExecuteAgentRunCommand>(command => command.RunId == run.Id),
             Arg.Any<CancellationToken>());
     }
 
     private static OutboxDispatchWorker CreateWorker(
-        ISender sender,
+        ICommandBus sender,
         IFeatureFlagService featureFlags,
         bool messagingEnabled,
         bool dispatchEnabled)
@@ -154,7 +154,7 @@ public sealed class OutboxDispatchWorkerTests
     }
 
     private static OutboxDispatchWorker CreateDrainWorker(
-        ISender sender,
+        ICommandBus sender,
         IFeatureFlagService featureFlags,
         IIntegrationEventPublisher publisher,
         ClaimOnceOutboxStore masterOutbox,

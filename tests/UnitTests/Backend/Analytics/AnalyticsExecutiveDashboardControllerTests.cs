@@ -2,11 +2,11 @@ using Analytics.Application.Dashboard.DTOs;
 using Analytics.Application.Dashboard.Queries.GetExecutiveDashboard;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using WebApi.Controllers.v1;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Analytics;
 
@@ -15,7 +15,7 @@ namespace UnitTests.Backend.Analytics;
 /// </summary>
 public sealed class AnalyticsExecutiveDashboardControllerTests
 {
-    private readonly ISender _senderMock = Substitute.For<ISender>();
+    private readonly ICommandBus _senderMock = Substitute.For<ICommandBus>();
 
     /// <summary>
     /// Cria uma nova instância de <see cref="AnalyticsController"/> com o mediador mockado.
@@ -53,7 +53,7 @@ public sealed class AnalyticsExecutiveDashboardControllerTests
             new List<PlatformShareDto>(),
             new List<DeviceShareDto>());
 
-        _senderMock.Send(Arg.Any<GetExecutiveDashboardQuery>(), Arg.Any<CancellationToken>())
+        _senderMock.SendAsync(Arg.Any<GetExecutiveDashboardQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<ExecutiveDashboardDto>.Success(dto));
 
         // Act
@@ -84,7 +84,7 @@ public sealed class AnalyticsExecutiveDashboardControllerTests
     {
         // Arrange
         var controller = CreateController();
-        _senderMock.Send(Arg.Any<GetExecutiveDashboardQuery>(), Arg.Any<CancellationToken>())
+        _senderMock.SendAsync(Arg.Any<GetExecutiveDashboardQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<ExecutiveDashboardDto>.Failure(
                 Error.Validation("GetExecutiveDashboard.InvalidDateRange", "Intervalo de datas inválido.")));
 

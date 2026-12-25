@@ -9,7 +9,6 @@ using Automations.Application.Ingestion.Commands.ReactToCampaignMetricsSynced;
 using FluentAssertions;
 using Integrations.Application.Messaging;
 using MassTransit;
-using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -34,11 +33,11 @@ public sealed class AutomationsCampaignMetricsSyncedConsumerTests
         var inbox = Substitute.For<IIntegrationInboxStore>();
         inbox.ExistsAsync(Arg.Any<Guid>(), AutomationsCampaignMetricsSyncedConsumer.ConsumerName, Arg.Any<CancellationToken>()).Returns(true);
 
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
         var consumer = BuildConsumer(inbox, sender);
         await consumer.Consume(CreateContext(transport));
 
-        await sender.DidNotReceive().Send(Arg.Any<ReactToCampaignMetricsSyncedCommand>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<ReactToCampaignMetricsSyncedCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>Primeira entrega processa e grava inbox.</summary>
@@ -56,18 +55,18 @@ public sealed class AutomationsCampaignMetricsSyncedConsumerTests
         inbox.TryRecordAsync(eventId, AutomationsCampaignMetricsSyncedConsumer.ConsumerName, Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<ReactToCampaignMetricsSyncedCommand>(), Arg.Any<CancellationToken>())
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<ReactToCampaignMetricsSyncedCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result.Success()));
 
         var consumer = BuildConsumer(inbox, sender);
         await consumer.Consume(CreateContext(transport));
 
-        await sender.Received(1).Send(Arg.Any<ReactToCampaignMetricsSyncedCommand>(), Arg.Any<CancellationToken>());
+        await sender.Received(1).SendAsync(Arg.Any<ReactToCampaignMetricsSyncedCommand>(), Arg.Any<CancellationToken>());
         await inbox.Received(1).TryRecordAsync(Arg.Any<Guid>(), AutomationsCampaignMetricsSyncedConsumer.ConsumerName, Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
     }
 
-    private static AutomationsCampaignMetricsSyncedConsumer BuildConsumer(IIntegrationInboxStore inbox, ISender sender)
+    private static AutomationsCampaignMetricsSyncedConsumer BuildConsumer(IIntegrationInboxStore inbox, ICommandBus sender)
     {
         var services = new ServiceCollection();
         services.AddSingleton(inbox);

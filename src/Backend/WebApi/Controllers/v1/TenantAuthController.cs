@@ -1,10 +1,10 @@
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Tenants.Application.Auth.Commands.AuthenticateTenantUser;
 using Tenants.Application.Auth.DTOs;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -15,13 +15,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/tenants/auth")]
 public sealed class TenantAuthController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="TenantAuthController"/>.
     /// </summary>
     /// <param name="sender">Instância do mediador in-memory para envio de comandos.</param>
-    public TenantAuthController(ISender sender)
+    public TenantAuthController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -56,7 +56,7 @@ public sealed class TenantAuthController : ControllerBase
             TenantId: null,
             ipAddress);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -94,7 +94,7 @@ public sealed class TenantAuthController : ControllerBase
         }
 
         var query = new Tenants.Application.Auth.Queries.GetTenantPublicBranding.GetTenantPublicBrandingQuery(subdomain);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {

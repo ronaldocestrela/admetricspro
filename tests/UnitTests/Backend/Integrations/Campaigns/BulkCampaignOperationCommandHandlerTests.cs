@@ -7,6 +7,7 @@ using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using NSubstitute;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Integrations.Campaigns;
 
@@ -92,7 +93,7 @@ public sealed class BulkCampaignOperationCommandHandlerTests
             }
         }
 
-        var handler = new BulkCampaignOperationCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<MediatR.ISender>());
+        var handler = new BulkCampaignOperationCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<ICommandBus>());
         var command = new BulkCampaignOperationCommand(_workspaceId, operations);
 
         // Act
@@ -211,7 +212,7 @@ public sealed class BulkCampaignOperationCommandHandlerTests
             new(camp5Id, BulkCampaignActionType.Activate)
         };
 
-        var handler = new BulkCampaignOperationCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<MediatR.ISender>());
+        var handler = new BulkCampaignOperationCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<ICommandBus>());
         var command = new BulkCampaignOperationCommand(_workspaceId, operations);
 
         // Act
@@ -247,7 +248,7 @@ public sealed class BulkCampaignOperationCommandHandlerTests
     [Fact]
     public async Task Handle_ShouldReturnValidationFailure_WhenOperationsListIsEmpty()
     {
-        var handler = new BulkCampaignOperationCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<MediatR.ISender>());
+        var handler = new BulkCampaignOperationCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<ICommandBus>());
         var command = new BulkCampaignOperationCommand(_workspaceId, Array.Empty<BulkCampaignOperationItem>());
 
         var result = await handler.Handle(command, CancellationToken.None);
@@ -264,7 +265,7 @@ public sealed class BulkCampaignOperationCommandHandlerTests
     [Fact]
     public async Task Handle_ShouldReturnValidationFailure_WhenWorkspaceIdIsEmpty()
     {
-        var handler = new BulkCampaignOperationCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<MediatR.ISender>());
+        var handler = new BulkCampaignOperationCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<ICommandBus>());
         var command = new BulkCampaignOperationCommand(Guid.Empty, new[]
         {
             new BulkCampaignOperationItem(Guid.NewGuid(), BulkCampaignActionType.Pause)
@@ -284,7 +285,7 @@ public sealed class BulkCampaignOperationCommandHandlerTests
     [Fact]
     public async Task Handle_ShouldReturnValidationFailure_WhenBatchSizeExceedsMaximumLimit()
     {
-        var handler = new BulkCampaignOperationCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<MediatR.ISender>());
+        var handler = new BulkCampaignOperationCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<ICommandBus>());
         var operations = Enumerable.Range(1, 101)
             .Select(_ => new BulkCampaignOperationItem(Guid.NewGuid(), BulkCampaignActionType.Pause))
             .ToList();

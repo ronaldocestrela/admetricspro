@@ -13,7 +13,6 @@ using BuildingBlocks.Messaging.Consumers;
 using BuildingBlocks.Messaging.Contracts;
 using FluentAssertions;
 using MassTransit;
-using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -56,7 +55,7 @@ public sealed class AgentRunRequestedConsumerTests
         };
 
         var runs = Substitute.For<IAgentRunRepository>();
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
         var inbox = Substitute.For<IIntegrationInboxStore>();
         var consumer = BuildConsumer(inbox, sender, runs, Substitute.For<IIntegrationOutboxStore>(), out _);
 
@@ -64,7 +63,7 @@ public sealed class AgentRunRequestedConsumerTests
 
         var thrown = await act.Should().ThrowAsync<IntegrationMessageRejectedException>();
         thrown.Which.ErrorCode.Should().Be(MessagingErrors.TenantRequired.Code);
-        await sender.DidNotReceive().Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
         await runs.DidNotReceive().GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
         await inbox.DidNotReceive().ExistsAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
@@ -85,8 +84,8 @@ public sealed class AgentRunRequestedConsumerTests
         inbox.TryRecordAsync(eventId, AgentRunRequestedConsumer.ConsumerName, Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>())
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result.Success()));
 
         var consumer = BuildConsumer(inbox, sender, Substitute.For<IAgentRunRepository>(), Substitute.For<IIntegrationOutboxStore>(), out var tenants);
@@ -94,7 +93,7 @@ public sealed class AgentRunRequestedConsumerTests
 
         tenants.TenantContext.Should().NotBeNull();
         tenants.TenantContext!.TenantId.Should().Be(tenantId);
-        await sender.Received(1).Send(
+        await sender.Received(1).SendAsync(
             Arg.Is<ExecuteAgentRunCommand>(command => command.RunId == runId),
             Arg.Any<CancellationToken>());
         await inbox.Received(1).TryRecordAsync(
@@ -118,11 +117,11 @@ public sealed class AgentRunRequestedConsumerTests
         var inbox = Substitute.For<IIntegrationInboxStore>();
         inbox.ExistsAsync(eventId, AgentRunRequestedConsumer.ConsumerName, Arg.Any<CancellationToken>()).Returns(true);
 
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
         var consumer = BuildConsumer(inbox, sender, Substitute.For<IAgentRunRepository>(), Substitute.For<IIntegrationOutboxStore>(), out _);
         await consumer.Consume(CreateContext(transport));
 
-        await sender.DidNotReceive().Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -141,8 +140,8 @@ public sealed class AgentRunRequestedConsumerTests
         inbox.TryRecordAsync(eventId, AgentRunRequestedConsumer.ConsumerName, Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>())
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result.Failure(AgentsErrors.RunNotFound)));
 
         var consumer = BuildConsumer(inbox, sender, Substitute.For<IAgentRunRepository>(), Substitute.For<IIntegrationOutboxStore>(), out _);
@@ -169,8 +168,8 @@ public sealed class AgentRunRequestedConsumerTests
         var inbox = Substitute.For<IIntegrationInboxStore>();
         inbox.ExistsAsync(eventId, AgentRunRequestedConsumer.ConsumerName, Arg.Any<CancellationToken>()).Returns(false);
 
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>())
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result.Failure(new TransientRunFailure())));
 
         var published = IntegrationOutboxMessage.Create(
@@ -223,7 +222,7 @@ public sealed class AgentRunRequestedConsumerTests
 
     private static AgentRunRequestedConsumer BuildConsumer(
         IIntegrationInboxStore inbox,
-        ISender sender,
+        ICommandBus sender,
         IAgentRunRepository runs,
         IIntegrationOutboxStore outbox,
         out ITenantContextAccessor tenants)

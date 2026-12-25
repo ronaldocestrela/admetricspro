@@ -4,12 +4,12 @@ using Automations.Application.SafetyGuards.DTOs;
 using Automations.Application.SafetyGuards.Queries.ListSafetyIncidents;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using WebApi.Controllers.v1;
 using WebApi.Models;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Automations;
 
@@ -19,12 +19,12 @@ namespace UnitTests.Backend.Automations;
 /// </summary>
 public sealed class SecurityGuardsControllerTests
 {
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly SecurityGuardsController _controller;
     private readonly Guid _workspaceId = Guid.NewGuid();
 
     /// <summary>
-    /// Inicializa o controlador com mock do MediatR.
+    /// Inicializa o controlador com mock do ICommandBus.
     /// </summary>
     public SecurityGuardsControllerTests()
     {
@@ -46,7 +46,7 @@ public sealed class SecurityGuardsControllerTests
             PausedCampaignsCount: 1,
             Incidents: Array.Empty<SafetyIncidentDto>());
 
-        _sender.Send(Arg.Any<CheckOverspendingCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<CheckOverspendingCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<CheckOverspendingResultDto>.Success(expectedResult)));
 
         // Act
@@ -72,7 +72,7 @@ public sealed class SecurityGuardsControllerTests
     {
         // Arrange
         var request = new CheckOverspendingApiRequest(_workspaceId, 1.20m);
-        _sender.Send(Arg.Any<CheckOverspendingCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<CheckOverspendingCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<CheckOverspendingResultDto>.Failure(
                 Error.Validation("Workspace.Invalid", "Workspace inválido"))));
 
@@ -101,7 +101,7 @@ public sealed class SecurityGuardsControllerTests
             PausedAdsCount: 2,
             Incidents: Array.Empty<SafetyIncidentDto>());
 
-        _sender.Send(Arg.Any<CheckLandingPagesCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<CheckLandingPagesCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<CheckLandingPagesResultDto>.Success(expectedResult)));
 
         // Act
@@ -127,7 +127,7 @@ public sealed class SecurityGuardsControllerTests
     {
         // Arrange
         var incidents = new List<SafetyIncidentDto>();
-        _sender.Send(Arg.Any<ListSafetyIncidentsQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ListSafetyIncidentsQuery>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<IReadOnlyList<SafetyIncidentDto>>.Success(incidents)));
 
         // Act

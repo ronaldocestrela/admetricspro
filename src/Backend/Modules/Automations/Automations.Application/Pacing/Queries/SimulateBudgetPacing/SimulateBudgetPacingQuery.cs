@@ -1,7 +1,7 @@
 using Automations.Application.Pacing.DTOs;
 using Automations.Domain.Pacing;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
+using BuildingBlocks.Application.Messaging;
 
 namespace Automations.Application.Pacing.Queries.SimulateBudgetPacing;
 
@@ -20,12 +20,12 @@ public sealed record SimulateBudgetPacingQuery(
     DateTime StartDateUtc,
     DateTime EndDateUtc,
     DateTime AsOfDateUtc,
-    decimal? TolerancePercentage = null) : IRequest<Result<WorkspaceBudgetPacingDto>>;
+    decimal? TolerancePercentage = null) : IQuery<WorkspaceBudgetPacingDto>;
 
 /// <summary>
 /// Manipulador da consulta <see cref="SimulateBudgetPacingQuery"/>.
 /// </summary>
-public sealed class SimulateBudgetPacingQueryHandler : IRequestHandler<SimulateBudgetPacingQuery, Result<WorkspaceBudgetPacingDto>>
+public sealed class SimulateBudgetPacingQueryHandler : IQueryHandler<SimulateBudgetPacingQuery, WorkspaceBudgetPacingDto>
 {
     private readonly IBudgetPacingCalculator _calculator;
 

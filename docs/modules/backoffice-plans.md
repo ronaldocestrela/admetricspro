@@ -29,7 +29,7 @@ flowchart TD
         PC[PlansController<br/>/api/v1/plans]
     end
 
-    subgraph App ["Master.Application (CQRS / MediatR)"]
+    subgraph App ["Master.Application (CQRS / ICommandBus)"]
         CP[CreatePlanCommand & Handler]
         UP[UpdatePlanCommand & Handler]
         GP[GetPlansQuery & Handler]

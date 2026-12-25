@@ -37,7 +37,7 @@ public sealed class TrialNoticeEndpointTests : IClassFixture<WebApplicationFacto
         {
             builder.ConfigureServices(services =>
             {
-                services.AddScoped<ITrialNotificationEngineService, FakeTrialNotificationEngineService>();
+                services.AddScoped<ITrialNotificationEngineService>(sp => ActivatorUtilities.CreateInstance<FakeTrialNotificationEngineService>(sp));
             });
         }).CreateClient();
 

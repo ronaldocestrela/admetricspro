@@ -4,7 +4,6 @@ using BuildingBlocks.Domain.Messaging;
 using BuildingBlocks.Domain.Primitives;
 using Master.Application.Tenants.Queries.GetTenants;
 using Master.Domain.Tenants;
-using MediatR;
 
 namespace Master.Application.Messaging.Queries.GetIntegrationDeadLetters;
 
@@ -12,9 +11,9 @@ namespace Master.Application.Messaging.Queries.GetIntegrationDeadLetters;
 /// Agrega dead-letters do Master e dos bancos operacionais elegíveis.
 /// </summary>
 public sealed class GetIntegrationDeadLettersQueryHandler(
-    ISender sender,
+    ICommandBus sender,
     ICatalogIntegrationOutboxStore catalogStore,
-    ITenantIntegrationOutboxAdministration tenantAdministration) : IRequestHandler<GetIntegrationDeadLettersQuery, Result<IReadOnlyList<IntegrationDeadLetterListItemDto>>>
+    ITenantIntegrationOutboxAdministration tenantAdministration) : IQueryHandler<GetIntegrationDeadLettersQuery, IReadOnlyList<IntegrationDeadLetterListItemDto>>
 {
     /// <inheritdoc />
     public async Task<Result<IReadOnlyList<IntegrationDeadLetterListItemDto>>> Handle(
@@ -27,7 +26,7 @@ public sealed class GetIntegrationDeadLettersQueryHandler(
         var catalogLines = await catalogStore.ListDeadLettersAsync(limit, cancellationToken);
         items.AddRange(catalogLines.Select(Map));
 
-        var tenants = await sender.Send(new GetTenantsQuery(), cancellationToken);
+        var tenants = await sender.SendAsync(new GetTenantsQuery(), cancellationToken);
         if (tenants.IsFailure)
         {
             return Result<IReadOnlyList<IntegrationDeadLetterListItemDto>>.Success(items);

@@ -3,7 +3,7 @@ using System.Xml.Linq;
 using BuildingBlocks.Application.Behaviors;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
+using BuildingBlocks.Application.Messaging;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -25,53 +25,124 @@ public sealed class AgentsArchitectureComplianceTests
 
     /// <summary>
     /// AGENTS.md Seção 1 (Princípio 5) e Seção 3.1:
-    /// Todo command handler ou query handler MediatR deve retornar Result ou Result&lt;T&gt;.
+    /// Todo command handler ou query handler deve retornar Result ou Result&lt;T&gt;.
     /// Proibido retorno de tipos brutos não encapsulados ou fluxo baseado em exceptions.
     /// </summary>
     [Fact]
-    public void AllMediatRRequestHandlers_MustReturnResultOrResultOfT()
+    public void AllCommandAndQueryHandlers_MustReturnResultOrResultOfT()
     {
-        // Arrange
-        var handlerInterfaceType = typeof(IRequestHandler<,>);
-
         var socialPublishingApplication = SocialPublishingComplianceAssemblyLoader.TryLoad("SocialPublishing.Application");
         socialPublishingApplication.Should().NotBeNull("SocialPublishing.Application deve existir na solution.");
 
         var agentsApplication = AgentsComplianceAssemblyLoader.Load("Agents.Application");
+        var integrationsApplication = typeof(global::Integrations.Application.DependencyInjection.IntegrationsApplicationServiceExtensions).Assembly;
+        var analyticsApplication = typeof(global::Analytics.Application.DependencyInjection.AnalyticsApplicationServiceExtensions).Assembly;
+        var automationsApplication = typeof(global::Automations.Application.DependencyInjection.AutomationsApplicationExtensions).Assembly;
 
         var handlerTypes = ApplicationAssembly.GetExportedTypes()
             .Concat(TenantsApplicationAssembly.GetExportedTypes())
             .Concat(socialPublishingApplication!.GetExportedTypes())
             .Concat(agentsApplication.GetExportedTypes())
+            .Concat(integrationsApplication.GetExportedTypes())
+            .Concat(analyticsApplication.GetExportedTypes())
+            .Concat(automationsApplication.GetExportedTypes())
             .Where(t => !t.IsAbstract && !t.IsInterface)
-            .Where(t => t.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == handlerInterfaceType))
+            .Where(IsCommandOrQueryHandler)
             .ToList();
 
-        handlerTypes.Should().NotBeEmpty("A camada de aplicação deve conter handlers MediatR.");
+        handlerTypes.Should().NotBeEmpty("A camada de aplicação deve conter handlers de comando e consulta.");
 
         var nonResultHandlers = new List<string>();
 
-        // Act & Assert
         foreach (var handler in handlerTypes)
         {
-            var handlerInterfaces = handler.GetInterfaces()
-                .Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == handlerInterfaceType);
-
-            foreach (var hi in handlerInterfaces)
+            foreach (var handle in handler.GetMethods(BindingFlags.Public | BindingFlags.Instance).Where(m => m.Name == "Handle"))
             {
-                var responseType = hi.GetGenericArguments()[1];
+                var responseType = UnwrapTask(handle.ReturnType);
                 var isResult = responseType == typeof(Result) ||
                                (responseType.IsGenericType && responseType.GetGenericTypeDefinition() == typeof(Result<>));
 
                 if (!isResult)
                 {
-                    nonResultHandlers.Add($"{handler.FullName} implementa {hi} com tipo de retorno inválido '{responseType.FullName}'.");
+                    nonResultHandlers.Add($"{handler.FullName}.Handle retorna '{handle.ReturnType.FullName}'.");
                 }
             }
         }
 
         nonResultHandlers.Should().BeEmpty(
-            $"Todos os handlers MediatR devem retornar Result ou Result<T> conforme AGENTS.md Seção 1.5 e 3.1:{Environment.NewLine}{string.Join(Environment.NewLine, nonResultHandlers)}");
+            $"Todos os handlers devem retornar Result ou Result<T> conforme AGENTS.md Seção 1.5 e 3.1:{Environment.NewLine}{string.Join(Environment.NewLine, nonResultHandlers)}");
+    }
+
+    /// <summary>
+    /// ADR 0056: nenhum projeto da solution referencia o pacote MediatR.
+    /// </summary>
+    [Fact]
+    public void Solution_MustNotReferenceMediatRPackage()
+    {
+        var solutionRoot = MessagingBrokerComplianceScanner.ResolveSolutionRootForTests();
+        solutionRoot.Should().NotBeNull("AdMetricsPro.sln deve ser encontrado.");
+
+        var violations = Directory.EnumerateFiles(solutionRoot!, "*.csproj", SearchOption.AllDirectories)
+            .SelectMany(path =>
+            {
+                var doc = XDocument.Load(path);
+                return doc.Descendants()
+                    .Where(e => e.Name.LocalName == "PackageReference")
+                    .Select(e => e.Attribute("Include")?.Value ?? string.Empty)
+                    .Where(package => package.StartsWith("MediatR", StringComparison.OrdinalIgnoreCase))
+                    .Select(package => $"{path}: PackageReference '{package}' proibido pelo ADR 0056.");
+            })
+            .ToList();
+
+        violations.Should().BeEmpty(string.Join(Environment.NewLine, violations));
+    }
+
+    /// <summary>
+    /// ADR 0056: Domain, Application e frontends não referenciam WolverineFx.
+    /// </summary>
+    [Fact]
+    public void GuardedProjects_MustNotReferenceWolverineFx()
+    {
+        var projectPaths = MessagingBrokerComplianceScanner.EnumerateGuardedProjectPaths().ToList();
+        projectPaths.Should().NotBeEmpty();
+
+        var violations = new List<string>();
+        foreach (var csprojPath in projectPaths)
+        {
+            var doc = XDocument.Load(csprojPath);
+            var packageRefs = doc.Descendants()
+                .Where(e => e.Name.LocalName == "PackageReference")
+                .Select(e => e.Attribute("Include")?.Value ?? string.Empty);
+
+            foreach (var package in packageRefs)
+            {
+                if (package.StartsWith("Wolverine", StringComparison.OrdinalIgnoreCase))
+                {
+                    violations.Add($"{csprojPath}: PackageReference '{package}' proibido fora do host e do adaptador.");
+                }
+            }
+        }
+
+        violations.Should().BeEmpty(string.Join(Environment.NewLine, violations));
+    }
+
+    private static bool IsCommandOrQueryHandler(Type type)
+    {
+        return type.GetInterfaces().Any(i =>
+            i.IsGenericType &&
+            (i.GetGenericTypeDefinition() == typeof(ICommandHandler<>) ||
+             i.GetGenericTypeDefinition() == typeof(ICommandHandler<,>) ||
+             i.GetGenericTypeDefinition() == typeof(IQueryHandler<,>)));
+    }
+
+    private static Type UnwrapTask(Type returnType)
+    {
+        if (returnType.IsGenericType && returnType.GetGenericTypeDefinition() == typeof(Task<>))
+        {
+            return returnType.GetGenericArguments()[0];
+        }
+
+        return returnType;
     }
 
     /// <summary>
@@ -557,13 +628,14 @@ public sealed class AgentsArchitectureComplianceTests
         var configuration = new ConfigurationBuilder().Build();
         method.Invoke(null, [services, configuration]);
 
-        services.Should().Contain(sd => sd.ServiceType == typeof(IMediator));
         services.Should().Contain(sd =>
             sd.ServiceType.IsGenericType &&
-            sd.ServiceType.GetGenericTypeDefinition() == typeof(IPipelineBehavior<,>) &&
+            sd.ServiceType.GetGenericTypeDefinition() == typeof(ICommandPipelineBehavior<,>) &&
             sd.ImplementationType != null &&
             sd.ImplementationType.IsGenericType &&
             sd.ImplementationType.GetGenericTypeDefinition() == typeof(ValidationBehavior<,>));
+        services.Should().Contain(sd => sd.ServiceType == typeof(ICommandBus));
+        services.Should().NotContain(sd => sd.ServiceType.FullName == "MediatR.IMediator");
     }
 
     /// <summary>
@@ -700,13 +772,14 @@ public sealed class AgentsArchitectureComplianceTests
         var configuration = new ConfigurationBuilder().Build();
         method.Invoke(null, [services, configuration]);
 
-        services.Should().Contain(sd => sd.ServiceType == typeof(IMediator));
         services.Should().Contain(sd =>
             sd.ServiceType.IsGenericType &&
-            sd.ServiceType.GetGenericTypeDefinition() == typeof(IPipelineBehavior<,>) &&
+            sd.ServiceType.GetGenericTypeDefinition() == typeof(ICommandPipelineBehavior<,>) &&
             sd.ImplementationType != null &&
             sd.ImplementationType.IsGenericType &&
             sd.ImplementationType.GetGenericTypeDefinition() == typeof(ValidationBehavior<,>));
+        services.Should().Contain(sd => sd.ServiceType == typeof(ICommandBus));
+        services.Should().NotContain(sd => sd.ServiceType.FullName == "MediatR.IMediator");
     }
 }
 
@@ -1045,6 +1118,12 @@ internal static class MessagingBrokerComplianceScanner
 
         return paths.OrderBy(p => p, StringComparer.Ordinal);
     }
+
+    /// <summary>
+    /// Expõe a raiz da solution para testes de conformidade de pacotes.
+    /// </summary>
+    /// <returns>Caminho absoluto da pasta que contém AdMetricsPro.sln, ou nulo.</returns>
+    public static string? ResolveSolutionRootForTests() => ResolveSolutionRoot();
 
     private static string? ResolveSolutionRoot()
     {

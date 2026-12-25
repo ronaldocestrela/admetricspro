@@ -9,7 +9,6 @@ using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using Integrations.Domain.Meta;
 using Integrations.Domain.OAuth;
-using MediatR;
 
 namespace Integrations.Application.Meta;
 
@@ -50,7 +49,7 @@ public sealed record SearchMetaTargetingQuery(Guid WorkspaceId, Guid AccountId, 
 /// <param name="vaults">Repositório de credenciais contextualizadas.</param>
 /// <param name="encryption">Proteção criptográfica das credenciais.</param>
 /// <param name="api">Adaptador da operação oficial da Meta.</param>
-public sealed class SearchMetaTargetingQueryHandler(ISender sender, ICampaignHierarchyRepository accounts, IOAuthTokenVaultRepository vaults,
+public sealed class SearchMetaTargetingQueryHandler(ICommandBus sender, ICampaignHierarchyRepository accounts, IOAuthTokenVaultRepository vaults,
     IOAuthEncryptionService encryption, IMetaManagementApi api) : IQueryHandler<SearchMetaTargetingQuery, IReadOnlyList<JsonElement>>
 {
     /// <inheritdoc />
@@ -71,7 +70,7 @@ public sealed class SearchMetaTargetingQueryHandler(ISender sender, ICampaignHie
 /// <param name="api">Adaptador da operação oficial da Meta.</param>
 /// <param name="operations">Diário idempotente das operações.</param>
 /// <param name="unitOfWork">Unidade de trabalho do módulo.</param>
-public sealed class WriteMetaResourceCommandHandler(ISender sender, ICurrentUserContext user, ICampaignHierarchyRepository accounts,
+public sealed class WriteMetaResourceCommandHandler(ICommandBus sender, ICurrentUserContext user, ICampaignHierarchyRepository accounts,
     IOAuthTokenVaultRepository vaults, IOAuthEncryptionService encryption, IMetaManagementApi api,
     IMetaOperationRepository operations, IIntegrationsUnitOfWork unitOfWork) : ICommandHandler<WriteMetaResourceCommand, MetaWriteResult>
 {
@@ -114,7 +113,7 @@ public sealed class WriteMetaResourceCommandHandler(ISender sender, ICurrentUser
 /// <param name="vaults">Repositório de credenciais contextualizadas.</param>
 /// <param name="encryption">Proteção criptográfica das credenciais.</param>
 /// <param name="api">Adaptador da operação oficial da Meta.</param>
-public sealed class GetMetaResourceQueryHandler(ISender sender, ICampaignHierarchyRepository accounts, IOAuthTokenVaultRepository vaults,
+public sealed class GetMetaResourceQueryHandler(ICommandBus sender, ICampaignHierarchyRepository accounts, IOAuthTokenVaultRepository vaults,
     IOAuthEncryptionService encryption, IMetaManagementApi api) : IQueryHandler<GetMetaResourceQuery, JsonElement>
 {
     /// <inheritdoc />
@@ -132,7 +131,7 @@ public sealed class GetMetaResourceQueryHandler(ISender sender, ICampaignHierarc
 /// <param name="vaults">Repositório de credenciais contextualizadas.</param>
 /// <param name="encryption">Proteção criptográfica das credenciais.</param>
 /// <param name="api">Adaptador da operação oficial da Meta.</param>
-public sealed class GetMetaAssetsQueryHandler(ISender sender, ICampaignHierarchyRepository accounts, IOAuthTokenVaultRepository vaults,
+public sealed class GetMetaAssetsQueryHandler(ICommandBus sender, ICampaignHierarchyRepository accounts, IOAuthTokenVaultRepository vaults,
     IOAuthEncryptionService encryption, IMetaManagementApi api) : IQueryHandler<GetMetaAssetsQuery, IReadOnlyList<JsonElement>>
 {
     /// <inheritdoc />

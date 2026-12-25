@@ -7,7 +7,6 @@ using Integrations.Application.Persistence;
 using Integrations.Domain.OAuth;
 using BuildingBlocks.Application.Integrations;
 using BuildingBlocks.Application.MultiTenancy;
-using MediatR;
 
 namespace Integrations.Application.OAuth.Commands.HandleOAuthCallback;
 
@@ -25,7 +24,7 @@ public sealed class HandleOAuthCallbackCommandHandler : ICommandHandler<HandleOA
     private readonly IIntegrationsUnitOfWork _unitOfWork;
     private readonly ITenantContextAccessor _tenantContext;
     private readonly ICurrentUserContext _user;
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="HandleOAuthCallbackCommandHandler"/>.
@@ -38,7 +37,7 @@ public sealed class HandleOAuthCallbackCommandHandler : ICommandHandler<HandleOA
         IIntegrationsUnitOfWork unitOfWork,
         ITenantContextAccessor tenantContext,
         ICurrentUserContext user,
-        ISender sender)
+        ICommandBus sender)
     {
         _stateService = stateService ?? throw new ArgumentNullException(nameof(stateService));
         _authService = authService ?? throw new ArgumentNullException(nameof(authService));
@@ -81,7 +80,7 @@ public sealed class HandleOAuthCallbackCommandHandler : ICommandHandler<HandleOA
             !string.Equals(request.RedirectUri, statePayload.RedirectUri, StringComparison.Ordinal))
             return Result<OAuthConnectionStatusDto>.Failure(Error.Unauthorized("OAuth.ContextMismatch", "O callback não corresponde à sessão que iniciou a autorização."));
 
-        var access = await _sender.Send(new ValidateIntegrationWorkspaceQuery(statePayload.WorkspaceId), cancellationToken);
+        var access = await _sender.SendAsync(new ValidateIntegrationWorkspaceQuery(statePayload.WorkspaceId), cancellationToken);
         if (access.IsFailure) return Result<OAuthConnectionStatusDto>.Failure(access.Error);
         if (!access.Value) return Result<OAuthConnectionStatusDto>.Failure(Error.Forbidden("OAuth.Forbidden", "Sem permissão para gerenciar esta integração."));
         if (!await _vaultRepository.ConsumeStateAsync(request.State, cancellationToken))
@@ -157,7 +156,7 @@ public sealed class HandleOAuthCallbackCommandHandler : ICommandHandler<HandleOA
         if (statePayload.Platform == OAuthPlatform.MetaAds)
         {
             targetVault.AwaitAccountSelection();
-            var reset = await _sender.Send(new DisconnectMetaAccountsCommand(statePayload.WorkspaceId), cancellationToken);
+            var reset = await _sender.SendAsync(new DisconnectMetaAccountsCommand(statePayload.WorkspaceId), cancellationToken);
             if (reset.IsFailure) return Result<OAuthConnectionStatusDto>.Failure(reset.Error);
         }
 

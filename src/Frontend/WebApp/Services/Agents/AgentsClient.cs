@@ -16,7 +16,7 @@ namespace WebApp.Services.Agents;
 
 /// <summary>
 /// Implementação de <see cref="IAgentsClient"/> sobre <c>/api/v1/agents</c>.
-/// Falha de negócio volta no envelope <c>Result</c>. Este tipo não abre banco nem despacha MediatR.
+/// Falha de negócio volta no envelope <c>Result</c>. Este tipo não abre banco nem despacha ICommandBus.
 /// </summary>
 public sealed class AgentsClient : IAgentsClient
 {

@@ -4,15 +4,14 @@ using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Infrastructure.MultiTenancy;
 using BuildingBlocks.Messaging.Contracts;
-using MediatR;
 
 namespace BuildingBlocks.Messaging.Consumers;
 
 /// <summary>
-/// Despacha mensagens de integração para comandos MediatR com tenant e inbox.
+/// Despacha mensagens de integração para comandos do ICommandBus com tenant e inbox.
 /// </summary>
 public sealed class IntegrationConsumerDispatcher(
-    ISender sender,
+    ICommandBus sender,
     IIntegrationInboxStore inboxStore,
     ITenantContextAccessor tenantContextAccessor,
     string consumerName)
@@ -21,12 +20,12 @@ public sealed class IntegrationConsumerDispatcher(
     /// Processa a mensagem de transporte aplicando política de ack via <see cref="IntegrationResultDisposition"/>.
     /// </summary>
     /// <param name="transport">Mensagem recebida do broker.</param>
-    /// <param name="commandFactory">Fábrica do comando MediatR a partir do envelope.</param>
+    /// <param name="commandFactory">Fábrica do comando ICommandBus a partir do envelope.</param>
     /// <param name="cancellationToken">Cancelamento.</param>
     /// <returns>Sucesso para ack ou falha permanente que ainda deve ack.</returns>
     public async Task<Result> DispatchAsync(
         IntegrationEventTransportMessage transport,
-        Func<IntegrationEventEnvelope, IRequest<Result>> commandFactory,
+        Func<IntegrationEventEnvelope, ICommand> commandFactory,
         CancellationToken cancellationToken)
     {
         var dispatch = await DispatchWithDispositionAsync(transport, commandFactory, cancellationToken);
@@ -47,12 +46,12 @@ public sealed class IntegrationConsumerDispatcher(
     /// Processa a mensagem e expõe a <see cref="IntegrationResultDisposition"/> para consumidores que reagendam outbox.
     /// </summary>
     /// <param name="transport">Mensagem recebida do broker.</param>
-    /// <param name="commandFactory">Fábrica do comando MediatR a partir do envelope.</param>
+    /// <param name="commandFactory">Fábrica do comando ICommandBus a partir do envelope.</param>
     /// <param name="cancellationToken">Cancelamento.</param>
     /// <returns>Resultado com disposição explícita.</returns>
     public async Task<IntegrationConsumerDispatchResult> DispatchWithDispositionAsync(
         IntegrationEventTransportMessage transport,
-        Func<IntegrationEventEnvelope, IRequest<Result>> commandFactory,
+        Func<IntegrationEventEnvelope, ICommand> commandFactory,
         CancellationToken cancellationToken)
     {
         var envelopeResult = IntegrationEventEnvelopeSerializer.Deserialize(transport.Json);
@@ -88,7 +87,7 @@ public sealed class IntegrationConsumerDispatcher(
         }
 
         var command = commandFactory(envelope);
-        var commandResult = await sender.Send(command, cancellationToken);
+        var commandResult = await sender.SendAsync(command, cancellationToken);
         var disposition = IntegrationResultDisposition.ForResult(commandResult, alreadyInInbox: false);
 
         if (disposition.Action == IntegrationMessageDispositionAction.Acknowledge)

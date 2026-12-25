@@ -242,10 +242,10 @@ public sealed class AgentsDossierEndpointTests : IClassFixture<WebApplicationFac
             {
                 services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(_ =>
                     new TestPermissionEvaluator(allowRead, allowWrite));
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddSingleton(dossiers);
                 services.AddScoped<IClientDossierRepository>(_ => dossiers);
-                services.AddScoped<IAgentsUnitOfWork, NoOpAgentsUnitOfWork>();
+                services.AddScoped<IAgentsUnitOfWork>(sp => ActivatorUtilities.CreateInstance<NoOpAgentsUnitOfWork>(sp));
             });
         }).CreateClient();
 

@@ -6,7 +6,6 @@ using Integrations.Domain.OAuth;
 using BuildingBlocks.Application.Integrations;
 using BuildingBlocks.Application.Security;
 using Integrations.Application.Persistence;
-using MediatR;
 
 namespace Integrations.Application.OAuth.Commands.InitiateOAuthFlow;
 
@@ -20,7 +19,7 @@ public sealed class InitiateOAuthFlowCommandHandler : ICommandHandler<InitiateOA
     private readonly IOAuthStateService _stateService;
     private readonly IAdNetworkAuthService _authService;
     private readonly ICurrentUserContext _user;
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly IOAuthTokenVaultRepository _vaultRepository;
     private readonly IIntegrationsUnitOfWork _unitOfWork;
 
@@ -39,7 +38,7 @@ public sealed class InitiateOAuthFlowCommandHandler : ICommandHandler<InitiateOA
         IOAuthStateService stateService,
         IAdNetworkAuthService authService,
         ICurrentUserContext user,
-        ISender sender,
+        ICommandBus sender,
         IOAuthTokenVaultRepository vaultRepository,
         IIntegrationsUnitOfWork unitOfWork)
     {
@@ -80,7 +79,7 @@ public sealed class InitiateOAuthFlowCommandHandler : ICommandHandler<InitiateOA
 
         if (!_user.IsAuthenticated || _user.UserId is not { } userId || tenantId == Guid.Empty)
             return Result<OAuthAuthorizationUrlDto>.Failure(Error.Unauthorized("OAuth.Unauthorized", "Usuário e tenant autenticados são obrigatórios."));
-        var access = await _sender.Send(new ValidateIntegrationWorkspaceQuery(request.WorkspaceId), cancellationToken);
+        var access = await _sender.SendAsync(new ValidateIntegrationWorkspaceQuery(request.WorkspaceId), cancellationToken);
         if (access.IsFailure) return Result<OAuthAuthorizationUrlDto>.Failure(access.Error);
         if (!access.Value) return Result<OAuthAuthorizationUrlDto>.Failure(Error.Forbidden("OAuth.Forbidden", "Sem permissão para gerenciar integrações deste workspace."));
 

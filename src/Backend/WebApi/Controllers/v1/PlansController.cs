@@ -4,10 +4,10 @@ using Master.Application.Plans.Commands.UpdatePlan;
 using Master.Application.Plans.DTOs;
 using Master.Application.Plans.Queries.GetPlanById;
 using Master.Application.Plans.Queries.GetPlans;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -18,13 +18,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/[controller]")]
 public sealed class PlansController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="PlansController"/>.
     /// </summary>
     /// <param name="sender">Mediador de comandos e consultas.</param>
-    public PlansController(ISender sender)
+    public PlansController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -42,7 +42,7 @@ public sealed class PlansController : ControllerBase
         [FromQuery] bool includeInactive = false,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetPlansQuery(includeInactive), cancellationToken);
+        var result = await _sender.SendAsync(new GetPlansQuery(includeInactive), cancellationToken);
         return Ok(result);
     }
 
@@ -60,7 +60,7 @@ public sealed class PlansController : ControllerBase
         Guid id,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetPlanByIdQuery(id), cancellationToken);
+        var result = await _sender.SendAsync(new GetPlanByIdQuery(id), cancellationToken);
         if (result.Value is null)
         {
             return NotFound(Result<PlanDto>.Failure(Error.NotFound("Plan.NotFound", $"Plano com ID '{id}' não foi localizado.")));
@@ -103,7 +103,7 @@ public sealed class PlansController : ControllerBase
             request.MonthlyVideoSeconds,
             request.MonthlySiteCrawls);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -155,7 +155,7 @@ public sealed class PlansController : ControllerBase
             request.MonthlyVideoSeconds,
             request.MonthlySiteCrawls);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch

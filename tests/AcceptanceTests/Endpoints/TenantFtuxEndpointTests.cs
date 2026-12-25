@@ -114,7 +114,7 @@ public sealed class TenantFtuxEndpointTests : IClassFixture<WebApplicationFactor
                 services.AddScoped<IWorkspaceRepository>(_ => fakeWorkspaceRepo);
                 services.AddScoped<IConnectedAdAccountRepository>(_ => fakeAdAccountRepo);
                 services.AddScoped<ITenantUnitOfWork>(_ => fakeUow);
-                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator, TestPermissionEvaluator>();
+                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(sp => ActivatorUtilities.CreateInstance<TestPermissionEvaluator>(sp));
             });
         }).CreateClient();
 
@@ -231,10 +231,10 @@ public sealed class TenantFtuxEndpointTests : IClassFixture<WebApplicationFactor
                 services.AddScoped<ITenantUserInvitationRepository>(_ => fakeInvitationRepo);
                 services.AddScoped<ITenantUnitOfWork>(_ => fakeUow);
                 services.AddSingleton<ITenantContextAccessor>(tenantContextAccessor);
-                services.AddSingleton<IEmailSender, InMemoryEmailSender>();
-                services.AddSingleton<ITenantInvitationTokenService, TenantInvitationTokenService>();
-                services.AddScoped<ITenantInvitationEmailComposer, TenantInvitationEmailComposer>();
-                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator, TestPermissionEvaluator>();
+                services.AddSingleton<IEmailSender>(sp => ActivatorUtilities.CreateInstance<InMemoryEmailSender>(sp));
+                services.AddSingleton<ITenantInvitationTokenService>(sp => ActivatorUtilities.CreateInstance<TenantInvitationTokenService>(sp));
+                services.AddScoped<ITenantInvitationEmailComposer>(sp => ActivatorUtilities.CreateInstance<TenantInvitationEmailComposer>(sp));
+                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(sp => ActivatorUtilities.CreateInstance<TestPermissionEvaluator>(sp));
                 services.AddScoped<ITenantRepository>(_ => new FakeMasterTenantRepository(TestTenantId, "test-agency"));
             });
         }).CreateClient();

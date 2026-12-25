@@ -10,11 +10,11 @@ Stack e limites (detalhados no ADR 0055):
 
 - `Agents.Domain` referencia somente `BuildingBlocks.Domain`.
 - `Agents.Contracts` referencia somente `BuildingBlocks.Domain` e `BuildingBlocks.Application`.
-- `Agents.Application` referencia `Agents.Domain`, `Agents.Contracts` e `BuildingBlocks.Application`. Não referencia `Tenants.Application`: workspace, Brand Voice e métricas entram depois, por consulta MediatR disparada na raiz `WebApi`.
+- `Agents.Application` referencia `Agents.Domain`, `Agents.Contracts` e `BuildingBlocks.Application`. Não referencia `Tenants.Application`: workspace, Brand Voice e métricas entram depois, por consulta `ICommandBus` disparada na raiz `WebApi`.
 - `Agents.Infrastructure` referencia `Agents.Application` e `BuildingBlocks.Infrastructure`.
 - `WebApi` referencia Application e Infrastructure e chama `AddAgentsModule` uma vez. `WebApp` referencia `Agents.Application` para o dossiê. `WebApp` e `BackofficeApp` não referenciam `Agents.Infrastructure`.
 
-`AddAgentsModule` registra o pipeline MediatR (`AddMessaging`) do assembly `Agents.Application`, o `AgentsDbContext`, os repositórios, o `IAgentUsageLedgerRepository`, o `TimeProvider`, o `IAgentsUnitOfWork`, o `IAgentRunEnqueueCommitter`, o `IAgentRunExecutor` (`FakeAgentRunExecutor`), o `IProposalGateRegistry` com o gate genérico para os dez kinds, o `IAgentsSchemaMigrator`, o `IAgentsFeaturePolicy` padrão (`DisabledAgentsFeaturePolicy`) e o `IAgentsPaidMutationGuard`. Não registra hosted service nem cliente de modelo. O host substitui a política por `AgentsFeatureFlagPolicy`, que lê o catálogo Master. `Agents.Application` não abre `MasterDbContext`. O host aplica a migração no provisionamento e no startup, no mesmo laço do Social Publishing. Master não referencia repositório de Agents.
+`AddAgentsModule` registra o pipeline in-process (`AddMessaging`) do assembly `Agents.Application`, o `AgentsDbContext`, os repositórios, o `IAgentUsageLedgerRepository`, o `TimeProvider`, o `IAgentsUnitOfWork`, o `IAgentRunEnqueueCommitter`, o `IAgentRunExecutor` (`FakeAgentRunExecutor`), o `IProposalGateRegistry` com o gate genérico para os dez kinds, o `IAgentsSchemaMigrator`, o `IAgentsFeaturePolicy` padrão (`DisabledAgentsFeaturePolicy`) e o `IAgentsPaidMutationGuard`. Não registra hosted service nem cliente de modelo. O host substitui a política por `AgentsFeatureFlagPolicy`, que lê o catálogo Master. `Agents.Application` não abre `MasterDbContext`. O host aplica a migração no provisionamento e no startup, no mesmo laço do Social Publishing. Master não referencia repositório de Agents.
 
 ## 2. Catálogo de erros de negócio
 
@@ -467,7 +467,7 @@ O controller só traduz `Result` em status HTTP. Não consulta o workspace em Te
 
 - **Autenticação:** esquema `Tenant` (JWT).
 - **Autorização:** `TenantPermission.AgentsDossierWrite` (`agents.dossier.write`), com carteira quando o papel exige. Owner e Admin gravam em qualquer workspace. SquadLeader e MediaManager gravam na carteira. Analyst e Guest não têm a permissão. O comando declara o atributo de `BuildingBlocks.Application`. Agents não grava a tabela de permissões e não referencia `Tenants.Application`.
-- **Rota:** `workspaceId` (GUID). Vazio devolve `Agents.WorkspaceRequired` antes do MediatR.
+- **Rota:** `workspaceId` (GUID). Vazio devolve `Agents.WorkspaceRequired` antes do `ICommandBus`.
 - **Corpo:** o briefing, sem `id`, `version` ou `status`. Canais são os nomes do enum. Nome desconhecido devolve `Agents.DossierInvalid` sem exceção de binding.
 
 Cada `PUT` bem-sucedido grava uma revisão nova. A anterior fica `Superseded` e não é apagada. Payload inválido não commita e não troca a vigente. O controller não consulta Tenants: um workspace ainda não cadastrado no catálogo de clientes também cria a versão 1.
@@ -540,7 +540,7 @@ O corpo de sucesso é o mesmo `Result<ClientDossierDto>` do `PUT`.
 
 ## 9. UI — dossiê do cliente (Subfase 2.3)
 
-A agência edita o briefing vigente no Blazor. O componente `ClientDossierForm` fala só com `IAgentsClient` (`WebApp.Services.Agents`), que chama a Web API. Não há `DbContext`, MediatR de persistência, SDK de modelo nem storage no frontend.
+A agência edita o briefing vigente no Blazor. O componente `ClientDossierForm` fala só com `IAgentsClient` (`WebApp.Services.Agents`), que chama a Web API. Não há `DbContext`, `ICommandBus` de persistência, SDK de modelo nem storage no frontend.
 
 | Rota | Quando |
 | :--- | :--- |
@@ -578,7 +578,7 @@ Não entram no catálogo de domínio. O cliente devolve `Result` e não lança e
 
 - **Autenticação:** esquema `Tenant` (JWT).
 - **Autorização:** `TenantPermission.AgentsRunsWrite` (`agents.runs.write`), com carteira quando o papel exige. Owner, Admin, SquadLeader e MediaManager enfileiram. Analyst e Guest não têm a permissão. Agents não grava a tabela de permissões.
-- **Corpo:** `workspaceId`, `agentKind` (nome do enum, sem ignorar maiúsculas), `inputHash` e `correlationId` opcional. `correlationId` vazio gera um identificador novo. `workspaceId` vazio devolve `Agents.WorkspaceRequired` antes do MediatR. Kind desconhecido devolve `Agents.IdempotencyKeyInvalid`.
+- **Corpo:** `workspaceId`, `agentKind` (nome do enum, sem ignorar maiúsculas), `inputHash` e `correlationId` opcional. `correlationId` vazio gera um identificador novo. `workspaceId` vazio devolve `Agents.WorkspaceRequired` antes do `ICommandBus`. Kind desconhecido devolve `Agents.IdempotencyKeyInvalid`.
 
 Com o broker ligado, o sucesso é `200` e `status` `Queued`. Com o broker desligado, o agente falso conclui na mesma requisição e o mesmo DTO pode voltar `Succeeded`. O acompanhamento posterior usa o `GET` da subfase 3.3. A corrida bem-sucedida desta fase já deixa a proposta pendente descrita na seção do gate. O corpo não inclui `handoffId`. `SocialIdeation` e kinds pagos exigem handoff `Current` daquele destino; ausente ou `Stale` devolve `Agents.HandoffStale`. `Seo`, `Geo` e `Strategist` exigem só dossiê vigente. Replay de `Succeeded` devolve o snapshot mesmo se o handoff já estiver `Stale`, se o teto do mês já estiver estourado ou se as flags tiverem sido desligadas depois. O host lê os tetos com `GetTenantAgentUsageCeilingsQuery` e injeta no comando; o corpo HTTP não muda. Estouro devolve `Agents.QuotaExceeded` (409) sem gravar outbox. Flag do estúdio ou do kind desligada devolve `Agents.AgentDisabled` (403) sem gravar outbox.
 
@@ -660,7 +660,7 @@ O erro é `Agents.RunInProgress` e o JSON inclui `runId` da linha ativa.
 
 - **Autenticação:** esquema `Tenant` (JWT).
 - **Autorização:** `TenantPermission.AgentsRead` (`agents.read`), com carteira quando o papel exige. A consulta declara a permissão com o atributo de `BuildingBlocks.Application`. Agents não grava a tabela de permissões.
-- **Rota:** `runId` (GUID). Vazio devolve `400` com `Agents.RunNotFound` antes do MediatR.
+- **Rota:** `runId` (GUID). Vazio devolve `400` com `Agents.RunNotFound` antes do `ICommandBus`.
 - **Query:** `workspaceId` (GUID obrigatório). Vazio devolve `Agents.WorkspaceRequired`. O identificador entra na consulta para a validação de carteira, no mesmo desenho de `GET /api/v1/agents/status`.
 
 O controller só traduz `Result`. A corrida precisa existir no banco do tenant e pertencer ao `workspaceId` informado. Caso contrário, `Agents.RunNotFound`, sem revelar se a linha existe noutro workspace.
@@ -754,7 +754,7 @@ O corpo de sucesso é `Result<AgentRunDto>`. `agentKind` e `status` saem pelo no
 - **Autenticação:** esquema `Tenant` (JWT).
 - **Autorização:** `TenantPermission.AgentsProposalDecide` (`agents.proposal.decide`), com carteira quando o papel exige. Owner, Admin, SquadLeader e MediaManager decidem. Analyst e Guest não têm a permissão. O comando declara o atributo de `BuildingBlocks.Application`. Agents não grava a tabela de permissões.
 - **Rota:** `id` (GUID da proposta).
-- **Query:** `workspaceId` (GUID obrigatório). Vazio devolve `Agents.WorkspaceRequired` antes do MediatR.
+- **Query:** `workspaceId` (GUID obrigatório). Vazio devolve `Agents.WorkspaceRequired` antes do `ICommandBus`.
 - **Corpo:** `{ "comment": "..." }` opcional. Comentário só com espaços vira ausência.
 
 Aprovar grava `Approved` e a `ApprovalDecision`. Não publica, não gera mídia e não cria campanha. Aprovar `Strategist` grava os handoffs vigentes no mesmo commit. Sem dossiê vigente nessa aprovação, `Agents.DossierNotFound`.
@@ -1032,7 +1032,7 @@ Só entram propostas `PendingApproval` daquele workspace. A ordem é `Version` d
 
 ## 17. UI — estúdio de agentes (Subfase 7.1)
 
-A agência opera dossiê, corridas, propostas pendentes e handoffs no Blazor. A página `AgentStudioPage` fala só com `IAgentsClient`, que chama a Web API. Não há `DbContext`, MediatR de persistência, SDK de modelo nem storage no frontend. A edição do briefing continua na tela da subfase 2.3.
+A agência opera dossiê, corridas, propostas pendentes e handoffs no Blazor. A página `AgentStudioPage` fala só com `IAgentsClient`, que chama a Web API. Não há `DbContext`, `ICommandBus` de persistência, SDK de modelo nem storage no frontend. A edição do briefing continua na tela da subfase 2.3.
 
 | Rota | Quando |
 | :--- | :--- |
@@ -1076,7 +1076,7 @@ Os mesmos da subfase 2.3: `Agents.InvalidResponse`, `Agents.NetworkError` e `Age
 
 ## 18. UI — acompanhamento de corrida (Subfase 7.2)
 
-Cada linha da lista de corridas monta `AgentRunStatusPanel`. O painel fala só com `IAgentsClient.GetAgentRunAsync`, que chama `GET /api/v1/agents/runs/{runId}?workspaceId=`. Não há `DbContext`, MediatR de persistência, SDK de modelo nem storage no frontend. A consulta exige `agents.read`.
+Cada linha da lista de corridas monta `AgentRunStatusPanel`. O painel fala só com `IAgentsClient.GetAgentRunAsync`, que chama `GET /api/v1/agents/runs/{runId}?workspaceId=`. Não há `DbContext`, `ICommandBus` de persistência, SDK de modelo nem storage no frontend. A consulta exige `agents.read`.
 
 O painel consulta na montagem. Enquanto o status for `Queued` ou `Running`, espera 2 segundos no `TimeProvider` do circuito e consulta de novo. `Succeeded` e `Failed` encerram o laço. `Dispose` do painel (saída da página, troca de workspace ou recarga da lista) cancela o token e impede nova consulta.
 

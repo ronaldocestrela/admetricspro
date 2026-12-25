@@ -251,7 +251,7 @@ public sealed class AgentsRunStatusEndpointTests : IClassFixture<WebApplicationF
             {
                 services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(_ =>
                     new TestPermissionEvaluator(allowRead));
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddSingleton(runs);
                 services.AddSingleton(proposals);
                 services.AddScoped<IAgentRunRepository>(_ => runs);

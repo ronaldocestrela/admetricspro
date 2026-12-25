@@ -6,11 +6,11 @@ using BuildingBlocks.Domain.Campaigns;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Infrastructure.Persistence;
 using FluentAssertions;
-using MediatR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Automations;
 
@@ -21,7 +21,7 @@ namespace UnitTests.Backend.Automations;
 public sealed class LandingPageHealthCheckerTests : IDisposable
 {
     private readonly SqliteConnection _connection;
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly ISecurityAlertNotifier _alertNotifier = Substitute.For<ISecurityAlertNotifier>();
     private readonly IHttpLandingPageVerifier _httpVerifier = Substitute.For<IHttpLandingPageVerifier>();
     private readonly ITenantDbContextAccessor _contextAccessor = Substitute.For<ITenantDbContextAccessor>();
@@ -84,7 +84,7 @@ public sealed class LandingPageHealthCheckerTests : IDisposable
         _contextAccessor.GetDbContextAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<TenantDbContext>.Success(_dbContext)));
 
-        _sender.Send(Arg.Any<PauseAdCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<PauseAdCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result.Success()));
 
         _alertNotifier.DispatchAlertAsync(Arg.Any<SafetyAlertPayload>(), Arg.Any<CancellationToken>())
@@ -155,7 +155,7 @@ public sealed class LandingPageHealthCheckerTests : IDisposable
         result.Value.PausedAdsCount.Should().Be(0);
         result.Value.Incidents.Should().BeEmpty();
 
-        await _sender.DidNotReceive().Send(Arg.Any<PauseAdCommand>(), Arg.Any<CancellationToken>());
+        await _sender.DidNotReceive().SendAsync(Arg.Any<PauseAdCommand>(), Arg.Any<CancellationToken>());
         await _alertNotifier.DidNotReceive().DispatchAlertAsync(Arg.Any<SafetyAlertPayload>(), Arg.Any<CancellationToken>());
     }
 
@@ -195,7 +195,7 @@ public sealed class LandingPageHealthCheckerTests : IDisposable
         incident.TargetUrl.Should().Be(url);
 
         // Verifica despacho do comando PauseAdCommand
-        await _sender.Received(1).Send(
+        await _sender.Received(1).SendAsync(
             Arg.Is<PauseAdCommand>(cmd =>
                 cmd.WorkspaceId == _workspaceId &&
                 cmd.AdId == adId &&
@@ -241,7 +241,7 @@ public sealed class LandingPageHealthCheckerTests : IDisposable
         result.Value.BrokenAdsCount.Should().Be(1);
         result.Value.PausedAdsCount.Should().Be(1);
 
-        await _sender.Received(1).Send(
+        await _sender.Received(1).SendAsync(
             Arg.Is<PauseAdCommand>(cmd => cmd.AdId == adId && cmd.Reason!.Contains("500")),
             Arg.Any<CancellationToken>());
     }
@@ -272,7 +272,7 @@ public sealed class LandingPageHealthCheckerTests : IDisposable
         result.Value.BrokenAdsCount.Should().Be(1);
         result.Value.PausedAdsCount.Should().Be(1);
 
-        await _sender.Received(1).Send(
+        await _sender.Received(1).SendAsync(
             Arg.Is<PauseAdCommand>(cmd => cmd.AdId == adId && cmd.Reason!.Contains("Connection timed out")),
             Arg.Any<CancellationToken>());
     }
@@ -300,6 +300,6 @@ public sealed class LandingPageHealthCheckerTests : IDisposable
         result.IsSuccess.Should().BeTrue();
         result.Value.EvaluatedAdsCount.Should().Be(0);
         await _httpVerifier.DidNotReceive().ProbeUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
-        await _sender.DidNotReceive().Send(Arg.Any<PauseAdCommand>(), Arg.Any<CancellationToken>());
+        await _sender.DidNotReceive().SendAsync(Arg.Any<PauseAdCommand>(), Arg.Any<CancellationToken>());
     }
 }

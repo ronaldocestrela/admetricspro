@@ -15,9 +15,13 @@ COPY Directory.Build.props ./
 COPY AdMetricsPro.sln ./
 COPY src/ src/
 
-# Restaura e publica a WebApi em modo Release
+# Restaura, gera os handlers do Wolverine e publica a WebApi em modo Release.
+# Production usa TypeLoadMode.Static; sem este codegen o startup falha com MissingPreBuiltTypesException.
 RUN dotnet restore src/Backend/WebApi/WebApi.csproj
-RUN dotnet publish src/Backend/WebApi/WebApi.csproj -c Release -o /app/publish --no-restore
+# Testing evita ValidateScopes do Development e o TypeLoadMode.Static de Production.
+RUN ASPNETCORE_ENVIRONMENT=Testing DatabaseMigrations__ApplyMasterMigrationsOnStartup=false \
+    dotnet run --project src/Backend/WebApi/WebApi.csproj --no-launch-profile -- codegen write
+RUN dotnet publish src/Backend/WebApi/WebApi.csproj -c Release -o /app/publish
 
 # ------------------------------------------------------------------------------
 # 2. Estágio Final de Execução (Runtime .NET 10 Enxuto)

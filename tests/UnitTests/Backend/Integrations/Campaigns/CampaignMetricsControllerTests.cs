@@ -3,11 +3,11 @@ using FluentAssertions;
 using Integrations.Application.Campaigns.Commands.SyncCampaignMetrics;
 using Integrations.Application.Campaigns.DTOs;
 using Integrations.Application.Campaigns.Queries.GetCampaignMetrics;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using WebApi.Controllers.v1;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Integrations.Campaigns;
 
@@ -16,7 +16,7 @@ namespace UnitTests.Backend.Integrations.Campaigns;
 /// </summary>
 public sealed class CampaignMetricsControllerTests
 {
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly CampaignMetricsController _controller;
 
     /// <summary>
@@ -60,7 +60,7 @@ public sealed class CampaignMetricsControllerTests
             Granularity: "Daily",
             SyncedPlatforms: new[] { "MetaAds" });
 
-        _sender.Send(Arg.Any<SyncCampaignMetricsCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<SyncCampaignMetricsCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<SyncCampaignMetricsSummaryDto>.Success(summary)));
 
         // Act
@@ -82,7 +82,7 @@ public sealed class CampaignMetricsControllerTests
     {
         // Arrange
         var request = new SyncCampaignMetricsApiRequest(Guid.NewGuid(), Guid.NewGuid());
-        _sender.Send(Arg.Any<SyncCampaignMetricsCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<SyncCampaignMetricsCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<SyncCampaignMetricsSummaryDto>.Failure(
                 Error.NotFound("Sync.NotFound", "Conta não encontrada."))));
 
@@ -131,7 +131,7 @@ public sealed class CampaignMetricsControllerTests
                 SyncedAtUtc: DateTime.UtcNow)
         };
 
-        _sender.Send(Arg.Any<GetCampaignMetricsQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetCampaignMetricsQuery>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<IReadOnlyList<CampaignMetricDto>>.Success(dtos)));
 
         // Act

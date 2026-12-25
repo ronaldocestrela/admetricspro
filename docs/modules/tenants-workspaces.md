@@ -19,7 +19,7 @@ Cada Workspace possui:
 
 ### 1.1 Isolamento de Dados e Validação de Cotas
 - **Persistência Local do Tenant:** Toda a tabela `Workspaces` reside exclusivamente no `TenantDbContext` isolado do inquilino.
-- **Validação Desacoplada de Cotas do Plano:** Para respeitar o limite de clientes ativos do plano contratado sem quebrar o desacoplamento de contextos, o módulo `Tenants.Application` despacha in-memory via `MediatR` a consulta `GetTenantPlanLimitsQuery(TenantId)`. O módulo `Master.Application` atende a consulta e responde com o DTO `TenantPlanLimitsDto`.
+- **Validação Desacoplada de Cotas do Plano:** Para respeitar o limite de clientes ativos do plano contratado sem quebrar o desacoplamento de contextos, o módulo `Tenants.Application` despacha in-process via `ICommandBus` a consulta `GetTenantPlanLimitsQuery(TenantId)`. O módulo `Master.Application` atende a consulta e responde com o DTO `TenantPlanLimitsDto`.
 
 ### 1.2 Cotas de Workspaces por Tier
 | Tier Comercial | Cota Máxima de Workspaces Ativos |
@@ -213,7 +213,7 @@ A integridade do módulo é garantida por testes automatizados em três níveis:
 
 1. **Testes Unitários de Domínio & Handlers (`UnitTests.Backend`):**
    - `WorkspaceTests.cs`: Validações de fábrica estática `Workspace.Create`, algoritmos oficiais de CPF/CNPJ (módulo 11), sanitização, invariantes de atualização (`UpdateDetails`), ativação e desativação.
-   - `CreateWorkspaceCommandHandlerTests.cs`: Validação de cotas por plano via `MediatR` desacoplado, conflito de documento duplicado, persistência transacional com `IUnitOfWork`.
+   - `CreateWorkspaceCommandHandlerTests.cs`: Validação de cotas por plano via `ICommandBus` desacoplado, conflito de documento duplicado, persistência transacional com `IUnitOfWork`.
    - `UpdateWorkspaceCommandHandlerTests.cs` e `ToggleWorkspaceStatusCommandHandlerTests.cs`: Fluxos de alteração e controle de cota na reativação.
 2. **Testes Unitários de Interface & Estado (`UnitTests.Frontend`):**
    - `WorkspaceContextStateProviderTests.cs`: Validação de seleção ativa, notificação de eventos, persistência e restauração tolerante a pré-renderização.

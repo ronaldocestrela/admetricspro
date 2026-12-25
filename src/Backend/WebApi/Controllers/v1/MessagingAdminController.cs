@@ -2,7 +2,6 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Primitives;
 using Master.Application.Messaging.Commands.ReprocessIntegrationDeadLetter;
 using Master.Application.Messaging.Queries.GetIntegrationDeadLetters;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models;
@@ -14,7 +13,7 @@ namespace WebApi.Controllers.v1;
 /// </summary>
 [ApiController]
 [Route("api/v1/admin/messaging")]
-public sealed class MessagingAdminController(ISender sender) : ControllerBase
+public sealed class MessagingAdminController(ICommandBus sender) : ControllerBase
 {
     /// <summary>
     /// Lista dead-letters do catálogo e dos tenants elegíveis.
@@ -29,7 +28,7 @@ public sealed class MessagingAdminController(ISender sender) : ControllerBase
         [FromQuery] int limit = 50,
         CancellationToken cancellationToken = default)
     {
-        var result = await sender.Send(new GetIntegrationDeadLettersQuery(limit), cancellationToken);
+        var result = await sender.SendAsync(new GetIntegrationDeadLettersQuery(limit), cancellationToken);
         return Ok(result);
     }
 
@@ -51,7 +50,7 @@ public sealed class MessagingAdminController(ISender sender) : ControllerBase
         [FromBody] ReprocessDeadLetterApiRequest? request,
         CancellationToken cancellationToken = default)
     {
-        var result = await sender.Send(
+        var result = await sender.SendAsync(
             new ReprocessIntegrationDeadLetterCommand(eventId, request?.TenantId),
             cancellationToken);
 

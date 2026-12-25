@@ -2,7 +2,6 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Abstractions;
 using FluentAssertions;
 using IntegrationTests.Infrastructure;
-using MediatR;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Domain.Brand;
@@ -693,7 +692,7 @@ public sealed class SocialPublishingRepositoryTests(SqlServerFixture fixture)
         return connectionString;
     }
 
-    private sealed class RecordingPublisher : IPublisher
+    private sealed class RecordingPublisher : IEventPublisher
     {
         /// <summary>
         /// Eventos publicados durante o teste.
@@ -701,7 +700,7 @@ public sealed class SocialPublishingRepositoryTests(SqlServerFixture fixture)
         public List<IDomainEvent> PublishedEvents { get; } = new();
 
         /// <inheritdoc />
-        public Task Publish(object notification, CancellationToken cancellationToken = default)
+        public Task PublishAsync(object notification, CancellationToken cancellationToken = default)
         {
             if (notification is DomainEventNotification<OrganicConnectionRevoked> wrapped)
             {
@@ -712,7 +711,7 @@ public sealed class SocialPublishingRepositoryTests(SqlServerFixture fixture)
         }
 
         /// <inheritdoc />
-        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
-            where TNotification : INotification => Publish((object)notification!, cancellationToken);
+        public Task PublishAsync<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
+            where TNotification : class => PublishAsync((object)notification!, cancellationToken);
     }
 }

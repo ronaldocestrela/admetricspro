@@ -151,13 +151,13 @@ public sealed class SocialMediaEndpointTests : IClassFixture<WebApplicationFacto
             {
                 services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(_ =>
                     new TestPermissionEvaluator(allowMediaManage));
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddScoped<IWorkspaceRepository>(_ => workspaceRepo);
-                services.AddSingleton<IOrganicMediaStore, AcceptanceFakeOrganicMediaStore>();
+                services.AddSingleton<IOrganicMediaStore>(sp => ActivatorUtilities.CreateInstance<AcceptanceFakeOrganicMediaStore>(sp));
                 services.AddSingleton<IOrganicMediaMetadataReader>(
                     _ => new AcceptanceFixedMetadataReader(metadata ?? new OrganicMediaMetadata(1080, 1080, null)));
-                services.AddScoped<IOrganicMediaAssetRepository, AcceptanceStubMediaAssetRepository>();
-                services.AddScoped<ISocialPublishingUnitOfWork, AcceptanceStubSocialUnitOfWork>();
+                services.AddScoped<IOrganicMediaAssetRepository>(sp => ActivatorUtilities.CreateInstance<AcceptanceStubMediaAssetRepository>(sp));
+                services.AddScoped<ISocialPublishingUnitOfWork>(sp => ActivatorUtilities.CreateInstance<AcceptanceStubSocialUnitOfWork>(sp));
             });
         }).CreateClient();
 

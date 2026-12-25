@@ -12,8 +12,8 @@ using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using Integrations.Domain.Meta;
 using Integrations.Domain.OAuth;
-using MediatR;
 using NSubstitute;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Integrations.OAuth;
 
@@ -27,8 +27,8 @@ public sealed class MetaWriteIdempotencyTests
     public async Task Handle_ReplayedOperation_DoesNotWriteAgain(bool succeeded)
     {
         var workspace = Guid.NewGuid(); var accountId = Guid.NewGuid(); var operationId = Guid.NewGuid(); var userId = Guid.NewGuid();
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<ValidateIntegrationWorkspaceQuery>(), Arg.Any<CancellationToken>()).Returns(Result<bool>.Success(true));
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<ValidateIntegrationWorkspaceQuery>(), Arg.Any<CancellationToken>()).Returns(Result<bool>.Success(true));
         var user = Substitute.For<ICurrentUserContext>(); user.UserId.Returns(userId);
         var account = ConnectedAdAccount.Create(accountId, workspace, "MetaAds", "act_11", "Cliente").Value;
         var vault = OAuthTokenVault.Create(Guid.NewGuid(), workspace, "MetaAds", "user", "João", "encrypted", scopes: "ads_read,ads_management").Value;

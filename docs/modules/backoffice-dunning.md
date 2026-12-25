@@ -24,7 +24,7 @@ flowchart TD
     subgraph App ["Aplicação (Master.Application)"]
         CMD[ExecuteDunningCycleCommand]
         SVC[IDunningEngineService<br/>DunningEngineService]
-        PUB[IPublisher (MediatR)]
+        PUB[IEventPublisher]
         EVT[TenantGracePeriodExceededEventHandler]
     end
 

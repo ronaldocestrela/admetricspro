@@ -1,7 +1,6 @@
 using BuildingBlocks.Application.Messaging;
 using Master.Application.Emails.Commands.SendSubscriptionConfirmationEmail;
 using Master.Domain.Tenants.Events;
-using MediatR;
 
 namespace Master.Application.Billing.Checkout.Events;
 
@@ -11,7 +10,7 @@ namespace Master.Application.Billing.Checkout.Events;
 public sealed class TenantSubscriptionActivatedSendConfirmationEmailHandler
     : IDomainEventHandler<TenantSubscriptionActivatedDomainEvent>
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly IMessagingFeatureGate _messagingFeatureGate;
 
     /// <summary>
@@ -20,7 +19,7 @@ public sealed class TenantSubscriptionActivatedSendConfirmationEmailHandler
     /// <param name="sender">Mediador in-process.</param>
     /// <param name="messagingFeatureGate">Feature flag de mensageria.</param>
     public TenantSubscriptionActivatedSendConfirmationEmailHandler(
-        ISender sender,
+        ICommandBus sender,
         IMessagingFeatureGate messagingFeatureGate)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
@@ -44,6 +43,6 @@ public sealed class TenantSubscriptionActivatedSendConfirmationEmailHandler
         }
 
         var command = new SendSubscriptionConfirmationEmailCommand(Guid.NewGuid(), domainEvent.TenantId.Value);
-        await _sender.Send(command, cancellationToken);
+        await _sender.SendAsync(command, cancellationToken);
     }
 }

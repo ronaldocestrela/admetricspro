@@ -5,7 +5,6 @@ using BuildingBlocks.Domain.Primitives;
 using Integrations.Application.Persistence;
 using Integrations.Domain.Meta;
 using Integrations.Domain.OAuth;
-using MediatR;
 
 namespace Integrations.Application.Meta;
 
@@ -25,7 +24,7 @@ public sealed record SelectMetaAdAccountsCommand(Guid WorkspaceId, IReadOnlyList
 /// <param name="sender">Mediador de contratos e comandos.</param>
 /// <param name="unitOfWork">Unidade de trabalho do módulo.</param>
 public sealed class GetMetaAdAccountsQueryHandler(IOAuthTokenVaultRepository vaults, IOAuthEncryptionService encryption,
-    IMetaAdAccountsApi api, ISender sender, IIntegrationsUnitOfWork unitOfWork) : IQueryHandler<GetMetaAdAccountsQuery, IReadOnlyList<MetaAdAccount>>
+    IMetaAdAccountsApi api, ICommandBus sender, IIntegrationsUnitOfWork unitOfWork) : IQueryHandler<GetMetaAdAccountsQuery, IReadOnlyList<MetaAdAccount>>
 {
     /// <inheritdoc />
     public async Task<Result<IReadOnlyList<MetaAdAccount>>> Handle(GetMetaAdAccountsQuery request, CancellationToken cancellationToken)
@@ -55,7 +54,7 @@ public sealed class GetMetaAdAccountsQueryHandler(IOAuthTokenVaultRepository vau
 /// <param name="sender">Mediador de contratos e comandos.</param>
 /// <param name="unitOfWork">Unidade de trabalho do módulo.</param>
 public sealed class SelectMetaAdAccountsCommandHandler(IOAuthTokenVaultRepository vaults, IOAuthEncryptionService encryption,
-    IMetaAdAccountsApi api, ISender sender, IIntegrationsUnitOfWork unitOfWork) : ICommandHandler<SelectMetaAdAccountsCommand, IReadOnlyList<Guid>>
+    IMetaAdAccountsApi api, ICommandBus sender, IIntegrationsUnitOfWork unitOfWork) : ICommandHandler<SelectMetaAdAccountsCommand, IReadOnlyList<Guid>>
 {
     /// <inheritdoc />
     public async Task<Result<IReadOnlyList<Guid>>> Handle(SelectMetaAdAccountsCommand request, CancellationToken cancellationToken)
@@ -72,7 +71,7 @@ public sealed class SelectMetaAdAccountsCommandHandler(IOAuthTokenVaultRepositor
         var selected = available.Value.Where(a => wanted.Contains(a.Id, StringComparer.Ordinal)).ToArray();
         if (selected.Length != wanted.Length)
             return Result<IReadOnlyList<Guid>>.Failure(Error.Forbidden("Meta.AccountNotAuthorized", "Uma das contas selecionadas não está acessível pela autorização deste workspace."));
-        var result = await sender.Send(new RegisterConnectedAdAccountsCommand(request.WorkspaceId, vault.Value.Id,
+        var result = await sender.SendAsync(new RegisterConnectedAdAccountsCommand(request.WorkspaceId, vault.Value.Id,
             selected.Select(a => new VerifiedAdAccount(a.Id, a.Name, a.Currency, a.TimeZone, a.AccountStatus, string.Join(',', a.Tasks))).ToArray()), cancellationToken);
         if (result.IsSuccess)
         {
@@ -86,9 +85,9 @@ public sealed class SelectMetaAdAccountsCommandHandler(IOAuthTokenVaultRepositor
 
 internal static class MetaAuthorization
 {
-    internal static async Task<Result<OAuthTokenVault>> LoadAsync(Guid workspaceId, IOAuthTokenVaultRepository vaults, ISender sender, CancellationToken cancellationToken)
+    internal static async Task<Result<OAuthTokenVault>> LoadAsync(Guid workspaceId, IOAuthTokenVaultRepository vaults, ICommandBus sender, CancellationToken cancellationToken)
     {
-        var access = await sender.Send(new ValidateIntegrationWorkspaceQuery(workspaceId), cancellationToken);
+        var access = await sender.SendAsync(new ValidateIntegrationWorkspaceQuery(workspaceId), cancellationToken);
         if (access.IsFailure) return Result<OAuthTokenVault>.Failure(access.Error);
         if (!access.Value) return Result<OAuthTokenVault>.Failure(Error.Forbidden("Meta.Forbidden", "Sem permissão para administrar esta conexão."));
         var vault = await vaults.GetByWorkspaceAndPlatformAsync(workspaceId, OAuthPlatform.MetaAds, cancellationToken);

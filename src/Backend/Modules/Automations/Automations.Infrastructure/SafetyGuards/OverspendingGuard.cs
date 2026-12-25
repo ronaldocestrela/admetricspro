@@ -4,8 +4,8 @@ using BuildingBlocks.Domain.Automations.SafetyGuards;
 using BuildingBlocks.Domain.Campaigns;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Infrastructure.Persistence;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
+using BuildingBlocks.Application.Messaging;
 
 namespace Automations.Infrastructure.SafetyGuards;
 
@@ -16,18 +16,18 @@ namespace Automations.Infrastructure.SafetyGuards;
 public sealed class OverspendingGuard : IOverspendingGuard
 {
     private readonly ITenantDbContextAccessor _contextAccessor;
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly ISecurityAlertNotifier _alertNotifier;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="OverspendingGuard"/>.
     /// </summary>
     /// <param name="contextAccessor">Acessor do banco dedicado do inquilino (TenantDbContext).</param>
-    /// <param name="sender">Mediador in-memory MediatR para envio de comandos desacoplados.</param>
+    /// <param name="sender">Mediador in-process ICommandBus para envio de comandos desacoplados.</param>
     /// <param name="alertNotifier">Despachador de notificações e alarmes multi-canal.</param>
     public OverspendingGuard(
         ITenantDbContextAccessor contextAccessor,
-        ISender sender,
+        ICommandBus sender,
         ISecurityAlertNotifier alertNotifier)
     {
         _contextAccessor = contextAccessor ?? throw new ArgumentNullException(nameof(contextAccessor));
@@ -104,9 +104,9 @@ public sealed class OverspendingGuard : IOverspendingGuard
                 var percentage = dailyBudget > 0 ? (currentSpend / dailyBudget) * 100m : 0m;
                 var reason = $"Trava de Segurança: Gasto diário de R$ {currentSpend:F2} superou 120% do orçamento programado de R$ {dailyBudget:F2} ({percentage:F1}% atingido).";
 
-                // 3. Executar pausa imediata via MediatR
+                // 3. Executar pausa imediata via ICommandBus
                 var pauseCommand = new PauseCampaignCommand(workspaceId, campaign.Id, reason);
-                var pauseResult = await _sender.Send(pauseCommand, cancellationToken);
+                var pauseResult = await _sender.SendAsync(pauseCommand, cancellationToken);
                 if (pauseResult.IsSuccess)
                 {
                     pausedCount++;

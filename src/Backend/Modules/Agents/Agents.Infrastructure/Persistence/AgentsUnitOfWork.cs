@@ -2,26 +2,25 @@ using Agents.Application.Abstractions;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Abstractions;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 
 namespace Agents.Infrastructure.Persistence;
 
 /// <summary>
-/// Consolida alterações no <see cref="AgentsDbContext"/> e publica eventos de domínio via MediatR.
+/// Consolida alterações no <see cref="AgentsDbContext"/> e publica eventos de domínio via ICommandBus.
 /// </summary>
 public sealed class AgentsUnitOfWork : IAgentsUnitOfWork
 {
     private readonly AgentsDbContextAccessor _contextAccessor;
-    private readonly IPublisher? _publisher;
+    private readonly IEventPublisher? _publisher;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="AgentsUnitOfWork"/>.
     /// </summary>
     /// <param name="contextAccessor">Acessor scoped do contexto agents.</param>
-    /// <param name="publisher">Publicador in-memory de notificações MediatR.</param>
+    /// <param name="publisher">Publicador in-memory de notificações in-process.</param>
     public AgentsUnitOfWork(
         AgentsDbContextAccessor contextAccessor,
-        IPublisher? publisher = null)
+        IEventPublisher? publisher = null)
     {
         _contextAccessor = contextAccessor ?? throw new ArgumentNullException(nameof(contextAccessor));
         _publisher = publisher;
@@ -68,9 +67,9 @@ public sealed class AgentsUnitOfWork : IAgentsUnitOfWork
     {
         var notificationType = typeof(DomainEventNotification<>).MakeGenericType(domainEvent.GetType());
         var notification = Activator.CreateInstance(notificationType, domainEvent);
-        if (notification is INotification mediatRNotification)
+        if (notification is not null)
         {
-            await _publisher!.Publish(mediatRNotification, cancellationToken);
+            await _publisher!.PublishAsync(notification, cancellationToken);
         }
     }
 }

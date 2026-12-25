@@ -3,7 +3,6 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Campaigns;
 using BuildingBlocks.Domain.Primitives;
 using Integrations.Application.Campaigns.Queries.GetCampaignMetrics;
-using MediatR;
 
 namespace Analytics.Application.Ingestion.Commands.ProcessCampaignMetricsSynced;
 
@@ -27,13 +26,13 @@ public sealed record ProcessCampaignMetricsSyncedCommand(
 /// </summary>
 public sealed class ProcessCampaignMetricsSyncedCommandHandler : ICommandHandler<ProcessCampaignMetricsSyncedCommand>
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="ProcessCampaignMetricsSyncedCommandHandler"/>.
     /// </summary>
     /// <param name="sender">Mediador para consultas cross-módulo via contratos.</param>
-    public ProcessCampaignMetricsSyncedCommandHandler(ISender sender)
+    public ProcessCampaignMetricsSyncedCommandHandler(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -41,7 +40,7 @@ public sealed class ProcessCampaignMetricsSyncedCommandHandler : ICommandHandler
     /// <inheritdoc />
     public async Task<Result> Handle(ProcessCampaignMetricsSyncedCommand command, CancellationToken cancellationToken)
     {
-        var metrics = await _sender.Send(
+        var metrics = await _sender.SendAsync(
             new GetCampaignMetricsQuery(
                 command.WorkspaceId,
                 command.WindowStartUtc,
@@ -64,7 +63,7 @@ public sealed class ProcessCampaignMetricsSyncedCommandHandler : ICommandHandler
             .Select(m => new CurrencyBatchItemInput(m.Spend, m.Currency, m.Date))
             .ToList();
 
-        var convert = await _sender.Send(
+        var convert = await _sender.SendAsync(
             new ConvertCurrencyBatchQuery(items, "BRL"),
             cancellationToken);
 

@@ -1,5 +1,4 @@
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Tenants.Application.Squads.Commands.AddSquadMember;
@@ -15,6 +14,7 @@ using Tenants.Application.Squads.Queries.GetSquads;
 using Tenants.Application.Squads.Queries.GetUserAccessibleWorkspaces;
 using Tenants.Application.Workspaces.DTOs;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -25,13 +25,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/[controller]")]
 public sealed class SquadsController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="SquadsController"/>.
     /// </summary>
     /// <param name="sender">Mediador in-memory para envio de comandos e consultas.</param>
-    public SquadsController(ISender sender)
+    public SquadsController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -59,7 +59,7 @@ public sealed class SquadsController : ControllerBase
         }
 
         var command = new CreateSquadCommand(request.Name, request.Description);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -87,7 +87,7 @@ public sealed class SquadsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new GetSquadsQuery(activeOnly);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
         return Ok(result);
     }
 
@@ -106,7 +106,7 @@ public sealed class SquadsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new GetSquadByIdQuery(id);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -144,7 +144,7 @@ public sealed class SquadsController : ControllerBase
         }
 
         var command = new UpdateSquadCommand(id, request.Name, request.Description);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -182,7 +182,7 @@ public sealed class SquadsController : ControllerBase
         }
 
         var command = new ToggleSquadStatusCommand(id, request.IsActive);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -220,7 +220,7 @@ public sealed class SquadsController : ControllerBase
         }
 
         var command = new AddSquadMemberCommand(id, request.UserId);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -251,7 +251,7 @@ public sealed class SquadsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var command = new RemoveSquadMemberCommand(id, userId);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -289,7 +289,7 @@ public sealed class SquadsController : ControllerBase
         }
 
         var command = new AssignSquadWorkspaceCommand(id, request.WorkspaceId);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -320,7 +320,7 @@ public sealed class SquadsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var command = new UnassignSquadWorkspaceCommand(id, workspaceId);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -348,7 +348,7 @@ public sealed class SquadsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new GetUserAccessibleWorkspacesQuery(userId);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch

@@ -6,13 +6,13 @@ using Agents.Domain.Runs;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using WebApi.ProposalAudit;
 using WebApi.Controllers.v1;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Agents.WebApi;
 
@@ -25,7 +25,7 @@ public sealed class AgentsControllerDecisionAuditTests
     private static readonly Guid ProposalId = Guid.Parse("a1b2c3d4-e5f6-4789-abcd-ef0123456789");
     private static readonly Guid UserId = Guid.Parse("11111111-2222-3333-4444-555555555555");
 
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly IAgentsProposalDecisionAudit _audit = Substitute.For<IAgentsProposalDecisionAudit>();
     private readonly ITenantContextAccessor _tenants = Substitute.For<ITenantContextAccessor>();
 
@@ -36,7 +36,7 @@ public sealed class AgentsControllerDecisionAuditTests
     public async Task ApproveProposal_QuandoSucesso_DeveDispararAuditoria()
     {
         var dto = DecisionDto(ProposalStatus.Approved, "segue");
-        _sender.Send(Arg.Any<DecideAgentProposalCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<DecideAgentProposalCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<AgentProposalDecisionDto>.Success(dto));
         var controller = CreateController();
 
@@ -56,7 +56,7 @@ public sealed class AgentsControllerDecisionAuditTests
     [Fact]
     public async Task RejectProposal_QuandoFalha_NaoDeveDispararAuditoria()
     {
-        _sender.Send(Arg.Any<DecideAgentProposalCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<DecideAgentProposalCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<AgentProposalDecisionDto>.Failure(AgentsErrors.RejectCommentRequired));
         var controller = CreateController();
 

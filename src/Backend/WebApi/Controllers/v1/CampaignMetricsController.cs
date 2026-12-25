@@ -3,10 +3,10 @@ using BuildingBlocks.Domain.Primitives;
 using Integrations.Application.Campaigns.Commands.SyncCampaignMetrics;
 using Integrations.Application.Campaigns.DTOs;
 using Integrations.Application.Campaigns.Queries.GetCampaignMetrics;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -19,13 +19,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/integrations/campaigns/metrics")]
 public sealed class CampaignMetricsController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="CampaignMetricsController"/>.
     /// </summary>
     /// <param name="sender">Mediador CQRS.</param>
-    public CampaignMetricsController(ISender sender)
+    public CampaignMetricsController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -67,7 +67,7 @@ public sealed class CampaignMetricsController : ControllerBase
             end,
             granularity);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -126,7 +126,7 @@ public sealed class CampaignMetricsController : ControllerBase
             campaignId,
             connectedAdAccountId);
 
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {

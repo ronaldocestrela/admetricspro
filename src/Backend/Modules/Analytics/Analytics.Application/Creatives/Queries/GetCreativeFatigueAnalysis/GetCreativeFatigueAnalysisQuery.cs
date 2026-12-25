@@ -1,7 +1,7 @@
 using Analytics.Application.Creatives.DTOs;
 using Analytics.Domain.Creatives;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
+using BuildingBlocks.Application.Messaging;
 
 namespace Analytics.Application.Creatives.Queries.GetCreativeFatigueAnalysis;
 
@@ -16,12 +16,12 @@ public sealed record GetCreativeFatigueAnalysisQuery(
     Guid WorkspaceId,
     Guid AdId,
     DateTime? StartDateUtc = null,
-    DateTime? EndDateUtc = null) : IRequest<Result<CreativeFatigueDto>>;
+    DateTime? EndDateUtc = null) : IQuery<CreativeFatigueDto>;
 
 /// <summary>
 /// Manipulador da consulta de diagnóstico de fadiga de criativo.
 /// </summary>
-public sealed class GetCreativeFatigueAnalysisQueryHandler : IRequestHandler<GetCreativeFatigueAnalysisQuery, Result<CreativeFatigueDto>>
+public sealed class GetCreativeFatigueAnalysisQueryHandler : IQueryHandler<GetCreativeFatigueAnalysisQuery, CreativeFatigueDto>
 {
     private readonly ICreativeHubDataProvider _dataProvider;
     private readonly IAdFatigueDetector _fatigueDetector;

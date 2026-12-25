@@ -7,7 +7,6 @@ using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Messaging.Consumers;
 using BuildingBlocks.Messaging.Contracts;
 using MassTransit;
-using MediatR;
 using Microsoft.Extensions.Options;
 using WebApi.Configuration;
 
@@ -37,7 +36,7 @@ public sealed class AgentRunRequestedConsumer(
         var services = scope.ServiceProvider;
 
         var dispatcher = new IntegrationConsumerDispatcher(
-            services.GetRequiredService<ISender>(),
+            services.GetRequiredService<ICommandBus>(),
             services.GetRequiredService<IIntegrationInboxStore>(),
             services.GetRequiredService<BuildingBlocks.Application.MultiTenancy.ITenantContextAccessor>(),
             ConsumerName);
@@ -67,7 +66,7 @@ public sealed class AgentRunRequestedConsumer(
         }
     }
 
-    private static IRequest<Result> CreateCommand(IntegrationEventEnvelope envelope)
+    private static ICommand CreateCommand(IntegrationEventEnvelope envelope)
     {
         var runId = envelope.Payload.GetProperty("runId").GetGuid();
         return new ExecuteAgentRunCommand(runId);

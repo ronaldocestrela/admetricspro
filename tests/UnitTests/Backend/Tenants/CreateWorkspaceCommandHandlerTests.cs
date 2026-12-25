@@ -3,12 +3,12 @@ using BuildingBlocks.Application.Tenants.Queries.GetTenantPlanLimits;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Tenants;
 using FluentAssertions;
-using MediatR;
 using NSubstitute;
 using Tenants.Application.Persistence;
 using Tenants.Application.Workspaces.Commands.CreateWorkspace;
 using Tenants.Application.Workspaces.Repositories;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Tenants;
 
@@ -20,7 +20,7 @@ public sealed class CreateWorkspaceCommandHandlerTests
     private readonly IWorkspaceRepository _workspaceRepository = Substitute.For<IWorkspaceRepository>();
     private readonly ITenantUnitOfWork _unitOfWork = Substitute.For<ITenantUnitOfWork>();
     private readonly ITenantContextAccessor _tenantContextAccessor = Substitute.For<ITenantContextAccessor>();
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly CreateWorkspaceCommandHandler _handler;
 
     private readonly Guid _tenantId = Guid.NewGuid();
@@ -55,7 +55,7 @@ public sealed class CreateWorkspaceCommandHandlerTests
         _workspaceRepository.CountActiveAsync(Arg.Any<CancellationToken>()).Returns(1);
         _workspaceRepository.ExistsByCnpjOrCpfAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(false);
 
-        _sender.Send(Arg.Is<GetTenantPlanLimitsQuery>(q => q.TenantId == _tenantId), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Is<GetTenantPlanLimitsQuery>(q => q.TenantId == _tenantId), Arg.Any<CancellationToken>())
             .Returns(Result<TenantPlanLimitsDto>.Success(new TenantPlanLimitsDto("Starter", 3, 3, 50000m)));
 
         _unitOfWork.CommitAsync(Arg.Any<CancellationToken>()).Returns(1);
@@ -83,7 +83,7 @@ public sealed class CreateWorkspaceCommandHandlerTests
         // Plano Starter permite 3, e o inquilino já possui 3 ativos
         _workspaceRepository.CountActiveAsync(Arg.Any<CancellationToken>()).Returns(3);
 
-        _sender.Send(Arg.Is<GetTenantPlanLimitsQuery>(q => q.TenantId == _tenantId), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Is<GetTenantPlanLimitsQuery>(q => q.TenantId == _tenantId), Arg.Any<CancellationToken>())
             .Returns(Result<TenantPlanLimitsDto>.Success(new TenantPlanLimitsDto("Starter", 3, 3, 50000m)));
 
         // Act
@@ -109,7 +109,7 @@ public sealed class CreateWorkspaceCommandHandlerTests
         _workspaceRepository.CountActiveAsync(Arg.Any<CancellationToken>()).Returns(50);
         _workspaceRepository.ExistsByCnpjOrCpfAsync(Arg.Any<string>(), null, Arg.Any<CancellationToken>()).Returns(false);
 
-        _sender.Send(Arg.Is<GetTenantPlanLimitsQuery>(q => q.TenantId == _tenantId), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Is<GetTenantPlanLimitsQuery>(q => q.TenantId == _tenantId), Arg.Any<CancellationToken>())
             .Returns(Result<TenantPlanLimitsDto>.Success(new TenantPlanLimitsDto("Enterprise", int.MaxValue, int.MaxValue, decimal.MaxValue)));
 
         _unitOfWork.CommitAsync(Arg.Any<CancellationToken>()).Returns(1);
@@ -132,7 +132,7 @@ public sealed class CreateWorkspaceCommandHandlerTests
         var command = new CreateWorkspaceCommand("Cliente Duplicado", ValidCpf, 5000m, "Varejo");
 
         _workspaceRepository.CountActiveAsync(Arg.Any<CancellationToken>()).Returns(0);
-        _sender.Send(Arg.Is<GetTenantPlanLimitsQuery>(q => q.TenantId == _tenantId), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Is<GetTenantPlanLimitsQuery>(q => q.TenantId == _tenantId), Arg.Any<CancellationToken>())
             .Returns(Result<TenantPlanLimitsDto>.Success(new TenantPlanLimitsDto("Starter", 3, 3, 50000m)));
 
         _workspaceRepository.ExistsByCnpjOrCpfAsync("12345678909", null, Arg.Any<CancellationToken>()).Returns(true);

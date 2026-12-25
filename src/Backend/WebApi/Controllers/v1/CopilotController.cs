@@ -3,10 +3,10 @@ using Analytics.Application.Copilot.DTOs;
 using Analytics.Application.Copilot.Queries.GetDailyDiagnostic;
 using Analytics.Domain.Copilot;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -19,13 +19,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/analytics/copilot")]
 public sealed class CopilotController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="CopilotController"/>.
     /// </summary>
-    /// <param name="sender">Mediador in-memory MediatR.</param>
-    public CopilotController(ISender sender)
+    /// <param name="sender">Mediador in-process ICommandBus.</param>
+    public CopilotController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -50,7 +50,7 @@ public sealed class CopilotController : ControllerBase
         try
         {
             var query = new GetDailyDiagnosticQuery(workspaceId, date);
-            var result = await _sender.Send(query, cancellationToken);
+            var result = await _sender.SendAsync(query, cancellationToken);
 
             if (result.IsFailure)
             {
@@ -107,7 +107,7 @@ public sealed class CopilotController : ControllerBase
                 Parameters: request.Parameters
             );
 
-            var result = await _sender.Send(command, cancellationToken);
+            var result = await _sender.SendAsync(command, cancellationToken);
 
             if (result.IsFailure)
             {

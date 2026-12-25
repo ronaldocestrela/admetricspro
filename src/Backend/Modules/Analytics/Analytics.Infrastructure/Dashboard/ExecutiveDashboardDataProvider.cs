@@ -1,20 +1,20 @@
 using Analytics.Domain.Dashboard;
 using BuildingBlocks.Application.Integrations;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
+using BuildingBlocks.Application.Messaging;
 
 namespace Analytics.Infrastructure.Dashboard;
 
 /// <summary>Obtém métricas persistidas via contrato in-memory com Integrations.</summary>
 /// <param name="sender">Mediador dos contratos inter-módulos.</param>
-public sealed class ExecutiveDashboardDataProvider(ISender sender) : IExecutiveDashboardDataProvider
+public sealed class ExecutiveDashboardDataProvider(ICommandBus sender) : IExecutiveDashboardDataProvider
 {
     /// <inheritdoc />
     public async Task<Result<IReadOnlyList<RawMetricPoint>>> GetMetricsAsync(
         Guid? workspaceId, DateTime startDateUtc, DateTime endDateUtc,
         CancellationToken cancellationToken = default, string currency = "BRL")
     {
-        var result = await sender.Send(new GetDashboardMetricPointsQuery(workspaceId, startDateUtc, endDateUtc), cancellationToken);
+        var result = await sender.SendAsync(new GetDashboardMetricPointsQuery(workspaceId, startDateUtc, endDateUtc), cancellationToken);
         if (result.IsFailure) return Result<IReadOnlyList<RawMetricPoint>>.Failure(result.Error);
         if (result.Value.Any(m => !string.Equals(m.Currency, currency, StringComparison.OrdinalIgnoreCase)))
             return Result<IReadOnlyList<RawMetricPoint>>.Failure(Error.Validation("Dashboard.CurrencyMismatch",

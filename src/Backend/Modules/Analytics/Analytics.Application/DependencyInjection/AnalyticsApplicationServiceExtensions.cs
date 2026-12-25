@@ -1,3 +1,4 @@
+using BuildingBlocks.Application.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Analytics.Application.DependencyInjection;
@@ -8,7 +9,7 @@ namespace Analytics.Application.DependencyInjection;
 public static class AnalyticsApplicationServiceExtensions
 {
     /// <summary>
-    /// Registra os manipuladores de comandos e consultas CQRS do módulo Analytics no MediatR.
+    /// Registra os manipuladores de comandos e consultas CQRS do módulo Analytics no ICommandBus.
     /// </summary>
     /// <param name="services">Coleção de serviços da aplicação.</param>
     /// <returns>A coleção de serviços configurada para encadeamento fluente.</returns>
@@ -16,10 +17,7 @@ public static class AnalyticsApplicationServiceExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddMediatR(cfg =>
-        {
-            cfg.RegisterServicesFromAssembly(typeof(AnalyticsApplicationServiceExtensions).Assembly);
-        });
+        services.AddMessaging(typeof(AnalyticsApplicationServiceExtensions).Assembly);
 
         services.AddScoped<Reports.ReportPdfContentReader>();
 

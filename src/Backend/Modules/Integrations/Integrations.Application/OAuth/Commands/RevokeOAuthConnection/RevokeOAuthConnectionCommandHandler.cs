@@ -4,7 +4,6 @@ using BuildingBlocks.Domain.Primitives;
 using Integrations.Application.Persistence;
 using Integrations.Domain.OAuth;
 using BuildingBlocks.Application.Integrations;
-using MediatR;
 
 namespace Integrations.Application.OAuth.Commands.RevokeOAuthConnection;
 
@@ -18,7 +17,7 @@ public sealed class RevokeOAuthConnectionCommandHandler : ICommandHandler<Revoke
     private readonly IAdNetworkAuthService _authService;
     private readonly IOAuthEncryptionService _encryptionService;
     private readonly IIntegrationsUnitOfWork _unitOfWork;
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="RevokeOAuthConnectionCommandHandler"/>.
@@ -27,7 +26,7 @@ public sealed class RevokeOAuthConnectionCommandHandler : ICommandHandler<Revoke
         IOAuthTokenVaultRepository vaultRepository,
         IAdNetworkAuthService authService,
         IOAuthEncryptionService encryptionService,
-        IIntegrationsUnitOfWork unitOfWork, ISender sender)
+        IIntegrationsUnitOfWork unitOfWork, ICommandBus sender)
     {
         _vaultRepository = vaultRepository ?? throw new ArgumentNullException(nameof(vaultRepository));
         _authService = authService ?? throw new ArgumentNullException(nameof(authService));
@@ -67,7 +66,7 @@ public sealed class RevokeOAuthConnectionCommandHandler : ICommandHandler<Revoke
 
         if (normalizedPlatform == OAuthPlatform.MetaAds)
         {
-            var disconnect = await _sender.Send(new DisconnectMetaAccountsCommand(request.WorkspaceId), cancellationToken);
+            var disconnect = await _sender.SendAsync(new DisconnectMetaAccountsCommand(request.WorkspaceId), cancellationToken);
             if (disconnect.IsFailure) return disconnect;
         }
         else try

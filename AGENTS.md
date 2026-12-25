@@ -15,7 +15,7 @@ O sistema é um **SaaS de Gestão Unificada de Tráfego Pago** (Meta Ads, Google
 3. **Isolamento de Tenant por Banco de Dados (Database-per-Tenant):** Cada tenant possui sua própria instância de banco SQL Server. Um banco central/catálogo (`MasterDb`) armazena tenants, assinaturas e credenciais de conexão seguras.
 4. **Persistência com EF Core & Pattern Repository:** Todo acesso aos dados transacionais é encapsulado em Repositórios e coordenado por `UnitOfWork`. Migrações automáticas são aplicadas na inicialização e no provisionamento de tenants.
 5. **Pattern `Result<T>` Estrito:** Proibido o uso de exceções (`throw new Exception`) para controle de fluxo de negócio. Toda operação de comando/consulta deve retornar `Result` ou `Result<T>`.
-6. **Comunicação Inter-Módulos:** Comandos, consultas, validação e eventos de domínio que concluem na mesma requisição passam por contratos e mediador in-memory (`MediatR`). Efeitos que precisam sobreviver ao processo, ser reexecutados ou distribuir-se entre instâncias (e-mail, sync, jobs longos) saem por **outbox transacional** e **RabbitMQ**. A fila não devolve `Result<T>` ao controller e não substitui o MediatR. Regras de uso na seção 3.5.
+6. **Comunicação Inter-Módulos:** Comandos, consultas, validação e eventos de domínio que concluem na mesma requisição passam por contratos do kernel (`ICommandBus`, `IEventPublisher`) e pelo mediador in-memory Wolverine ([ADR 0056](docs/adr/0056-wolverine-in-process-mediator.md)). Efeitos que precisam sobreviver ao processo, ser reexecutados ou distribuir-se entre instâncias (e-mail, sync, jobs longos) saem por **outbox transacional** e **RabbitMQ**. A fila não devolve `Result<T>` ao controller e não substitui o `ICommandBus`. Regras de uso na seção 3.5.
 7. **Bytes fora do SQL:** Metadados e chaves ficam no banco do tenant; o binário de mídia orgânica, PDF de relatório e logo/favicon vai para object storage (`IObjectStore`, provedor `Local` ou `MinIO`). Proibida nova coluna `varbinary` para arquivo. Regras de uso na seção 3.6.
 8. **TDD (Test-Driven Development) Global:** Todo código de produção deve nascer a partir de um teste que falha (Ciclo Red-Green-Refactor). Cobertura unitária e de integração em todos os módulos e componentes de tela críticos.
 9. **Documentação Viva Mandatória:**
@@ -123,8 +123,8 @@ public async Task<Result<Guid>> Handle(CreateRuleCommand command, CancellationTo
 
 * Módulos **não devem** compartilhar instâncias de `DbContext`.
 * Módulos **não devem** referenciar repositórios de outros módulos.
-* Se o módulo de **Automations** precisar pausar uma campanha que pertence ao módulo de **Integrations** na mesma requisição, ele emite um comando/evento via `MediatR` com tipos definidos no Kernel compartilhado ou no contrato exportado pelo módulo.
-* Efeito que precisa sobreviver ao processo (pós-commit, retry, outra instância) não usa `IPublisher.Publish` depois do `CommitAsync`. Grava outbox na mesma transação e deixa o dispatcher publicar no RabbitMQ (seção 3.5).
+* Se o módulo de **Automations** precisar pausar uma campanha que pertence ao módulo de **Integrations** na mesma requisição, ele emite um comando/evento via `ICommandBus` / `IEventPublisher` com tipos definidos no Kernel compartilhado ou no contrato exportado pelo módulo.
+* Efeito que precisa sobreviver ao processo (pós-commit, retry, outra instância) não usa `IEventPublisher.PublishAsync` depois do `CommitAsync`. Grava outbox na mesma transação e deixa o dispatcher publicar no RabbitMQ (seção 3.5).
 
 ### 3.4 Padrão Repository e Unit of Work
 
@@ -134,14 +134,14 @@ public async Task<Result<Guid>> Handle(CreateRuleCommand command, CancellationTo
 
 ### 3.5 Mensageria durável (RabbitMQ)
 
-Decisão: [ADR 0052](docs/adr/0052-rabbitmq-integration-events-and-transactional-outbox.md). Contrato e topologia: [docs/modules/messaging.md](docs/modules/messaging.md). O broker **não** revoga o MediatR in-process ([ADR 0009](docs/adr/0009-in-memory-messaging-and-validation-pipeline.md)) nem a agenda `PublicationJob` ([ADR 0046](docs/adr/0046-organic-publication-outbox-and-dispatch-worker.md)).
+Decisão: [ADR 0052](docs/adr/0052-rabbitmq-integration-events-and-transactional-outbox.md). Contrato e topologia: [docs/modules/messaging.md](docs/modules/messaging.md). O broker **não** revoga o mediador in-process Wolverine ([ADR 0056](docs/adr/0056-wolverine-in-process-mediator.md)) nem a agenda `PublicationJob` ([ADR 0046](docs/adr/0046-organic-publication-outbox-and-dispatch-worker.md)).
 
 **Quando usar cada canal**
 
 | Situação | Canal |
 | :--- | :--- |
-| CRUD, login, RBAC, consulta, validação de formulário | MediatR; o caller precisa do `Result<T>` na hora |
-| Evento de domínio que só altera estado já aberto na mesma transação | MediatR, antes ou durante o `CommitAsync` |
+| CRUD, login, RBAC, consulta, validação de formulário | `ICommandBus` (Wolverine in-process); o caller precisa do `Result<T>` na hora |
+| Evento de domínio que só altera estado já aberto na mesma transação | `IEventPublisher`, antes ou durante o `CommitAsync` |
 | E-mail transacional, sync por conta, ingestão pós-commit, geração de plano/imagem/PDF, lote com chamada de rede | Outbox SQL → RabbitMQ |
 | Publicação orgânica no horário | `PublicationJob` continua a agenda; a fila só executa job **já devido** |
 | Migração de schema no startup | Hosted service; não é mensagem de negócio |
@@ -156,7 +156,7 @@ Decisão: [ADR 0052](docs/adr/0052-rabbitmq-integration-events-and-transactional
 
 **Como consumir**
 
-* O consumidor restaura `ITenantContextAccessor` (evento operacional) e **traduz** a mensagem no comando MediatR já existente. Não reimplementa regra de negócio.
+* O consumidor restaura `ITenantContextAccessor` (evento operacional) e **traduz** a mensagem no comando já existente via `ICommandBus`. Não reimplementa regra de negócio.
 * Ack conforme `IntegrationResultDisposition`: sucesso, `Validation`, `NotFound`, `Conflict`, `Unauthorized`, `Forbidden` e `Failure` sem marcador transitório → acknowledge (inbox). `ITransientIntegrationFailure` (429, SMTP temporário) → reagenda a **mesma** linha de outbox (`Pending` + `NextAttemptAtUtc`). Exceção inesperada → retry curto de transporte e depois dead-letter. `EventId` já na inbox → ack idempotente.
 * Consumidor **não** lança exceção para forçar retry de falha de negócio já coberta por `Result`.
 
@@ -164,7 +164,8 @@ Decisão: [ADR 0052](docs/adr/0052-rabbitmq-integration-events-and-transactional
 
 * Contratos (`IIntegrationEvent`, envelope, outbox/inbox, política de ack) em `BuildingBlocks.Application` / `BuildingBlocks.Domain` / `BuildingBlocks.Infrastructure` — **sem** pacote de broker.
 * Transporte RabbitMQ + MassTransit somente em `BuildingBlocks.Messaging`, referenciado por `WebApi` e testes. Consumidores em `WebApi/Messaging`.
-* `Domain`, `Application` de módulos, `WebApp` e `BackofficeApp` **não** referenciam MassTransit nem `RabbitMQ.Client`.
+* `Domain`, `Application` de módulos, `WebApp` e `BackofficeApp` **não** referenciam MassTransit, `RabbitMQ.Client`, `MediatR` nem `WolverineFx`.
+* `WolverineFx` fica no host `WebApi` e no adaptador `ICommandBus` em `BuildingBlocks.Infrastructure`. O pipeline de validação, RBAC e auditoria devolve `Result` no adaptador; o middleware nativo do Wolverine não substitui esse contrato.
 
 **Operação**
 
@@ -219,7 +220,7 @@ Decisão: [ADR 0053](docs/adr/0053-minio-object-storage.md). Contrato, chaves e 
 ## 4. Frontend em Blazor Server (.NET 10)
 
 1. **Modo Interativo Server:** Toda a interface administrativa (painel do cliente e backoffice) opera em modo Blazor Server com conexões SignalR estáveis.
-2. **Consumo de Dados Exclusivo via Web API:** O frontend consome todas as funcionalidades e dados da aplicação exclusivamente via clientes HTTP fortemente tipados (`HttpClient`) apontando para as rotas versionadas da Web API (`/api/v1/...`), tratando envelopes `Result<T>`. É expressamente proibida a injeção de `DbContext`, repositórios ou execução de migrações nos projetos de frontend. Também é proibido cliente AMQP/RabbitMQ, MassTransit, `IAmazonS3` ou URL pré-assinada de upload no `WebApp` e no `BackofficeApp`. Trabalho longo consulta status por `GET` na API; arquivo (logo, mídia, PDF) sobe e desce pela API.
+2. **Consumo de Dados Exclusivo via Web API:** O frontend consome todas as funcionalidades e dados da aplicação exclusivamente via clientes HTTP fortemente tipados (`HttpClient`) apontando para as rotas versionadas da Web API (`/api/v1/...`), tratando envelopes `Result<T>`. É expressamente proibida a injeção de `DbContext`, repositórios ou execução de migrações nos projetos de frontend. Também é proibido cliente AMQP/RabbitMQ, MassTransit, Wolverine, MediatR, `IAmazonS3` ou URL pré-assinada de upload no `WebApp` e no `BackofficeApp`. Trabalho longo consulta status por `GET` na API; arquivo (logo, mídia, PDF) sobe e desce pela API.
 3. **Isolamento de Marca (White-Label):**
 * O layout raiz deve renderizar dinamicamente o tema (cores primárias, secundárias, favicon e logo) a partir do estado do Tenant carregado na sessão.
 * Resolução de rotas respeitando domínios CNAME personalizados cadastrados no Tenant.
@@ -281,6 +282,6 @@ Antes de gerar qualquer linha de código de implementação, siga estritamente o
 * [ ] Todas as novas entidades e métodos possuem tags XML `<summary>`.
 * [ ] A rota foi versionada e descrita para o OpenAPI/Scalar.
 * [ ] A operação respeita o contexto do Tenant atual (`TenantDbContext`).
-* [ ] Efeito durável foi gravado na outbox na mesma transação; o handler HTTP não publica no RabbitMQ antes do `CommitAsync`. Payload sem segredo. Consumidor reusa o comando MediatR e a política de ack.
+* [ ] Efeito durável foi gravado na outbox na mesma transação; o handler HTTP não publica no RabbitMQ antes do `CommitAsync`. Payload sem segredo. Consumidor reusa o comando via `ICommandBus` e a política de ack.
 * [ ] Binário novo passou por `IObjectStore` (ou porta do módulo sobre ela), com chave validada por `ObjectKey` e erro `Storage.*` estável. Sem `varbinary` novo, sem SDK S3 fora de `BuildingBlocks.Infrastructure` e sem MinIO exposto ao browser.
 * [ ] Os documentos em `/docs` e eventuais ADRs foram devidamente atualizados.

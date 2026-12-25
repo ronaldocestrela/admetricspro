@@ -1,8 +1,8 @@
 using BuildingBlocks.Domain.Primitives;
 using Integrations.Application.Meta;
 using Integrations.Domain.Meta;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -11,7 +11,7 @@ namespace WebApi.Controllers.v1;
 [Microsoft.AspNetCore.Authorization.Authorize(AuthenticationSchemes = "Tenant")]
 [ApiController]
 [Route("api/v1/integrations/meta/media")]
-public sealed class MetaMediaController(ISender sender) : ControllerBase
+public sealed class MetaMediaController(ICommandBus sender) : ControllerBase
 {
     /// <summary>Envia imagem ou vídeo sem publicar ou ativar anúncios.</summary>
     /// <param name="workspaceId">Workspace.</param>
@@ -33,7 +33,7 @@ public sealed class MetaMediaController(ISender sender) : ControllerBase
             return StatusCode(413, Result.Failure(Error.Validation("Meta.MediaTooLarge", "Tamanho de mídia inválido.")));
         using var content = new MemoryStream((int)file.Length);
         await file.CopyToAsync(content, cancellationToken);
-        var result = await sender.Send(new UploadMetaMediaCommand(operationId, workspaceId, accountId, file.ContentType, Path.GetFileName(file.FileName), content.ToArray()), cancellationToken);
+        var result = await sender.SendAsync(new UploadMetaMediaCommand(operationId, workspaceId, accountId, file.ContentType, Path.GetFileName(file.FileName), content.ToArray()), cancellationToken);
         return Respond(result);
     }
 
@@ -48,7 +48,7 @@ public sealed class MetaMediaController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(Result<MetaMediaResult>), 200)]
     [ProducesResponseType(400)] [ProducesResponseType(401)] [ProducesResponseType(403)] [ProducesResponseType(404)]
     public async Task<IActionResult> Video(Guid operationId, [FromQuery] Guid workspaceId, [FromQuery] Guid accountId, CancellationToken cancellationToken) =>
-        Respond(await sender.Send(new GetMetaVideoStatusQuery(workspaceId, accountId, operationId), cancellationToken));
+        Respond(await sender.SendAsync(new GetMetaVideoStatusQuery(workspaceId, accountId, operationId), cancellationToken));
 
     private IActionResult Respond<T>(Result<T> result) => result.IsSuccess ? Ok(result) : StatusCode(result.Error.Type switch
     { ErrorType.Unauthorized => 401, ErrorType.Forbidden => 403, ErrorType.NotFound => 404, ErrorType.Conflict => 409, ErrorType.Validation => 422, _ => 502 }, result);

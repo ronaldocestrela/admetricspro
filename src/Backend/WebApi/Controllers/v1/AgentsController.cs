@@ -20,7 +20,6 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Application.Tenants.Queries.GetTenantAgentUsageCeilings;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -36,18 +35,18 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/agents")]
 public sealed class AgentsController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly IAgentsProposalDecisionAudit _decisionAudit;
     private readonly ITenantContextAccessor _tenants;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="AgentsController"/>.
     /// </summary>
-    /// <param name="sender">Mediador in-memory MediatR.</param>
+    /// <param name="sender">Mediador in-process ICommandBus.</param>
     /// <param name="decisionAudit">Auditoria da decisão humana, disparada pelo host após o commit.</param>
     /// <param name="tenants">Tenant resolvido no pipeline HTTP, usado para ler os tetos do plano.</param>
     public AgentsController(
-        ISender sender,
+        ICommandBus sender,
         IAgentsProposalDecisionAudit decisionAudit,
         ITenantContextAccessor tenants)
     {
@@ -72,7 +71,7 @@ public sealed class AgentsController : ControllerBase
         [FromQuery] Guid workspaceId,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetAgentsModuleStatusQuery(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(new GetAgentsModuleStatusQuery(workspaceId), cancellationToken);
         return Map(result);
     }
 
@@ -111,7 +110,7 @@ public sealed class AgentsController : ControllerBase
             return BadRequest(Result<ClientDossierDto>.Failure(channels.Error));
         }
 
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new UpsertClientDossierCommand(
                 workspaceId,
                 request.SiteUrl,
@@ -151,7 +150,7 @@ public sealed class AgentsController : ControllerBase
             return BadRequest(Result<ClientDossierDto>.Failure(AgentsErrors.WorkspaceRequired));
         }
 
-        var result = await _sender.Send(new GetClientDossierQuery(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(new GetClientDossierQuery(workspaceId), cancellationToken);
         return Map(result);
     }
 
@@ -191,13 +190,13 @@ public sealed class AgentsController : ControllerBase
             return BadRequest(Result<EnqueueAgentRunDto>.Failure(MessagingErrors.TenantRequired));
         }
 
-        var ceilings = await _sender.Send(new GetTenantAgentUsageCeilingsQuery(tenantId.Value), cancellationToken);
+        var ceilings = await _sender.SendAsync(new GetTenantAgentUsageCeilingsQuery(tenantId.Value), cancellationToken);
         if (ceilings.IsFailure)
         {
             return Map(Result<EnqueueAgentRunDto>.Failure(ceilings.Error));
         }
 
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new EnqueueAgentRunCommand(
                 request.WorkspaceId,
                 kind,
@@ -235,7 +234,7 @@ public sealed class AgentsController : ControllerBase
             return BadRequest(Result<IReadOnlyList<AgentRunDto>>.Failure(AgentsErrors.WorkspaceRequired));
         }
 
-        var result = await _sender.Send(new ListAgentRunsQuery(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(new ListAgentRunsQuery(workspaceId), cancellationToken);
         return Map(result);
     }
 
@@ -268,7 +267,7 @@ public sealed class AgentsController : ControllerBase
             return BadRequest(Result<AgentRunDto>.Failure(AgentsErrors.RunNotFound));
         }
 
-        var result = await _sender.Send(new GetAgentRunQuery(runId, workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(new GetAgentRunQuery(runId, workspaceId), cancellationToken);
         return Map(result);
     }
 
@@ -293,7 +292,7 @@ public sealed class AgentsController : ControllerBase
             return BadRequest(Result<IReadOnlyList<PendingAgentProposalDto>>.Failure(AgentsErrors.WorkspaceRequired));
         }
 
-        var result = await _sender.Send(new ListPendingAgentProposalsQuery(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(new ListPendingAgentProposalsQuery(workspaceId), cancellationToken);
         return Map(result);
     }
 
@@ -328,7 +327,7 @@ public sealed class AgentsController : ControllerBase
             return BadRequest(Result<CurrentApprovedProposalDto>.Failure(AgentsErrors.ProposalInvalid));
         }
 
-        var result = await _sender.Send(new GetCurrentApprovedProposalQuery(workspaceId, kind), cancellationToken);
+        var result = await _sender.SendAsync(new GetCurrentApprovedProposalQuery(workspaceId, kind), cancellationToken);
         return Map(result);
     }
 
@@ -353,7 +352,7 @@ public sealed class AgentsController : ControllerBase
             return BadRequest(Result<AgentHandoffsDto>.Failure(AgentsErrors.WorkspaceRequired));
         }
 
-        var result = await _sender.Send(new GetAgentHandoffsQuery(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(new GetAgentHandoffsQuery(workspaceId), cancellationToken);
         return Map(result);
     }
 
@@ -415,7 +414,7 @@ public sealed class AgentsController : ControllerBase
             return BadRequest(Result<AgentProposalDecisionDto>.Failure(AgentsErrors.WorkspaceRequired));
         }
 
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new DecideAgentProposalCommand(proposalId, workspaceId, decision, comment),
             cancellationToken);
         if (result.IsSuccess)

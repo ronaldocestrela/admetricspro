@@ -1,17 +1,18 @@
+using BuildingBlocks.Application.Behaviors;
 using BuildingBlocks.Application.Security;
-using MediatR;
 using Microsoft.Extensions.Logging;
+using BuildingBlocks.Application.Messaging;
 
 namespace Master.Application.Auditing;
 
 /// <summary>
-/// Pipeline Behavior do MediatR que intercepta requisições de comandos e consultas no Catálogo Master.
+/// Pipeline que intercepta requisições de comandos e consultas no Catálogo Master.
 /// Sempre que uma operação é executada sob Shadow Mode (<see cref="IImpersonationContext.IsImpersonated"/> == true),
 /// grava automaticamente um evento na trilha de auditoria global imutável com a tag 'performed_by_superadmin'.
 /// </summary>
 /// <typeparam name="TRequest">Tipo da requisição de comando ou consulta.</typeparam>
 /// <typeparam name="TResponse">Tipo do retorno.</typeparam>
-public sealed class AuditImpersonationBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+public sealed class AuditImpersonationBehavior<TRequest, TResponse> : ICommandPipelineBehavior<TRequest, TResponse>
     where TRequest : notnull
 {
     private readonly IImpersonationContext _impersonationContext;
@@ -37,7 +38,7 @@ public sealed class AuditImpersonationBehavior<TRequest, TResponse> : IPipelineB
     /// <inheritdoc />
     public async Task<TResponse> Handle(
         TRequest request,
-        RequestHandlerDelegate<TResponse> next,
+        CommandPipelineDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
         var response = await next(cancellationToken);

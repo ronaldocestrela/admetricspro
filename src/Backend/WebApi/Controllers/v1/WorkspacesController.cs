@@ -1,5 +1,4 @@
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Tenants.Application.Workspaces.Commands.CreateWorkspace;
@@ -9,6 +8,7 @@ using Tenants.Application.Workspaces.DTOs;
 using Tenants.Application.Workspaces.Queries.GetWorkspaceById;
 using Tenants.Application.Workspaces.Queries.GetWorkspaces;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -20,7 +20,7 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/[controller]")]
 public sealed class WorkspacesController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly BuildingBlocks.Application.Security.ICurrentUserContext _user;
 
     /// <summary>
@@ -28,7 +28,7 @@ public sealed class WorkspacesController : ControllerBase
     /// </summary>
     /// <param name="user">Usuário autenticado para consultar sua carteira.</param>
     /// <param name="sender">Mediador in-memory de comandos e consultas.</param>
-    public WorkspacesController(ISender sender, BuildingBlocks.Application.Security.ICurrentUserContext user)
+    public WorkspacesController(ICommandBus sender, BuildingBlocks.Application.Security.ICurrentUserContext user)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         _user = user;
@@ -62,7 +62,7 @@ public sealed class WorkspacesController : ControllerBase
             request.MonthlyAdSpendBudget,
             request.Segment);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -91,7 +91,7 @@ public sealed class WorkspacesController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new Tenants.Application.Squads.Queries.GetUserAccessibleWorkspaces.GetUserAccessibleWorkspacesQuery(_user.UserId ?? Guid.Empty);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
         if (result.IsFailure) return StatusCode(result.Error.Type == ErrorType.Unauthorized ? 401 : 403, result);
         return Ok(Result<IReadOnlyList<WorkspaceDto>>.Success(result.Value.Where(w => !activeOnly.HasValue || w.IsActive == activeOnly.Value).ToArray()));
     }
@@ -111,7 +111,7 @@ public sealed class WorkspacesController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new GetWorkspaceByIdQuery(id);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -152,7 +152,7 @@ public sealed class WorkspacesController : ControllerBase
             request.MonthlyAdSpendBudget,
             request.Segment);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -182,7 +182,7 @@ public sealed class WorkspacesController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var command = new ToggleWorkspaceStatusCommand(id);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {

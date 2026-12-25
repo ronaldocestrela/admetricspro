@@ -6,12 +6,12 @@ using Analytics.Application.Taxonomy.Queries.BatchClassifyTaxonomy;
 using Analytics.Application.Taxonomy.Queries.ClassifyTaxonomy;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using WebApi.Controllers.v1;
 using WebApi.Models;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Analytics;
 
@@ -20,7 +20,7 @@ namespace UnitTests.Backend.Analytics;
 /// </summary>
 public sealed class AnalyticsControllerTests
 {
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly AnalyticsController _controller;
 
     /// <summary>
@@ -41,7 +41,7 @@ public sealed class AnalyticsControllerTests
         var date = new DateTime(2026, 9, 15, 0, 0, 0, DateTimeKind.Utc);
         var dto = new CurrencyConversionDto(100m, 545m, "USD", "BRL", 5.45m, date, DateTime.UtcNow);
 
-        _sender.Send(Arg.Any<ConvertCurrencyQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ConvertCurrencyQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<CurrencyConversionDto>.Success(dto));
 
         // Act
@@ -62,7 +62,7 @@ public sealed class AnalyticsControllerTests
     public async Task ConvertCurrency_WhenFailure_ShouldReturnBadRequest()
     {
         // Arrange
-        _sender.Send(Arg.Any<ConvertCurrencyQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ConvertCurrencyQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<CurrencyConversionDto>.Failure(Error.Validation("Currency.Invalid", "Moeda inválida.")));
 
         // Act
@@ -101,7 +101,7 @@ public sealed class AnalyticsControllerTests
             new CurrencyConversionDto(100m, 545m, "USD", "BRL", 5.45m, DateTime.UtcNow.Date, DateTime.UtcNow)
         };
 
-        _sender.Send(Arg.Any<ConvertCurrencyBatchQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ConvertCurrencyBatchQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<IReadOnlyList<CurrencyConversionDto>>.Success(dtos));
 
         // Act
@@ -142,7 +142,7 @@ public sealed class AnalyticsControllerTests
             CreativeType: "Video",
             Tags: new[] { "Top", "Broad", "Video" });
 
-        _sender.Send(Arg.Any<ClassifyTaxonomyQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ClassifyTaxonomyQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<TaxonomyClassificationDto>.Success(dto));
 
         // Act
@@ -170,7 +170,7 @@ public sealed class AnalyticsControllerTests
             new TaxonomyClassificationDto("ref-2", "[BOF] Remarketing 7D", null, null, "Bottom", "Unknown", "Unknown", new[] { "Bottom" })
         };
 
-        _sender.Send(Arg.Any<BatchClassifyTaxonomyQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<BatchClassifyTaxonomyQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<IReadOnlyList<TaxonomyClassificationDto>>.Success(dtos));
 
         // Act

@@ -24,7 +24,7 @@ public sealed record IntegrationResultDisposition
     public DateTimeOffset? NextAttemptAtUtc { get; }
 
     /// <summary>
-    /// Calcula a disposição a partir do resultado do handler MediatR.
+    /// Calcula a disposição a partir do resultado do handler do ICommandBus.
     /// </summary>
     /// <param name="result">Resultado do comando já executado.</param>
     /// <param name="alreadyInInbox">Indica se o <c>EventId</c> já foi processado por este consumidor.</param>

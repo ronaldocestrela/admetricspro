@@ -1,8 +1,9 @@
 using System.Reflection;
 using BuildingBlocks.Application.Behaviors;
+using BuildingBlocks.Application.Messaging;
 using FluentValidation;
-using MediatR;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace BuildingBlocks.Application.DependencyInjection;
 
@@ -12,7 +13,7 @@ namespace BuildingBlocks.Application.DependencyInjection;
 public static class MessagingServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers MediatR, FluentValidation validators, and pipeline behaviors from the specified assemblies.
+    /// Registers FluentValidation validators and the Result pipeline behaviors from the specified assemblies.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="assemblies">The assemblies to scan for handlers, validators, and notifications.</param>
@@ -28,15 +29,20 @@ public static class MessagingServiceCollectionExtensions
             : [Assembly.GetCallingAssembly()];
 
         services.AddLogging();
-
-        services.AddMediatR(cfg =>
-        {
-            cfg.RegisterServicesFromAssemblies(targetAssemblies);
-            cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
-        });
-
         services.AddValidatorsFromAssemblies(targetAssemblies, includeInternalTypes: true);
+        services.AddTransient(typeof(ICommandPipelineBehavior<,>), typeof(ValidationBehavior<,>));
+        services.TryAddCommandBus();
 
         return services;
+    }
+
+    /// <summary>
+    /// Registers the in-process command bus when an <see cref="ICommandInvoker"/> is already available.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    public static void TryAddCommandBus(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddScoped<ICommandBus, CommandBus>();
     }
 }

@@ -9,7 +9,6 @@ using Agents.Domain.Usage;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 
 namespace Agents.Application.Runs.Commands.EnqueueAgentRun;
 
@@ -26,7 +25,7 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
     private readonly IAgentUsageLedgerRepository _ledger;
     private readonly ITenantContextAccessor _tenants;
     private readonly IMessagingFeatureGate _messaging;
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly TimeProvider _clock;
     private readonly IAgentsFeaturePolicy _features;
 
@@ -51,7 +50,7 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
         IAgentUsageLedgerRepository ledger,
         ITenantContextAccessor tenants,
         IMessagingFeatureGate messaging,
-        ISender sender,
+        ICommandBus sender,
         TimeProvider clock,
         IAgentsFeaturePolicy features)
     {
@@ -182,7 +181,7 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
             return Result<EnqueueAgentRunDto>.Success(ToDto(queued.Value));
         }
 
-        var executed = await _sender.Send(new ExecuteAgentRunCommand(queued.Value.Id), cancellationToken);
+        var executed = await _sender.SendAsync(new ExecuteAgentRunCommand(queued.Value.Id), cancellationToken);
         if (executed.IsFailure)
         {
             return Result<EnqueueAgentRunDto>.Failure(executed.Error);

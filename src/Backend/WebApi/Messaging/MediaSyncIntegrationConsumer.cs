@@ -67,8 +67,8 @@ public sealed class MediaSyncIntegrationConsumer(
         var connectedAdAccountId = envelope.Payload.GetProperty("connectedAdAccountId").GetGuid();
         var platform = envelope.Payload.GetProperty("platform").GetString() ?? string.Empty;
 
-        var sender = services.GetRequiredService<MediatR.ISender>();
-        var accounts = await sender.Send(new GetConnectedAdAccountsQuery(workspaceId), context.CancellationToken);
+        var sender = services.GetRequiredService<ICommandBus>();
+        var accounts = await sender.SendAsync(new GetConnectedAdAccountsQuery(workspaceId), context.CancellationToken);
         if (accounts.IsFailure)
         {
             var disposition = IntegrationResultDisposition.ForResult(accounts, alreadyInInbox: false);

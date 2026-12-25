@@ -2,8 +2,8 @@ using BuildingBlocks.Application.Integrations;
 using BuildingBlocks.Domain.Primitives;
 using Integrations.Application.Meta;
 using Integrations.Domain.Meta;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -12,7 +12,7 @@ namespace WebApi.Controllers.v1;
 [Microsoft.AspNetCore.Authorization.Authorize(AuthenticationSchemes = "Tenant")]
 [ApiController]
 [Route("api/v1/integrations/meta/ad-accounts")]
-public sealed class MetaAdAccountsController(ISender sender) : ControllerBase
+public sealed class MetaAdAccountsController(ICommandBus sender) : ControllerBase
 {
     /// <summary>Lista contas acessíveis pela autorização Meta do workspace.</summary>
     /// <param name="workspaceId">Workspace autorizado.</param>
@@ -26,7 +26,7 @@ public sealed class MetaAdAccountsController(ISender sender) : ControllerBase
     [ProducesResponseType(403)]
     [ProducesResponseType(404)]
     public async Task<IActionResult> Get([FromQuery] Guid workspaceId, CancellationToken cancellationToken) =>
-        Respond(await sender.Send(new GetMetaAdAccountsQuery(workspaceId), cancellationToken));
+        Respond(await sender.SendAsync(new GetMetaAdAccountsQuery(workspaceId), cancellationToken));
 
     /// <summary>Vincula contas cuja autorização é confirmada novamente na Meta.</summary>
     /// <param name="request">Workspace e IDs externos selecionados.</param>
@@ -41,7 +41,7 @@ public sealed class MetaAdAccountsController(ISender sender) : ControllerBase
     [ProducesResponseType(404)]
     [ProducesResponseType(422)]
     public async Task<IActionResult> Select([FromBody] SelectMetaAdAccountsCommand request, CancellationToken cancellationToken) =>
-        Respond(await sender.Send(request, cancellationToken));
+        Respond(await sender.SendAsync(request, cancellationToken));
 
     /// <summary>Desvincula uma conta local sem revogar permissões de outros workspaces.</summary>
     /// <param name="accountId">ID interno do vínculo.</param>
@@ -57,7 +57,7 @@ public sealed class MetaAdAccountsController(ISender sender) : ControllerBase
     [ProducesResponseType(404)]
     public async Task<IActionResult> Disconnect(Guid accountId, [FromQuery] Guid workspaceId, CancellationToken cancellationToken)
     {
-        var result = await sender.Send(new DisconnectMetaAccountsCommand(workspaceId, accountId), cancellationToken);
+        var result = await sender.SendAsync(new DisconnectMetaAccountsCommand(workspaceId, accountId), cancellationToken);
         return result.IsSuccess ? Ok(result) : StatusCode(Status(result.Error), result);
     }
 

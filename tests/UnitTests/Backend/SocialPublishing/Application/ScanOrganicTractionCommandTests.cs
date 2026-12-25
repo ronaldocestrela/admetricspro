@@ -2,7 +2,6 @@ using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Infrastructure.MultiTenancy;
 using FluentAssertions;
-using MediatR;
 using NSubstitute;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Insights;
@@ -13,6 +12,7 @@ using SocialPublishing.Domain;
 using SocialPublishing.Domain.Connections;
 using SocialPublishing.Domain.Traction;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.SocialPublishing.Application;
 
@@ -40,7 +40,7 @@ public sealed class ScanOrganicTractionCommandTests
         result.Value.SuggestionsCreated.Should().Be(1);
         host.SuggestionRepository.AllSuggestions.Should().ContainSingle(s => s.Status == PaidBoostSuggestionStatus.Open);
         await host.UnitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
-        await host.Publisher.Received(1).Publish(
+        await host.Publisher.Received(1).PublishAsync(
             Arg.Is<OrganicTractionDetectedNotification>(n =>
                 n.TenantId == TenantId &&
                 n.OrganicPostId == hitPostId &&
@@ -63,7 +63,7 @@ public sealed class ScanOrganicTractionCommandTests
 
         var act = () => host.Handler.Handle(new ScanOrganicTractionCommand(), CancellationToken.None);
         await act.Should().ThrowAsync<InvalidOperationException>();
-        await host.Publisher.DidNotReceive().Publish(
+        await host.Publisher.DidNotReceive().PublishAsync(
             Arg.Any<OrganicTractionDetectedNotification>(),
             Arg.Any<CancellationToken>());
     }
@@ -84,7 +84,7 @@ public sealed class ScanOrganicTractionCommandTests
         result.IsSuccess.Should().BeTrue();
         result.Value.SuggestionsCreated.Should().Be(0);
         host.SuggestionRepository.AllSuggestions.Should().BeEmpty();
-        await host.Publisher.DidNotReceive().Publish(
+        await host.Publisher.DidNotReceive().PublishAsync(
             Arg.Any<OrganicTractionDetectedNotification>(),
             Arg.Any<CancellationToken>());
     }
@@ -209,7 +209,7 @@ public sealed class ScanOrganicTractionCommandTests
                 .Returns(Result<string>.Success("token"));
             UnitOfWork = Substitute.For<ISocialPublishingUnitOfWork>();
             UnitOfWork.CommitAsync(Arg.Any<CancellationToken>()).Returns(1);
-            Publisher = Substitute.For<IPublisher>();
+            Publisher = Substitute.For<IEventPublisher>();
             Clock = Substitute.For<TimeProvider>();
             Clock.GetUtcNow().Returns(new DateTimeOffset(FixedUtc));
             WorkspaceId = Guid.NewGuid();
@@ -235,7 +235,7 @@ public sealed class ScanOrganicTractionCommandTests
         public IOrganicInsightsReader InsightsReader { get; }
         public IOrganicTokenProtector TokenProtector { get; }
         public ISocialPublishingUnitOfWork UnitOfWork { get; }
-        public IPublisher Publisher { get; }
+        public IEventPublisher Publisher { get; }
         public TimeProvider Clock { get; }
         public ScanOrganicTractionCommandHandler Handler { get; }
     }

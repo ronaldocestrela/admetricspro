@@ -1,7 +1,6 @@
 using BuildingBlocks.Application.Security;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Tenants;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Tenants.Application.Audit.DTOs;
@@ -11,6 +10,7 @@ using Tenants.Application.Rbac.Queries.GetTenantRbacMatrix;
 using Tenants.Application.Rbac.Queries.GetTenantUserPermissions;
 using Tenants.Application.Users.Commands.ChangeTenantUserRole;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -21,7 +21,7 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/tenants")]
 public sealed class TenantRbacController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly ICurrentUserContext _currentUserContext;
 
     /// <summary>
@@ -30,7 +30,7 @@ public sealed class TenantRbacController : ControllerBase
     /// <param name="sender">Mediador in-memory para envio de comandos e consultas.</param>
     /// <param name="currentUserContext">Provedor contextual do usuário autenticado.</param>
     public TenantRbacController(
-        ISender sender,
+        ICommandBus sender,
         ICurrentUserContext currentUserContext)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
@@ -48,7 +48,7 @@ public sealed class TenantRbacController : ControllerBase
     public async Task<ActionResult<Result<TenantRbacMatrixDto>>> GetRbacMatrix(
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetTenantRbacMatrixQuery(), cancellationToken);
+        var result = await _sender.SendAsync(new GetTenantRbacMatrixQuery(), cancellationToken);
         return Ok(result);
     }
 
@@ -66,7 +66,7 @@ public sealed class TenantRbacController : ControllerBase
         [FromRoute] Guid id,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetTenantUserPermissionsQuery(id), cancellationToken);
+        var result = await _sender.SendAsync(new GetTenantUserPermissionsQuery(id), cancellationToken);
 
         if (result.IsFailure)
         {
@@ -114,7 +114,7 @@ public sealed class TenantRbacController : ControllerBase
             operatorEmail,
             ipAddress);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -152,7 +152,7 @@ public sealed class TenantRbacController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new GetTenantAuditLogsQuery(userId, action, fromUtc, toUtc, page, pageSize);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
         return Ok(result);
     }
 }

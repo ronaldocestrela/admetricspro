@@ -267,7 +267,7 @@ Este subsistema gerencia a extração, identificação e propagação do inquili
 
 ## 10. Mensageria In-Memory & Pipeline de Validação (`BuildingBlocks.Application.Messaging` / `Behaviors`)
 
-O AdMetricsPro implementa comunicação inter-módulos desacoplada através do mediador in-memory MediatR, reforçando o isolamento do monólito modular e a regra estrita de não lançar exceções para fluxos de negócio e validação.
+O AdMetricsPro implementa comunicação inter-módulos desacoplada através do mediador in-process Wolverine, atrás de `ICommandBus` e `IEventPublisher` ([ADR 0056](../adr/0056-wolverine-in-process-mediator.md)), reforçando o isolamento do monólito modular e a regra estrita de não lançar exceções para fluxos de negócio e validação.
 
 ### 10.1 Contratos CQRS Tipados (`BuildingBlocks.Application.Messaging`)
 - **`ICommand`**: Comando assíncrono sem payload que retorna obrigatoriamente `Result`.
@@ -276,11 +276,11 @@ O AdMetricsPro implementa comunicação inter-módulos desacoplada através do m
 - **`ICommandHandler<TCommand, TResponse>`**: Manipulador de comando retornando `Result<TResponse>`.
 - **`IQuery<TResponse>`**: Consulta que retorna obrigatoriamente `Result<TResponse>`.
 - **`IQueryHandler<TQuery, TResponse>`**: Manipulador de consulta retornando `Result<TResponse>`.
-- **`DomainEventNotification<TDomainEvent>`**: Envelope que encapsula `IDomainEvent` em uma `INotification` do MediatR.
-- **`IDomainEventHandler<TDomainEvent>`**: Manipulador de eventos de domínio in-memory desacoplado.
+- **`DomainEventNotification<TDomainEvent>`**: Envelope que encapsula `IDomainEvent` para publicação in-process via `IEventPublisher`.
+- **`IDomainEventHandler<TDomainEvent>`**: Manipulador de eventos de domínio in-process; o método `Handle(DomainEventNotification<T>)` é descoberto pelo Wolverine.
 
 ### 10.2 Pipeline Behavior de Validação (`ValidationBehavior<TRequest, TResponse>`)
-- Intercepta requisições MediatR e executa todos os validadores `IValidator<TRequest>` do `FluentValidation` registrados.
+- Intercepta comandos e consultas no `ICommandBus` e executa todos os validadores `IValidator<TRequest>` do `FluentValidation` registrados.
 - **Zero Exceções**: Em caso de violação de regra, o pipeline é abortado imediatamente e convertido em envelopes de erro tipados:
   - Para `ICommand`: Retorna `Result.Failure(ValidationError)`.
   - Para `ICommand<TResponse>` ou `IQuery<TResponse>`: Constrói dinamicamente `Result<TResponse>.Failure(ValidationError)` utilizando instanciadores compilados e cacheados em memória para alta performance.

@@ -2,8 +2,8 @@ using Agents.Application.Abstractions;
 using Analytics.Application.Abstractions;
 using Master.Application.Abstractions;
 using Master.Application.Tenants.Queries.GetTenants;
-using MediatR;
 using SocialPublishing.Application.Abstractions;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Background;
 
@@ -52,13 +52,13 @@ public sealed class SocialPublishingTenantMigrationHostedService : IHostedServic
         _logger.LogInformation("Iniciando migrações operacionais, sociais, analytics e agents para tenants ativos...");
 
         using var scope = _serviceProvider.CreateScope();
-        var sender = scope.ServiceProvider.GetRequiredService<ISender>();
+        var sender = scope.ServiceProvider.GetRequiredService<ICommandBus>();
         var operationalMigrator = scope.ServiceProvider.GetRequiredService<ITenantOperationalSchemaMigrator>();
         var migrator = scope.ServiceProvider.GetRequiredService<ISocialPublishingSchemaMigrator>();
         var analyticsMigrator = scope.ServiceProvider.GetRequiredService<IAnalyticsSchemaMigrator>();
         var agentsMigrator = scope.ServiceProvider.GetRequiredService<IAgentsSchemaMigrator>();
 
-        var tenantsResult = await sender.Send(new GetTenantsQuery(), cancellationToken);
+        var tenantsResult = await sender.SendAsync(new GetTenantsQuery(), cancellationToken);
         if (tenantsResult.IsFailure)
         {
             _logger.LogError(

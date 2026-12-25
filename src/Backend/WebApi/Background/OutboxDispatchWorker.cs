@@ -13,7 +13,6 @@ using Master.Application.FeatureFlags.Services;
 using Master.Application.Tenants.Queries.GetTenants;
 using Master.Domain.FeatureFlags;
 using Master.Domain.Tenants;
-using MediatR;
 using Microsoft.Extensions.Options;
 using System.Text.Json;
 using WebApi.Configuration;
@@ -122,13 +121,13 @@ public sealed class OutboxDispatchWorker(
 
         var masterOutbox = catalog.GetRequiredService<MasterOutboxDispatchStore>();
         var publisher = catalog.GetRequiredService<IIntegrationEventPublisher>();
-        var catalogSender = catalog.GetRequiredService<ISender>();
+        var catalogSender = catalog.GetRequiredService<ICommandBus>();
 
         await masterOutbox.ReclaimStaleAsync(utcNow, dispatch.InProgressTimeout, cancellationToken);
         await DrainStoreAsync(masterOutbox, publisher, catalogSender, agentsDispatchKilled, utcNow, cancellationToken);
 
         var sender = catalogSender;
-        var tenants = await sender.Send(new GetTenantsQuery(), cancellationToken);
+        var tenants = await sender.SendAsync(new GetTenantsQuery(), cancellationToken);
         if (tenants.IsFailure)
         {
             logger.LogWarning("Catálogo de tenants indisponível para despacho: {Code}", tenants.Error.Code);
@@ -172,7 +171,7 @@ public sealed class OutboxDispatchWorker(
             TenantContext.Create(tenantId, subdomain, TenantResolutionSource.None);
 
         var tenantOutbox = tenantScope.ServiceProvider.GetRequiredService<IIntegrationOutboxStore>();
-        var tenantSender = tenantScope.ServiceProvider.GetRequiredService<ISender>();
+        var tenantSender = tenantScope.ServiceProvider.GetRequiredService<ICommandBus>();
         await tenantOutbox.ReclaimStaleAsync(utcNow, dispatchOptions.Value.InProgressTimeout, cancellationToken);
         await DrainTenantStoreAsync(
             tenantOutbox,
@@ -186,7 +185,7 @@ public sealed class OutboxDispatchWorker(
     private async Task DrainStoreAsync(
         MasterOutboxDispatchStore store,
         IIntegrationEventPublisher publisher,
-        ISender sender,
+        ICommandBus sender,
         bool agentsDispatchKilled,
         DateTime utcNow,
         CancellationToken cancellationToken)
@@ -210,7 +209,7 @@ public sealed class OutboxDispatchWorker(
     private async Task DrainTenantStoreAsync(
         IIntegrationOutboxStore store,
         IIntegrationEventPublisher publisher,
-        ISender sender,
+        ICommandBus sender,
         bool agentsDispatchKilled,
         DateTime utcNow,
         CancellationToken cancellationToken)
@@ -234,7 +233,7 @@ public sealed class OutboxDispatchWorker(
     private async Task<bool> TryPublishLineAsync(
         object storeToken,
         IIntegrationEventPublisher publisher,
-        ISender sender,
+        ICommandBus sender,
         bool agentsDispatchKilled,
         IntegrationOutboxMessage line,
         DateTime utcNow,
@@ -276,7 +275,7 @@ public sealed class OutboxDispatchWorker(
     }
 
     private async Task<bool> FailAgentRunWithoutPublishingAsync(
-        ISender sender,
+        ICommandBus sender,
         IntegrationOutboxMessage line,
         DateTime utcNow,
         CancellationToken cancellationToken,
@@ -294,7 +293,7 @@ public sealed class OutboxDispatchWorker(
             return false;
         }
 
-        var execute = await sender.Send(new ExecuteAgentRunCommand(runId), cancellationToken);
+        var execute = await sender.SendAsync(new ExecuteAgentRunCommand(runId), cancellationToken);
         if (execute.IsFailure && execute.Error is ITransientIntegrationFailure)
         {
             if (line.Requeue(utcNow.AddSeconds(30), execute.Error.Code, utcNow).IsSuccess)

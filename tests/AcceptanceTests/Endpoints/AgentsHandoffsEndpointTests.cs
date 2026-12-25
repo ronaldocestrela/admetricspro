@@ -178,7 +178,7 @@ public sealed class AgentsHandoffsEndpointTests : IClassFixture<WebApplicationFa
             {
                 services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(_ =>
                     new TestPermissionEvaluator(allowRead));
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddSingleton(handoffs);
                 services.AddScoped<IAgentHandoffRepository>(_ => handoffs);
             });

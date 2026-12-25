@@ -15,7 +15,6 @@ using BuildingBlocks.Domain.Messaging;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Infrastructure.MultiTenancy;
 using FluentAssertions;
-using MediatR;
 using NSubstitute;
 using Xunit;
 
@@ -37,7 +36,7 @@ public sealed class EnqueueAgentRunCommandTests
     private readonly InMemoryAgentUsageLedgerRepository _ledger = new();
     private readonly ITenantContextAccessor _tenants = Substitute.For<ITenantContextAccessor>();
     private readonly IMessagingFeatureGate _messaging = Substitute.For<IMessagingFeatureGate>();
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly TimeProvider _clock = new FrozenTimeProvider(new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero));
     private readonly StubAgentsFeaturePolicy _features = new();
 
@@ -73,7 +72,7 @@ public sealed class EnqueueAgentRunCommandTests
     {
         await SeedDossierAsync();
         _messaging.IsEnabled.Returns(false);
-        _sender.Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 var command = call.Arg<ExecuteAgentRunCommand>();
@@ -88,7 +87,7 @@ public sealed class EnqueueAgentRunCommandTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Status.Should().Be(AgentRunStatus.Succeeded);
-        await _sender.Received(1).Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
+        await _sender.Received(1).SendAsync(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
         _committer.Commits.Should().ContainSingle();
     }
 
@@ -105,7 +104,7 @@ public sealed class EnqueueAgentRunCommandTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Status.Should().Be(AgentRunStatus.Queued);
-        await _sender.DidNotReceive().Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
+        await _sender.DidNotReceive().SendAsync(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -121,7 +120,7 @@ public sealed class EnqueueAgentRunCommandTests
         await handler.Handle(ValidCommand(), CancellationToken.None);
         await handler.Handle(ValidCommand(), CancellationToken.None);
 
-        await _sender.DidNotReceive().Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
+        await _sender.DidNotReceive().SendAsync(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -458,7 +457,7 @@ public sealed class EnqueueAgentRunCommandTests
         result.Error.Should().BeOfType<AgentRunInProgressError>().Which.RunId.Should().Be(winner.Id);
         committer.Calls.Should().Be(1);
         _runs.All.Should().ContainSingle(run => run.Id == winner.Id);
-        await _sender.DidNotReceive().Send(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
+        await _sender.DidNotReceive().SendAsync(Arg.Any<ExecuteAgentRunCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>

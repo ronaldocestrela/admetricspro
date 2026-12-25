@@ -5,7 +5,6 @@ using Integrations.Application.Jobs.Commands.AcceptBulkCampaignOperation;
 using Integrations.Application.Campaigns.Commands.SyncCampaignHierarchy;
 using Integrations.Application.Campaigns.DTOs;
 using Integrations.Application.Campaigns.Queries.GetCampaignHierarchy;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models;
@@ -21,7 +20,7 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/integrations/[controller]")]
 public sealed class CampaignsController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly IMessagingFeatureGate _messagingFeatureGate;
 
     /// <summary>
@@ -29,7 +28,7 @@ public sealed class CampaignsController : ControllerBase
     /// </summary>
     /// <param name="sender">Mediador in-memory.</param>
     /// <param name="messagingFeatureGate">Feature flag de mensageria durável.</param>
-    public CampaignsController(ISender sender, IMessagingFeatureGate messagingFeatureGate)
+    public CampaignsController(ICommandBus sender, IMessagingFeatureGate messagingFeatureGate)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         _messagingFeatureGate = messagingFeatureGate ?? throw new ArgumentNullException(nameof(messagingFeatureGate));
@@ -62,7 +61,7 @@ public sealed class CampaignsController : ControllerBase
             request.ConnectedAdAccountId,
             request.Platform);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -106,7 +105,7 @@ public sealed class CampaignsController : ControllerBase
             platform,
             status);
 
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -148,7 +147,7 @@ public sealed class CampaignsController : ControllerBase
 
         if (_messagingFeatureGate.IsEnabled && operations.Count > 5)
         {
-            var accept = await _sender.Send(
+            var accept = await _sender.SendAsync(
                 new AcceptBulkCampaignOperationCommand(request.WorkspaceId, operations),
                 cancellationToken);
 
@@ -156,7 +155,7 @@ public sealed class CampaignsController : ControllerBase
         }
 
         var command = new BulkCampaignOperationCommand(request.WorkspaceId, operations);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {

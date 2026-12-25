@@ -4,7 +4,7 @@ using BuildingBlocks.Domain.Primitives;
 namespace BuildingBlocks.Messaging.Consumers;
 
 /// <summary>
-/// Resultado do despacho MediatR no consumidor, incluindo a política de ack.
+/// Resultado do despacho do ICommandBus no consumidor, incluindo a política de ack.
 /// </summary>
 public sealed record IntegrationConsumerDispatchResult
 {
@@ -15,7 +15,7 @@ public sealed record IntegrationConsumerDispatchResult
     }
 
     /// <summary>
-    /// Obtém o resultado do comando MediatR.
+    /// Obtém o resultado do comando ICommandBus.
     /// </summary>
     public Result Result { get; }
 

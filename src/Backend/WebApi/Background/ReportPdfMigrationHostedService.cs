@@ -3,10 +3,10 @@ using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Infrastructure.MultiTenancy;
 using BuildingBlocks.Infrastructure.Storage;
 using Master.Application.Tenants.Queries.GetTenants;
-using MediatR;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Background;
 
@@ -52,8 +52,8 @@ public sealed class ReportPdfMigrationHostedService : IHostedService
         try
         {
             using var catalogScope = _scopeFactory.CreateScope();
-            var sender = catalogScope.ServiceProvider.GetRequiredService<ISender>();
-            var tenants = await sender.Send(new GetTenantsQuery(), cancellationToken);
+            var sender = catalogScope.ServiceProvider.GetRequiredService<ICommandBus>();
+            var tenants = await sender.SendAsync(new GetTenantsQuery(), cancellationToken);
             if (tenants.IsFailure)
             {
                 _logger.LogError(

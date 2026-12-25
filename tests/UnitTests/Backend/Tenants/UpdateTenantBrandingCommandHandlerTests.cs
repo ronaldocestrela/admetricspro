@@ -3,7 +3,6 @@ using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Tenants;
 using FluentAssertions;
-using MediatR;
 using NSubstitute;
 using Tenants.Application.Branding;
 using Tenants.Application.Branding.Commands.UpdateTenantBranding;
@@ -23,7 +22,7 @@ public sealed class UpdateTenantBrandingCommandHandlerTests
     private readonly ITenantBrandPublicUrlResolver _urlResolver = Substitute.For<ITenantBrandPublicUrlResolver>();
     private readonly ITenantUnitOfWork _unitOfWork = Substitute.For<ITenantUnitOfWork>();
     private readonly ITenantContextAccessor _tenantContextAccessor = Substitute.For<ITenantContextAccessor>();
-    private readonly IPublisher _publisher = Substitute.For<IPublisher>();
+    private readonly IEventPublisher _publisher = Substitute.For<IEventPublisher>();
     private readonly UpdateTenantBrandingCommandHandler _handler;
     private readonly Guid _tenantId = Guid.NewGuid();
 

@@ -3,12 +3,12 @@ using Analytics.Application.Copilot.DTOs;
 using Analytics.Application.Copilot.Queries.GetDailyDiagnostic;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using WebApi.Controllers.v1;
 using WebApi.Models;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Analytics.Copilot;
 
@@ -17,7 +17,7 @@ namespace UnitTests.Backend.Analytics.Copilot;
 /// </summary>
 public sealed class CopilotControllerTests
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly CopilotController _controller;
 
     /// <summary>
@@ -25,7 +25,7 @@ public sealed class CopilotControllerTests
     /// </summary>
     public CopilotControllerTests()
     {
-        _sender = Substitute.For<ISender>();
+        _sender = Substitute.For<ICommandBus>();
         _controller = new CopilotController(_sender);
     }
 
@@ -51,7 +51,7 @@ public sealed class CopilotControllerTests
             HighAnomaliesCount: 0
         );
 
-        _sender.Send(Arg.Any<GetDailyDiagnosticQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetDailyDiagnosticQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<DailyDiagnosticReportDto>.Success(reportDto));
 
         // Act
@@ -74,7 +74,7 @@ public sealed class CopilotControllerTests
     {
         // Arrange
         var workspaceId = Guid.NewGuid();
-        _sender.Send(Arg.Any<GetDailyDiagnosticQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetDailyDiagnosticQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<DailyDiagnosticReportDto>.Failure(Error.Validation("Copilot.Error", "Falha de validação")));
 
         // Act
@@ -109,7 +109,7 @@ public sealed class CopilotControllerTests
             ExecutedAtUtc: DateTime.UtcNow
         );
 
-        _sender.Send(Arg.Any<ExecuteCopilotRecommendationCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ExecuteCopilotRecommendationCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<ExecuteCopilotActionResultDto>.Success(resultDto));
 
         // Act

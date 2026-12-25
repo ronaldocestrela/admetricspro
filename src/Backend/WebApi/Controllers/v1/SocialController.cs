@@ -2,7 +2,6 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Primitives;
 using SocialPublishing.Application.Jobs.Commands.AcceptEditorialPlanGeneration;
 using SocialPublishing.Application.Jobs.Commands.AcceptGeneratePostImage;
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -58,18 +57,18 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/social")]
 public sealed class SocialController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly OrganicMediaOptions _mediaOptions;
     private readonly IMessagingFeatureGate _messagingFeatureGate;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="SocialController"/>.
     /// </summary>
-    /// <param name="sender">Mediador in-memory MediatR.</param>
+    /// <param name="sender">Mediador in-process ICommandBus.</param>
     /// <param name="mediaOptions">Limites de upload de mídia orgânica.</param>
     /// <param name="messagingFeatureGate">Feature flag de mensageria durável.</param>
     public SocialController(
-        ISender sender,
+        ICommandBus sender,
         IOptions<OrganicMediaOptions> mediaOptions,
         IMessagingFeatureGate messagingFeatureGate)
     {
@@ -101,7 +100,7 @@ public sealed class SocialController : ControllerBase
                 SocialPublishing.Domain.SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -112,7 +111,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(new GetSocialModuleStatusQuery(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(new GetSocialModuleStatusQuery(workspaceId), cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -147,7 +146,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<StartOrganicAuthorizationResponse>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(request.WorkspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(request.WorkspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -158,7 +157,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new StartOrganicAuthorizationQuery(request.WorkspaceId, request.Platform, request.RedirectUri),
             cancellationToken);
 
@@ -185,7 +184,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<CompleteOrganicAuthorizationResponse>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(request.WorkspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(request.WorkspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -196,7 +195,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new CompleteOrganicAuthorizationCommand(
                 request.WorkspaceId,
                 request.Code,
@@ -230,7 +229,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<IReadOnlyList<OrganicConnectionSummaryDto>>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -241,7 +240,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(new ListOrganicConnectionsQuery(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(new ListOrganicConnectionsQuery(workspaceId), cancellationToken);
         return MapSocialConnectionResult(result);
     }
 
@@ -270,7 +269,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -281,7 +280,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(new RevokeOrganicConnectionCommand(workspaceId, connectionId), cancellationToken);
+        var result = await _sender.SendAsync(new RevokeOrganicConnectionCommand(workspaceId, connectionId), cancellationToken);
         return MapSocialVoidResult(result);
     }
 
@@ -331,7 +330,7 @@ public sealed class SocialController : ControllerBase
                     Error.Validation("Social.MediaTooLarge", "O arquivo excede o tamanho máximo permitido.")));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -343,7 +342,7 @@ public sealed class SocialController : ControllerBase
         }
 
         await using var stream = file.OpenReadStream();
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new RegisterOrganicMediaCommand(
                 workspaceId,
                 format,
@@ -380,7 +379,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<BrandVoiceDto>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -391,7 +390,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new UpsertBrandVoiceCommand(
                 workspaceId,
                 request.Tone,
@@ -440,7 +439,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<BrandVoiceDto>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -451,7 +450,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(new GetBrandVoiceQuery(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(new GetBrandVoiceQuery(workspaceId), cancellationToken);
         return MapSocialConnectionResult(result);
     }
 
@@ -489,7 +488,7 @@ public sealed class SocialController : ControllerBase
                 Error.Validation("Social.BrandLogoFileRequired", "O arquivo da logo é obrigatório.")));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -501,7 +500,7 @@ public sealed class SocialController : ControllerBase
         }
 
         await using var stream = file.OpenReadStream();
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new UploadBrandVoiceLogoCommand(
                 workspaceId,
                 file.FileName,
@@ -533,7 +532,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<BrandVoiceDto>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -544,7 +543,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(new DeleteBrandVoiceLogoCommand(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(new DeleteBrandVoiceLogoCommand(workspaceId), cancellationToken);
         return MapSocialConnectionResult(result);
     }
 
@@ -569,7 +568,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<BrandVoiceLogoContentDto>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -580,7 +579,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(new GetBrandVoiceLogoQuery(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(new GetBrandVoiceLogoQuery(workspaceId), cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -621,7 +620,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<GeneratedPlanDto>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(request.WorkspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(request.WorkspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -634,7 +633,7 @@ public sealed class SocialController : ControllerBase
 
         if (_messagingFeatureGate.IsEnabled)
         {
-            var accept = await _sender.Send(
+            var accept = await _sender.SendAsync(
                 new AcceptEditorialPlanGenerationCommand(
                     request.WorkspaceId,
                     request.RangeStart,
@@ -647,7 +646,7 @@ public sealed class SocialController : ControllerBase
             return MapUserInitiatedJobResult(accept);
         }
 
-        var planResult = await _sender.Send(
+        var planResult = await _sender.SendAsync(
             new GenerateEditorialPlanCommand(
                 request.WorkspaceId,
                 request.RangeStart,
@@ -686,7 +685,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<IReadOnlyList<OrganicPostDto>>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -697,7 +696,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(new ListOrganicPostsQuery(workspaceId, from, to), cancellationToken);
+        var result = await _sender.SendAsync(new ListOrganicPostsQuery(workspaceId, from, to), cancellationToken);
         return MapSocialConnectionResult(result);
     }
 
@@ -759,7 +758,7 @@ public sealed class SocialController : ControllerBase
                 return BadRequest(Result<UserInitiatedJobDto>.Failure(SocialErrors.WorkspaceRequired));
             }
 
-            var accept = await _sender.Send(
+            var accept = await _sender.SendAsync(
                 new AcceptGeneratePostImageCommand(workspaceId, id, body?.Direction),
                 cancellationToken);
 
@@ -771,7 +770,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<OrganicPostDto>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -782,7 +781,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var imageCommandResult = await _sender.Send(
+        var imageCommandResult = await _sender.SendAsync(
             new GeneratePostImageCommand(workspaceId, id, body?.Direction),
             cancellationToken);
 
@@ -815,7 +814,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<OrganicPostMediaContentDto>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -826,7 +825,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new GetOrganicPostMediaContentQuery(workspaceId, id, assetId),
             cancellationToken);
         return MapSocialConnectionResult(result);
@@ -944,7 +943,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<OrganicPostDto>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -955,7 +954,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new ReschedulePostCommand(workspaceId, id, request.ScheduledAtUtc),
             cancellationToken);
         return MapSocialConnectionResult(result);
@@ -989,7 +988,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<OrganicPostDto>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -1000,7 +999,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new ReviseOrganicPostCaptionCommand(workspaceId, id, request.Caption),
             cancellationToken);
         return MapSocialConnectionResult(result);
@@ -1029,7 +1028,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<ApprovalLinkCreatedDto>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(request.WorkspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(request.WorkspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -1040,7 +1039,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new CreateApprovalLinkCommand(request.WorkspaceId, request.ExpiresAtUtc),
             cancellationToken);
         return MapSocialConnectionResult(result);
@@ -1130,7 +1129,7 @@ public sealed class SocialController : ControllerBase
             return BadRequest(Result<IReadOnlyList<PaidBoostSuggestionDto>>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -1141,7 +1140,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(new ListPaidBoostSuggestionsQuery(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(new ListPaidBoostSuggestionsQuery(workspaceId), cancellationToken);
         return MapSocialConnectionResult(result);
     }
 
@@ -1150,14 +1149,14 @@ public sealed class SocialController : ControllerBase
         Guid suggestionId,
         Func<Guid, TCommand> commandFactory,
         CancellationToken cancellationToken)
-        where TCommand : IRequest<Result<PaidBoostSuggestionDto>>
+        where TCommand : ICommand<PaidBoostSuggestionDto>
     {
         if (workspaceId == Guid.Empty)
         {
             return BadRequest(Result<PaidBoostSuggestionDto>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -1168,7 +1167,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(commandFactory(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(commandFactory(workspaceId), cancellationToken);
         return MapSocialConnectionResult(result);
     }
 
@@ -1177,14 +1176,14 @@ public sealed class SocialController : ControllerBase
         Guid postId,
         Func<Guid, TCommand> commandFactory,
         CancellationToken cancellationToken)
-        where TCommand : IRequest<Result<OrganicPostDto>>
+        where TCommand : ICommand<OrganicPostDto>
     {
         if (workspaceId == Guid.Empty)
         {
             return BadRequest(Result<OrganicPostDto>.Failure(SocialErrors.WorkspaceRequired));
         }
 
-        var workspaceResult = await _sender.Send(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
         if (workspaceResult.IsFailure)
         {
             return workspaceResult.Error.Type switch
@@ -1195,7 +1194,7 @@ public sealed class SocialController : ControllerBase
             };
         }
 
-        var result = await _sender.Send(commandFactory(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(commandFactory(workspaceId), cancellationToken);
         return MapSocialConnectionResult(result);
     }
 

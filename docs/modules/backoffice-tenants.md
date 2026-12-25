@@ -2,7 +2,7 @@
 
 ## 1. Visão Geral
 
-A camada de aplicação para gestão de tenants no módulo `Master` implementa o padrão **CQRS (Command Query Responsibility Segregation)** in-memory via `MediatR` com validação em pipeline desacoplada (`FluentValidation`), retorno estrito sob o pattern `Result` / `Result<T>` e repositório otimizado de leitura analítica (`ITenantReadOnlyRepository`).
+A camada de aplicação para gestão de tenants no módulo `Master` implementa o padrão **CQRS (Command Query Responsibility Segregation)** in-process via `ICommandBus` com validação em pipeline desacoplada (`FluentValidation`), retorno estrito sob o pattern `Result` / `Result<T>` e repositório otimizado de leitura analítica (`ITenantReadOnlyRepository`).
 
 Esta camada orquestra o ciclo de vida dos inquilinos (*tenants*) no SaaS AdMetricsPro, incluindo onboarding e provisionamento automático de instâncias dedicadas de banco de dados, suspensão operacional, reativação e consulta segura ao catálogo do diretório 360º.
 
@@ -19,7 +19,7 @@ flowchart TD
         D[GetTenantDetailsQuery]
     end
 
-    subgraph Pipeline ["MediatR Pipeline Behaviors"]
+    subgraph Pipeline ["ICommandBus Pipeline Behaviors"]
         V[ValidationBehavior - FluentValidation]
     end
 

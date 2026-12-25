@@ -5,11 +5,11 @@ using Automations.Application.Pacing.Queries.SimulateBudgetPacing;
 using BuildingBlocks.Domain.Automations.Pacing;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using WebApi.Controllers.v1;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Automations;
 
@@ -19,7 +19,7 @@ namespace UnitTests.Backend.Automations;
 /// </summary>
 public sealed class BudgetPacingControllerTests
 {
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly BudgetPacingController _controller;
     private readonly Guid _workspaceId = Guid.NewGuid();
 
@@ -47,7 +47,7 @@ public sealed class BudgetPacingControllerTests
             Status = PacingStatus.OnTrack
         };
 
-        _sender.Send(Arg.Any<GetWorkspaceBudgetPacingQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetWorkspaceBudgetPacingQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<WorkspaceBudgetPacingDto>.Success(expectedDto));
 
         // Act
@@ -71,7 +71,7 @@ public sealed class BudgetPacingControllerTests
     public async Task GetWorkspacePacing_WhenNotFound_ShouldReturnNotFound()
     {
         // Arrange
-        _sender.Send(Arg.Any<GetWorkspaceBudgetPacingQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetWorkspaceBudgetPacingQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<WorkspaceBudgetPacingDto>.Failure(Error.NotFound("Workspace.NotFound", "Workspace não localizado.")));
 
         // Act
@@ -100,7 +100,7 @@ public sealed class BudgetPacingControllerTests
             TotalCurrentSpend = 15_000m
         };
 
-        _sender.Send(Arg.Any<ListPortfolioBudgetPacingQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ListPortfolioBudgetPacingQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<PortfolioPacingSummaryDto>.Success(summaryDto));
 
         // Act
@@ -139,7 +139,7 @@ public sealed class BudgetPacingControllerTests
             Status = PacingStatus.OnTrack
         };
 
-        _sender.Send(Arg.Any<SimulateBudgetPacingQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<SimulateBudgetPacingQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<WorkspaceBudgetPacingDto>.Success(simulatedDto));
 
         // Act

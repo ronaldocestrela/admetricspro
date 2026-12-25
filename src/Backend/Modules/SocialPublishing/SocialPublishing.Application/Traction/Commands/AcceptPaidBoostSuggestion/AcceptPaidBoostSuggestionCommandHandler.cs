@@ -1,6 +1,5 @@
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Traction.DTOs;
 using SocialPublishing.Contracts.Boost;
@@ -18,7 +17,7 @@ public sealed class AcceptPaidBoostSuggestionCommandHandler
     private readonly IPaidBoostSuggestionRepository _suggestionRepository;
     private readonly IOrganicPostRepository _postRepository;
     private readonly ISocialPublishingUnitOfWork _unitOfWork;
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="AcceptPaidBoostSuggestionCommandHandler"/>.
@@ -31,7 +30,7 @@ public sealed class AcceptPaidBoostSuggestionCommandHandler
         IPaidBoostSuggestionRepository suggestionRepository,
         IOrganicPostRepository postRepository,
         ISocialPublishingUnitOfWork unitOfWork,
-        ISender sender)
+        ICommandBus sender)
     {
         _suggestionRepository = suggestionRepository ?? throw new ArgumentNullException(nameof(suggestionRepository));
         _postRepository = postRepository ?? throw new ArgumentNullException(nameof(postRepository));
@@ -71,7 +70,7 @@ public sealed class AcceptPaidBoostSuggestionCommandHandler
             .Select(m => m.ObjectKey)
             .FirstOrDefault(key => !string.IsNullOrWhiteSpace(key));
 
-        var draftResult = await _sender.Send(
+        var draftResult = await _sender.SendAsync(
             new CreatePaidBoostDraftCommand(
                 request.WorkspaceId,
                 suggestion.Id,

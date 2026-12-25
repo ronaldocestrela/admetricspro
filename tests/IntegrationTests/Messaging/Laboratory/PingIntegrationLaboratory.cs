@@ -8,7 +8,6 @@ using BuildingBlocks.Infrastructure.MultiTenancy;
 using BuildingBlocks.Messaging.Consumers;
 using BuildingBlocks.Messaging.Contracts;
 using MassTransit;
-using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace IntegrationTests.Messaging.Laboratory;
@@ -52,7 +51,7 @@ public sealed class PingIntegrationMessageConsumer(IServiceScopeFactory scopeFac
         }
 
         var dispatcher = new IntegrationConsumerDispatcher(
-            scope.ServiceProvider.GetRequiredService<ISender>(),
+            scope.ServiceProvider.GetRequiredService<ICommandBus>(),
             scope.ServiceProvider.GetRequiredService<IIntegrationInboxStore>(),
             scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>(),
             ConsumerName);
@@ -73,18 +72,18 @@ public sealed class PingIntegrationMessageConsumer(IServiceScopeFactory scopeFac
 }
 
 /// <summary>
-/// Comando MediatR de laboratório.
+/// Comando ICommandBus de laboratório.
 /// </summary>
 /// <param name="EventId">Identificador do evento.</param>
 /// <param name="PingId">Valor de correlação no payload.</param>
 /// <param name="ProcessedAtUtc">Instante de processamento.</param>
-public sealed record PingIntegrationCommand(Guid EventId, Guid PingId, DateTime ProcessedAtUtc) : IRequest<Result>;
+public sealed record PingIntegrationCommand(Guid EventId, Guid PingId, DateTime ProcessedAtUtc) : ICommand;
 
 /// <summary>
 /// Handler que registra efeito colateral em store compartilhado.
 /// </summary>
 public sealed class PingIntegrationCommandHandler(IPingIntegrationEffectStore effectStore)
-    : IRequestHandler<PingIntegrationCommand, Result>
+    : ICommandHandler<PingIntegrationCommand>
 {
     /// <inheritdoc />
     public Task<Result> Handle(PingIntegrationCommand request, CancellationToken cancellationToken)

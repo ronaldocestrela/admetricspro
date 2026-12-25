@@ -8,8 +8,8 @@ using Integrations.Application.Meta;
 using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using Integrations.Domain.Meta;
-using MediatR;
 using NSubstitute;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Integrations.OAuth;
 
@@ -26,8 +26,8 @@ public sealed class MetaLegacyMutationTests
         repository.GetCampaignByIdAsync(campaign.Id, Arg.Any<CancellationToken>()).Returns(campaign);
         repository.GetAccountsForSyncAsync(workspace, accountId, "MetaAds", Arg.Any<CancellationToken>())
             .Returns(new[] { ConnectedAdAccount.Create(accountId, workspace, "MetaAds", "act_11", "Cliente").Value });
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<WriteMetaResourceCommand>(), Arg.Any<CancellationToken>())
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<WriteMetaResourceCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<MetaWriteResult>.Failure(Error.Forbidden("Meta.PermissionDenied", "Sem permissão.")));
         var unitOfWork = Substitute.For<IIntegrationsUnitOfWork>();
         var result = await new PauseCampaignCommandHandler(repository, unitOfWork, sender).Handle(new(workspace, campaign.Id), default);

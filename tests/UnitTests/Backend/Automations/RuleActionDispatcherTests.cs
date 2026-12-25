@@ -3,29 +3,29 @@ using BuildingBlocks.Domain.Automations;
 using BuildingBlocks.Application.Campaigns.Commands;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
 using NSubstitute;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Automations;
 
 /// <summary>
 /// Testes unitários para o despachador de ações RuleActionDispatcher (Subfase 4.1.3 - TDD).
-/// Valida a tradução de ações da DSL em comandos do MediatR para o módulo Integrations.
+/// Valida a tradução de ações da DSL em comandos do ICommandBus para o módulo Integrations.
 /// </summary>
 public sealed class RuleActionDispatcherTests
 {
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly RuleActionDispatcher _dispatcher;
     private readonly Guid _workspaceId = Guid.NewGuid();
 
     /// <summary>
-    /// Inicializa a suíte de testes configurando o dispatcher com mock do MediatR.
+    /// Inicializa a suíte de testes configurando o dispatcher com mock do ICommandBus.
     /// </summary>
     public RuleActionDispatcherTests()
     {
         _dispatcher = new RuleActionDispatcher(_sender);
-        _sender.Send(Arg.Any<IRequest<Result>>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ICommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
     }
 
@@ -42,7 +42,7 @@ public sealed class RuleActionDispatcherTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().Be(1);
-        await _sender.Received(1).Send(
+        await _sender.Received(1).SendAsync(
             Arg.Is<PauseCampaignCommand>(cmd => cmd.WorkspaceId == _workspaceId && cmd.CampaignId == campaignId),
             Arg.Any<CancellationToken>());
     }
@@ -61,10 +61,10 @@ public sealed class RuleActionDispatcherTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().Be(2);
-        await _sender.Received(1).Send(
+        await _sender.Received(1).SendAsync(
             Arg.Is<PauseCampaignCommand>(cmd => cmd.WorkspaceId == _workspaceId && cmd.CampaignId == matchedId1),
             Arg.Any<CancellationToken>());
-        await _sender.Received(1).Send(
+        await _sender.Received(1).SendAsync(
             Arg.Is<PauseCampaignCommand>(cmd => cmd.WorkspaceId == _workspaceId && cmd.CampaignId == matchedId2),
             Arg.Any<CancellationToken>());
     }
@@ -82,7 +82,7 @@ public sealed class RuleActionDispatcherTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().Be(1);
-        await _sender.Received(1).Send(
+        await _sender.Received(1).SendAsync(
             Arg.Is<AdjustCampaignBudgetCommand>(cmd =>
                 cmd.WorkspaceId == _workspaceId &&
                 cmd.CampaignId == campaignId &&
@@ -108,7 +108,7 @@ public sealed class RuleActionDispatcherTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().Be(1);
-        await _sender.Received(1).Send(
+        await _sender.Received(1).SendAsync(
             Arg.Is<ReallocateBudgetCommand>(cmd =>
                 cmd.WorkspaceId == _workspaceId &&
                 cmd.SourceCampaignId == sourceId &&

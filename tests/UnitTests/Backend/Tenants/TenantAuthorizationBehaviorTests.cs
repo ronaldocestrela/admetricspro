@@ -4,7 +4,7 @@ using BuildingBlocks.Application.Security;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Tenants;
 using FluentAssertions;
-using MediatR;
+using BuildingBlocks.Application.Behaviors;
 using NSubstitute;
 using RequireTenantPermissionAttribute = Tenants.Application.Rbac.Attributes.RequireTenantPermissionAttribute;
 using Tenants.Application.Rbac.Behaviors;
@@ -45,7 +45,7 @@ public sealed class TenantAuthorizationBehaviorTests
             _permissionEvaluator);
 
         var expectedGuid = Guid.NewGuid();
-        RequestHandlerDelegate<Result<Guid>> next = (CancellationToken _) => Task.FromResult(Result<Guid>.Success(expectedGuid));
+        CommandPipelineDelegate<Result<Guid>> next = (CancellationToken _) => Task.FromResult(Result<Guid>.Success(expectedGuid));
 
         // Act
         var result = await behavior.Handle(new UnprotectedCommand(), next, CancellationToken.None);
@@ -69,7 +69,7 @@ public sealed class TenantAuthorizationBehaviorTests
             _currentUserContext,
             _permissionEvaluator);
 
-        RequestHandlerDelegate<Result<Guid>> next = (CancellationToken _) => Task.FromResult(Result<Guid>.Success(Guid.NewGuid()));
+        CommandPipelineDelegate<Result<Guid>> next = (CancellationToken _) => Task.FromResult(Result<Guid>.Success(Guid.NewGuid()));
 
         // Act
         var result = await behavior.Handle(new ProtectedSquadCommand(), next, CancellationToken.None);
@@ -99,7 +99,7 @@ public sealed class TenantAuthorizationBehaviorTests
             _currentUserContext,
             _permissionEvaluator);
 
-        RequestHandlerDelegate<Result<Guid>> next = (CancellationToken _) => Task.FromResult(Result<Guid>.Success(Guid.NewGuid()));
+        CommandPipelineDelegate<Result<Guid>> next = (CancellationToken _) => Task.FromResult(Result<Guid>.Success(Guid.NewGuid()));
 
         // Act
         var result = await behavior.Handle(new ProtectedSquadCommand(), next, CancellationToken.None);
@@ -130,7 +130,7 @@ public sealed class TenantAuthorizationBehaviorTests
             _permissionEvaluator);
 
         var expectedGuid = Guid.NewGuid();
-        RequestHandlerDelegate<Result<Guid>> next = (CancellationToken _) => Task.FromResult(Result<Guid>.Success(expectedGuid));
+        CommandPipelineDelegate<Result<Guid>> next = (CancellationToken _) => Task.FromResult(Result<Guid>.Success(expectedGuid));
 
         // Act
         var result = await behavior.Handle(new ProtectedSquadCommand(), next, CancellationToken.None);

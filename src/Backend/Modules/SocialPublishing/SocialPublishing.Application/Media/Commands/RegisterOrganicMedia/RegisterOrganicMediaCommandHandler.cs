@@ -1,12 +1,12 @@
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.Extensions.Options;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Media.DTOs;
 using SocialPublishing.Application.Options;
 using SocialPublishing.Domain;
 using SocialPublishing.Domain.Posts;
+using BuildingBlocks.Application.Messaging;
 
 namespace SocialPublishing.Application.Media.Commands.RegisterOrganicMedia;
 
@@ -14,7 +14,7 @@ namespace SocialPublishing.Application.Media.Commands.RegisterOrganicMedia;
 /// Handler que valida mídia orgânica antes de promover o objeto ao armazenamento definitivo.
 /// </summary>
 public sealed class RegisterOrganicMediaCommandHandler
-    : IRequestHandler<RegisterOrganicMediaCommand, Result<OrganicMediaAssetDto>>
+    : ICommandHandler<RegisterOrganicMediaCommand, OrganicMediaAssetDto>
 {
     private readonly ITenantContextAccessor _tenantContextAccessor;
     private readonly IOrganicMediaStore _mediaStore;

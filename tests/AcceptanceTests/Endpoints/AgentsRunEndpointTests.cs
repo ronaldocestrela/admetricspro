@@ -16,8 +16,10 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.Tenants.Queries.GetTenantAgentUsageCeilings;
 using BuildingBlocks.Domain.Messaging;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using BuildingBlocks.Domain.Tenants;
+using Master.Application.Repositories;
+using Master.Domain.Plans;
+using Master.Domain.Tenants;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -308,26 +310,19 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
             {
                 services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(_ =>
                     new TestPermissionEvaluator(allowWrite));
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddSingleton(dossiers);
                 services.AddSingleton(runs);
                 services.AddScoped<IClientDossierRepository>(_ => dossiers);
                 services.AddScoped<IAgentRunRepository>(_ => runs);
                 services.AddScoped<IAgentHandoffRepository>(_ => handoffs);
                 services.AddScoped<IAgentUsageLedgerRepository>(_ => ledger);
-                services.AddScoped<IAgentRunEnqueueCommitter, RecordingCommitter>();
-                services.AddSingleton<IMessagingFeatureGate, EnabledMessagingGate>();
+                services.AddScoped<IAgentRunEnqueueCommitter>(sp => ActivatorUtilities.CreateInstance<RecordingCommitter>(sp));
+                services.AddSingleton<IMessagingFeatureGate>(sp => ActivatorUtilities.CreateInstance<EnabledMessagingGate>(sp));
                 services.RemoveAll<IAgentsFeaturePolicy>();
                 services.AddSingleton<IAgentsFeaturePolicy>(featurePolicy ?? new AlwaysEnabledAgentsFeaturePolicy());
-                foreach (var descriptor in services
-                    .Where(item => item.ServiceType == typeof(IRequestHandler<GetTenantAgentUsageCeilingsQuery, Result<TenantAgentUsageCeilingsDto>>))
-                    .ToList())
-                {
-                    services.Remove(descriptor);
-                }
-
-                services.AddTransient<IRequestHandler<GetTenantAgentUsageCeilingsQuery, Result<TenantAgentUsageCeilingsDto>>>(
-                    _ => new FixedCeilingsHandler(ceilings));
+                services.AddScoped<ITenantRepository>(_ => new FixedTenantRepository(ceilings.Tier));
+                services.AddScoped<IPlanRepository>(_ => new FixedPlanRepository(ceilings));
             });
         }).CreateClient();
 
@@ -380,16 +375,57 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
         }
     }
 
-    private sealed class FixedCeilingsHandler(TenantAgentUsageCeilingsDto ceilings)
-        : IRequestHandler<GetTenantAgentUsageCeilingsQuery, Result<TenantAgentUsageCeilingsDto>>
+    private sealed class FixedTenantRepository : ITenantRepository
     {
-        public Task<Result<TenantAgentUsageCeilingsDto>> Handle(
-            GetTenantAgentUsageCeilingsQuery request,
-            CancellationToken cancellationToken)
+        private readonly Tenant _tenant;
+
+        public FixedTenantRepository(string tier)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(Result<TenantAgentUsageCeilingsDto>.Success(ceilings));
+            var parsed = Enum.TryParse<SubscriptionTier>(tier, out var value) ? value : SubscriptionTier.Pro;
+            _tenant = Tenant.Create("Agência Teste", "11222333000181", "agencia-teste", parsed).Value;
         }
+
+        public Task AddAsync(Tenant entity, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void Update(Tenant entity) { }
+        public void Remove(Tenant entity) { }
+        public Task<Tenant?> GetByIdAsync(TenantId id, CancellationToken cancellationToken = default) => Task.FromResult<Tenant?>(_tenant);
+        public Task<Tenant?> GetBySubdomainAsync(string subdomain, CancellationToken cancellationToken = default) => Task.FromResult<Tenant?>(_tenant);
+        public Task<Tenant?> GetByCustomDomainAsync(string customDomain, CancellationToken cancellationToken = default) => Task.FromResult<Tenant?>(null);
+        public Task<Tenant?> GetByCnpjAsync(string cnpj, CancellationToken cancellationToken = default) => Task.FromResult<Tenant?>(_tenant);
+        public Task<IReadOnlyList<Tenant>> GetTenantsForDunningEvaluationAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Tenant>>(Array.Empty<Tenant>());
+        public Task<IReadOnlyList<Tenant>> GetTenantsForTrialNoticeEvaluationAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Tenant>>(Array.Empty<Tenant>());
+    }
+
+    private sealed class FixedPlanRepository : IPlanRepository
+    {
+        private readonly SubscriptionPlan _plan;
+
+        public FixedPlanRepository(TenantAgentUsageCeilingsDto ceilings)
+        {
+            var parsed = Enum.TryParse<SubscriptionTier>(ceilings.Tier, out var value) ? value : SubscriptionTier.Pro;
+            _plan = SubscriptionPlan.Create(
+                ceilings.Tier,
+                "Plano de teste",
+                parsed,
+                99m,
+                0,
+                PlanLimits.Create(10, 15, 50_000m).Value,
+                PlanFeatures.Create(false, false, true, false).Value,
+                PlanAgentUsageLimits.Create(
+                    ceilings.MonthlyLanguageTokens,
+                    ceilings.MonthlyImages,
+                    ceilings.MonthlyVideoSeconds,
+                    ceilings.MonthlySiteCrawls).Value).Value;
+        }
+
+        public Task AddAsync(SubscriptionPlan entity, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void Update(SubscriptionPlan entity) { }
+        public void Remove(SubscriptionPlan entity) { }
+        public Task<SubscriptionPlan?> GetByIdAsync(PlanId id, CancellationToken cancellationToken = default) => Task.FromResult<SubscriptionPlan?>(_plan);
+        public Task<bool> ExistsByNameAsync(string name, PlanId? excludePlanId = null, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<SubscriptionPlan?> GetByTierAsync(SubscriptionTier tier, CancellationToken cancellationToken = default) => Task.FromResult<SubscriptionPlan?>(_plan);
     }
 
     private sealed class InMemoryAgentUsageLedgerRepository : IAgentUsageLedgerRepository
