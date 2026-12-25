@@ -46,6 +46,10 @@ public sealed class XmlDocumentationComplianceTests
     [InlineData("Agents.Contracts")]
     [InlineData("Agents.Application")]
     [InlineData("Agents.Infrastructure")]
+    [InlineData("SiteIntelligence.Domain")]
+    [InlineData("SiteIntelligence.Contracts")]
+    [InlineData("SiteIntelligence.Application")]
+    [InlineData("SiteIntelligence.Infrastructure")]
     public void Assembly_PublicTypesAndMembers_MustHaveXmlDocumentationSummary(string assemblyName)
     {
         // Arrange
@@ -123,6 +127,11 @@ public sealed class XmlDocumentationComplianceTests
         if (assemblyName.StartsWith("Agents.", StringComparison.Ordinal))
         {
             return AgentsComplianceAssemblyLoader.TryLoad(assemblyName);
+        }
+
+        if (assemblyName.StartsWith("SiteIntelligence.", StringComparison.Ordinal))
+        {
+            return SiteIntelligenceComplianceAssemblyLoader.TryLoad(assemblyName);
         }
 
         return BackendAssemblies.FirstOrDefault(a => a.GetName().Name == assemblyName);

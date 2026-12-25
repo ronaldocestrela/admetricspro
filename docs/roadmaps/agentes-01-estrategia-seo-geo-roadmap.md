@@ -59,7 +59,7 @@ Ordem interna: fundação do módulo, SEO determinístico, síntese do relatóri
 
 * **1.1.1 (TDD - Red):** Compliance no mesmo estilo da plataforma: Domain sem EF, AspNetCore, MassTransit, RabbitMQ e AWSSDK. Application sem Infrastructure e sem DbContext dos outros módulos. WebApp sem Infrastructure deste módulo. Handlers retornam `Result`. XML docs obrigatórios.
 * **1.1.2 (TDD - Green):** `SiteIntelligence.Domain`, `.Contracts`, `.Application`, `.Infrastructure`. `AddSiteIntelligenceModule` em `Program.cs`.
-* **1.1.3 (Docs):** `docs/modules/site-intelligence.md`. ADR `0056-site-intelligence-seo-and-geo.md` se o número estiver livre.
+* **1.1.3 (Docs):** `docs/modules/site-intelligence.md`. ADR `0057-site-intelligence-seo-and-geo.md` (0056 já registra o mediador Wolverine).
 
 ### Subfase 1.2 — Achado e relatório
 
@@ -193,7 +193,7 @@ O documento tem seções fixas. O gate recusa o que estiver fora.
   * hipóteses de teste, cada uma com canal e critério de parada.
 * **5.2.2 (TDD - Red):** Documento sem oferta, ou que prometa canal não conectado como “já ativo”, falha. Canal não conectado pode aparecer só como pré-requisito, com `connected: false`.
 * **5.2.3 (TDD - Green):** `DigitalStrategyDocument` no domínio de Agents, fábrica `Result`, gate registrado para `AgentKind.Strategist`.
-* **5.2.4 (Docs):** JSON completo de uma estratégia válida na spec. ADR `0057-digital-strategy-agent.md`.
+* **5.2.4 (Docs):** JSON completo de uma estratégia válida na spec. ADR `0058-digital-strategy-agent.md`.
 
 ### Subfase 5.3 — Adaptador
 
@@ -263,4 +263,4 @@ Usar esta seção no lugar da Fase 4 somente se o produto confirmar que GEO é p
 * [ ] PDF no object storage, sem coluna de bytes.
 * [ ] Estratégia com orçamento que não fecha é recusada pelo gate.
 * [ ] Aprovar a estratégia cria handoff e não cria post nem campanha.
-* [ ] Specs `site-intelligence.md` e atualização de `agents.md`, mais ADRs 0056 e 0057.
+* [ ] Specs `site-intelligence.md` e atualização de `agents.md`, mais ADRs 0057 e 0058.

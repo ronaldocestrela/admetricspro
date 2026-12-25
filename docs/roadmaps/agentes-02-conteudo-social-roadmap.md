@@ -88,7 +88,7 @@ Objetivo: dado um intervalo e a estratégia vigente, devolver ideias. Não criar
 * **2.1.2 (TDD - Red):** O pacote cobre o intervalo pedido. Cada ideia tem data local do workspace. Duas ideias de pilar `Sale` não ficam em dias adjacentes, reusando a regra já testada do planner. A soma dos pilares respeita os pesos do Brand Voice com a mesma tolerância do `EditorialPlanProposalGate`.
 * **2.1.3 (TDD - Red):** Cada ideia cita qual item do plano 30/60/90 ou qual mensagem de funil da estratégia ela executa. Citação para id que não está na estratégia falha o gate.
 * **2.1.4 (TDD - Green):** Agregado `ContentIdeaPack` e entidade `ContentIdea` no domínio de SocialPublishing. Status do pacote: `Proposed`, `PendingApproval`, `Approved`, `Rejected`. A ideia não tem status próprio: o pacote é a unidade de decisão. Uma ideia pode ser marcada `Dropped` na revisão da agência antes de enviar ao cliente, e aí não entra na materialização.
-* **2.1.5 (Docs):** JSON de um pacote com os cinco formatos. ADR `0058-content-ideation-from-strategy.md`.
+* **2.1.5 (Docs):** JSON de um pacote com os cinco formatos. ADR `0059-content-ideation-from-strategy.md`.
 
 ### Subfase 2.2 — Agente e fallback
 
@@ -171,7 +171,7 @@ Objetivo: a partir do roteiro aprovado, gravar um MP4 válido. O fornecedor é d
 * **5.1.1 (TDD - Red):** `VideoBriefBuilderTests` monta o brief com cenas do roteiro, duração alvo (Reel e TikTok padrão 15 segundos, teto 60; Story vídeo teto 15) e CTA. Formato de imagem devolve `Social.ImageGenerationFormatUnsupported` no comando de vídeo, com código próprio `Social.VideoGenerationFormatUnsupported` se ficar mais claro no teste — escolher um código e usar só ele. Ideia não aprovada → `Social.IdeaNotApproved`.
 * **5.1.2 (TDD - Red):** `OrganicPost.ReplaceGeneratedVideo` só em `Approved` + formato de vídeo. Proporção diferente de 9:16 ou duração fora do teto → `Social.MediaAspectInvalid` ou `Social.VideoDurationInvalid`. A validação lê metadado do arquivo por uma porta `IMediaProbe`. O teste usa um probe falso. Sem biblioteca de vídeo no Domain.
 * **5.1.3 (TDD - Green):** `ISocialVideoGenerator` na Application. Implementação HTTP na Infrastructure, opções `SocialVideoAi` separadas da imagem. Flag `agents.social.video`. Erros `Social.VideoGenerationFailed` e `Social.VideoAiConfigurationMissing`.
-* **5.1.4 (Docs):** ADR `0059-organic-video-generation.md` com o fornecedor escolhido na implementação, limites e o que não entra (áudio de marca licenciada, rosto de pessoa real sem autorização registrada no dossiê).
+* **5.1.4 (Docs):** ADR `0060-organic-video-generation.md` com o fornecedor escolhido na implementação, limites e o que não entra (áudio de marca licenciada, rosto de pessoa real sem autorização registrada no dossiê).
 
 ### Subfase 5.2 — Corrida e storage
 
@@ -185,7 +185,7 @@ Objetivo: a partir do roteiro aprovado, gravar um MP4 válido. O fornecedor é d
 Fica por último porque o vídeo já é útil sem ela.
 
 * **5.3.1 (TDD - Red):** Um passo opcional, flag `agents.social.video.captions`, queima o texto das cenas. Desligada, o MP4 sai sem texto queimado e a legenda do post continua no campo de caption da rede.
-* **5.3.2 (TDD - Green):** Implementação só se o fornecedor escolhido no ADR 0059 oferecer o recurso sem segundo binário no SQL. Caso não ofereça, a subfase fecha como “não suportada pelo adaptador” na spec, sem código morto.
+* **5.3.2 (TDD - Green):** Implementação só se o fornecedor escolhido no ADR 0060 oferecer o recurso sem segundo binário no SQL. Caso não ofereça, a subfase fecha como “não suportada pelo adaptador” na spec, sem código morto.
 * **5.3.3 (Docs):** Comportamento da flag.
 
 ### Subfase 5.4 — Publicação
@@ -235,4 +235,4 @@ Objetivo: a agência acompanha pacote, aprovação e geração sem sair do calen
 * [ ] Vídeo passa por object storage e por sonda de proporção e duração.
 * [ ] Story não dispara `PublicationJob`.
 * [ ] Sem estratégia vigente, o calendário atual continua funcionando.
-* [ ] Spec de social atualizada e ADRs 0058 e 0059 publicados.
+* [ ] Spec de social atualizada e ADRs 0059 e 0060 publicados.

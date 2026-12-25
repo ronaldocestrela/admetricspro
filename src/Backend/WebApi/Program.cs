@@ -21,6 +21,7 @@ using Automations.Application.DependencyInjection;
 using Automations.Infrastructure.DependencyInjection;
 using SocialPublishing.Infrastructure.DependencyInjection;
 using Agents.Infrastructure.DependencyInjection;
+using SiteIntelligence.Infrastructure.DependencyInjection;
 using WebApi.Extensions;
 using Wolverine;
 using JasperFx;
@@ -45,7 +46,8 @@ builder.Host.UseWolverine(opts =>
         typeof(Analytics.Application.DependencyInjection.AnalyticsApplicationServiceExtensions).Assembly,
         typeof(Automations.Application.DependencyInjection.AutomationsApplicationExtensions).Assembly,
         typeof(SocialPublishing.Application.Status.Queries.GetSocialModuleStatus.GetSocialModuleStatusQuery).Assembly,
-        typeof(Agents.Application.Runs.Commands.EnqueueAgentRun.EnqueueAgentRunCommand).Assembly);
+        typeof(Agents.Application.Runs.Commands.EnqueueAgentRun.EnqueueAgentRunCommand).Assembly,
+        typeof(SiteIntelligence.Application.SiteIntelligenceApplicationAssembly).Assembly);
 });
 // O callback contém code/state na query; não registrar URLs de entrada em logs padrão.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
@@ -136,6 +138,7 @@ builder.Services.AddAutomationsApplication();
 builder.Services.AddAutomationsInfrastructure(builder.Configuration);
 builder.Services.AddSocialPublishingModule(builder.Configuration);
 builder.Services.AddAgentsModule(builder.Configuration);
+builder.Services.AddSiteIntelligenceModule(builder.Configuration);
 builder.Services.AddScoped<WebApi.ProposalAudit.IAgentsProposalDecisionAudit, WebApi.ProposalAudit.AgentsProposalDecisionAudit>();
 builder.Services.RemoveAll<Agents.Application.Abstractions.IAgentsFeaturePolicy>();
 builder.Services.AddScoped<Agents.Application.Abstractions.IAgentsFeaturePolicy, WebApi.AgentsFlags.AgentsFeatureFlagPolicy>();
