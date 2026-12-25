@@ -1,7 +1,6 @@
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Planning.Commands.GenerateSlotCopy;
 using SocialPublishing.Application.Planning.Copy;
@@ -26,7 +25,7 @@ public sealed class GenerateEditorialPlanCommandHandler : ICommandHandler<Genera
     private readonly IOrganicPostRepository _postRepository;
     private readonly IEditorialPlanGenerationRepository _planGenerationRepository;
     private readonly ISocialPublishingUnitOfWork _unitOfWork;
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly ITenantContextAccessor _tenantContextAccessor;
     private readonly EditorialPlanSlotsResolver _slotsResolver;
 
@@ -39,7 +38,7 @@ public sealed class GenerateEditorialPlanCommandHandler : ICommandHandler<Genera
         IOrganicPostRepository postRepository,
         IEditorialPlanGenerationRepository planGenerationRepository,
         ISocialPublishingUnitOfWork unitOfWork,
-        ISender sender,
+        ICommandBus sender,
         ITenantContextAccessor tenantContextAccessor,
         EditorialPlanSlotsResolver slotsResolver)
     {
@@ -242,7 +241,7 @@ public sealed class GenerateEditorialPlanCommandHandler : ICommandHandler<Genera
             slot.Platform,
             slot.Format);
 
-        var copyResult = await _sender.Send(copyCommand, cancellationToken);
+        var copyResult = await _sender.SendAsync(copyCommand, cancellationToken);
         if (copyResult.IsFailure)
         {
             generation.RecordFailedSlot(CreateFailedSlot(slot, copyResult.Error));

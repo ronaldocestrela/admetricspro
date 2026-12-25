@@ -9,14 +9,14 @@ Este documento descreve a especificação técnica, modelos de dados, fluxos de 
 Em operações de tráfego pago de alto volume, falhas técnicas e desvios orçamentários causam prejuízos financeiros em minutos. As travas de segurança operam como *circuit breakers* automáticos que atuam proativamente para estancar desperdício de verba.
 
 ### As Duas Travas Centrais:
-1. **`OverspendingGuard`:** Monitora continuamente o consumo diário em relação ao orçamento configurado (`DailyBudget`). Se o gasto acumulado no dia corrente ultrapassar **120%** do valor previsto, executa imediatamente a pausa da campanha via MediatR (`PauseCampaignCommand`) e dispara alertas urgentes em múltiplos canais.
+1. **`OverspendingGuard`:** Monitora continuamente o consumo diário em relação ao orçamento configurado (`DailyBudget`). Se o gasto acumulado no dia corrente ultrapassar **120%** do valor previsto, executa imediatamente a pausa da campanha via ICommandBus (`PauseCampaignCommand`) e dispara alertas urgentes em múltiplos canais.
 2. **`LandingPageHealthChecker`:** Executa verificações periódicas nas URLs finais (`DestinationUrl`) dos anúncios ativos via requisições HTTP `HEAD` (com fallback para `GET`). Caso a URL retorne erro **4xx** (ex: 404 Not Found, 410 Gone), **5xx** (ex: 500 Internal Server Error, 502 Bad Gateway) ou sofra falha de resolução DNS/Timeout, executa a pausa imediata do anúncio (`PauseAdCommand`) e aciona alarme de emergência.
 
 ---
 
 ## 2. Arquitetura e Desacoplamento
 
-### 2.1 Desacoplamento Inter-Módulos via MediatR
+### 2.1 Desacoplamento Inter-Módulos via ICommandBus
 O módulo `Automations` **não** acessa repositórios nem `DbContext` de `Integrations`. As mutações de pausa são despachadas exclusivamente via comandos in-memory padronizados do Kernel Compartilhado:
 
 **Gatilho durável (Fase 6):** `integrations.campaign-metrics-synced.v1` → `CheckOverspendingCommand`; `integrations.campaign-hierarchy-synced.v1` → `CheckLandingPagesCommand`, via consumidores MassTransit com inbox no tenant ([messaging.md](messaging.md)). Endpoints `POST /api/v1/automations/guards/...` continuam disponíveis para execução manual.

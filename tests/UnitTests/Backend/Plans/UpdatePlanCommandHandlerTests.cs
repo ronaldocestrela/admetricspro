@@ -133,6 +133,10 @@ public sealed class UpdatePlanCommandHandlerTests
         existingPlan.MonthlyPrice.Should().Be(350m);
         existingPlan.Limits.MaxSeats.Should().Be(15);
         existingPlan.Features.HasAiCopilot.Should().BeTrue();
+        existingPlan.AgentUsageLimits.MonthlyLanguageTokens.Should().Be(200_000);
+        existingPlan.AgentUsageLimits.MonthlyImages.Should().Be(50);
+        existingPlan.AgentUsageLimits.MonthlyVideoSeconds.Should().Be(300);
+        existingPlan.AgentUsageLimits.MonthlySiteCrawls.Should().Be(20);
         await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
 }

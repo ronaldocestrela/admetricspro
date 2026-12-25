@@ -9,7 +9,6 @@ using BuildingBlocks.Messaging.Contracts;
 using FluentAssertions;
 using Integrations.Application.Messaging;
 using MassTransit;
-using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -40,7 +39,7 @@ public sealed class MediaSyncIntegrationConsumerTests
 
         var executor = Substitute.For<IConnectedAdAccountMetaSyncExecutor>();
 
-        var consumer = BuildConsumer(inbox, executor, Substitute.For<ISender>(), Substitute.For<IIntegrationOutboxStore>());
+        var consumer = BuildConsumer(inbox, executor, Substitute.For<ICommandBus>(), Substitute.For<IIntegrationOutboxStore>());
         await consumer.Consume(CreateContext(transport));
 
         await executor.DidNotReceive().ExecuteAsync(Arg.Any<Guid>(), Arg.Any<ConnectedAdAccountDto>(), Arg.Any<CancellationToken>());
@@ -62,8 +61,8 @@ public sealed class MediaSyncIntegrationConsumerTests
         inbox.TryRecordAsync(eventId, MediaSyncIntegrationConsumer.ConsumerName, Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<GetConnectedAdAccountsQuery>(), Arg.Any<CancellationToken>())
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<GetConnectedAdAccountsQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<IReadOnlyList<ConnectedAdAccountDto>>.Success([account]));
 
         var executor = Substitute.For<IConnectedAdAccountMetaSyncExecutor>();
@@ -90,8 +89,8 @@ public sealed class MediaSyncIntegrationConsumerTests
         var inbox = Substitute.For<IIntegrationInboxStore>();
         inbox.ExistsAsync(eventId, MediaSyncIntegrationConsumer.ConsumerName, Arg.Any<CancellationToken>()).Returns(false);
 
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<GetConnectedAdAccountsQuery>(), Arg.Any<CancellationToken>())
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<GetConnectedAdAccountsQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<IReadOnlyList<ConnectedAdAccountDto>>.Success([account]));
 
         var executor = Substitute.For<IConnectedAdAccountMetaSyncExecutor>();
@@ -134,8 +133,8 @@ public sealed class MediaSyncIntegrationConsumerTests
         inbox.TryRecordAsync(eventId, MediaSyncIntegrationConsumer.ConsumerName, Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<GetConnectedAdAccountsQuery>(), Arg.Any<CancellationToken>())
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<GetConnectedAdAccountsQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<IReadOnlyList<ConnectedAdAccountDto>>.Success(Array.Empty<ConnectedAdAccountDto>()));
 
         var executor = Substitute.For<IConnectedAdAccountMetaSyncExecutor>();
@@ -174,7 +173,7 @@ public sealed class MediaSyncIntegrationConsumerTests
     private static MediaSyncIntegrationConsumer BuildConsumer(
         IIntegrationInboxStore inbox,
         IConnectedAdAccountMetaSyncExecutor executor,
-        ISender sender,
+        ICommandBus sender,
         IIntegrationOutboxStore outboxStore)
     {
         var services = new ServiceCollection();

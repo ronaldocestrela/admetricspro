@@ -1,5 +1,6 @@
 using Automations.Application.Rules.Services;
 using Automations.Domain.Services;
+using BuildingBlocks.Application.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Automations.Application.DependencyInjection;
@@ -16,10 +17,7 @@ public static class AutomationsApplicationExtensions
     /// <returns>A mesma coleção de serviços para encadeamento.</returns>
     public static IServiceCollection AddAutomationsApplication(this IServiceCollection services)
     {
-        services.AddMediatR(cfg =>
-        {
-            cfg.RegisterServicesFromAssembly(typeof(AutomationsApplicationExtensions).Assembly);
-        });
+        services.AddMessaging(typeof(AutomationsApplicationExtensions).Assembly);
 
         services.AddScoped<IRuleConditionEvaluator, RuleConditionEvaluator>();
         services.AddScoped<IRuleActionDispatcher, RuleActionDispatcher>();

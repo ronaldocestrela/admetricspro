@@ -1,27 +1,26 @@
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Abstractions;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using SocialPublishing.Application.Abstractions;
 
 namespace SocialPublishing.Infrastructure.Persistence;
 
 /// <summary>
-/// Consolida alterações no <see cref="SocialPublishingDbContext"/> e publica eventos de domínio via MediatR.
+/// Consolida alterações no <see cref="SocialPublishingDbContext"/> e publica eventos de domínio via ICommandBus.
 /// </summary>
 public sealed class SocialPublishingUnitOfWork : ISocialPublishingUnitOfWork
 {
     private readonly SocialPublishingDbContextAccessor _contextAccessor;
-    private readonly IPublisher? _publisher;
+    private readonly IEventPublisher? _publisher;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="SocialPublishingUnitOfWork"/>.
     /// </summary>
     /// <param name="contextAccessor">Acessor scoped do contexto social.</param>
-    /// <param name="publisher">Publicador in-memory de notificações MediatR.</param>
+    /// <param name="publisher">Publicador in-memory de notificações in-process.</param>
     public SocialPublishingUnitOfWork(
         SocialPublishingDbContextAccessor contextAccessor,
-        IPublisher? publisher = null)
+        IEventPublisher? publisher = null)
     {
         _contextAccessor = contextAccessor ?? throw new ArgumentNullException(nameof(contextAccessor));
         _publisher = publisher;
@@ -68,9 +67,9 @@ public sealed class SocialPublishingUnitOfWork : ISocialPublishingUnitOfWork
     {
         var notificationType = typeof(DomainEventNotification<>).MakeGenericType(domainEvent.GetType());
         var notification = Activator.CreateInstance(notificationType, domainEvent);
-        if (notification is INotification mediatRNotification)
+        if (notification is not null)
         {
-            await _publisher!.Publish(mediatRNotification, cancellationToken);
+            await _publisher!.PublishAsync(notification, cancellationToken);
         }
     }
 }

@@ -7,9 +7,9 @@ using Integrations.Application.Campaigns.Commands.SyncCampaignHierarchy;
 using Integrations.Application.Campaigns.Commands.SyncCampaignMetrics;
 using Integrations.Application.Persistence;
 using Integrations.Domain.Meta;
-using MediatR;
 using Microsoft.Extensions.Options;
 using Tenants.Application.Integrations.DTOs;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Background;
 
@@ -17,7 +17,7 @@ namespace WebApi.Background;
 /// Sincronização Meta in-process com journal e métricas no lookback configurado.
 /// </summary>
 public sealed class ConnectedAdAccountMetaSyncExecutor(
-    ISender sender,
+    ICommandBus sender,
     IMetaOperationRepository journal,
     IIntegrationsUnitOfWork unitOfWork,
     IOptions<MetaSynchronizationOptions> options,
@@ -49,7 +49,7 @@ public sealed class ConnectedAdAccountMetaSyncExecutor(
             return Result.Success();
         }
 
-        var hierarchy = await sender.Send(new SyncCampaignHierarchyCommand(account.WorkspaceId, account.Id, "MetaAds"), cancellationToken);
+        var hierarchy = await sender.SendAsync(new SyncCampaignHierarchyCommand(account.WorkspaceId, account.Id, "MetaAds"), cancellationToken);
         Error? syncError = hierarchy.IsFailure ? hierarchy.Error : null;
         if (syncError is null)
         {
@@ -61,7 +61,7 @@ public sealed class ConnectedAdAccountMetaSyncExecutor(
 
             var until = DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, timeZone).Date, DateTimeKind.Utc);
             var lookbackDays = Math.Clamp(options.Value.LookbackDays, 1, 90);
-            var metrics = await sender.Send(
+            var metrics = await sender.SendAsync(
                 new SyncCampaignMetricsCommand(
                     account.WorkspaceId,
                     account.Id,

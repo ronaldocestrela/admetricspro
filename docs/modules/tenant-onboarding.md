@@ -27,7 +27,7 @@ sequenceDiagram
     participant UI as OnboardingPage.razor (Blazor Server)
     participant Svc as TenantOnboardingClientService
     participant API as Web API HTTP
-    participant Med as MediatR Pipeline
+    participant Med as ICommandBus Pipeline
     participant Hdl as RegisterTenantOnboardingCommandHandler
     participant Prov as TenantProvisioningService
     participant Sql as SQL Server (Dedicated Instance)

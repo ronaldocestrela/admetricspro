@@ -7,6 +7,7 @@ using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using NSubstitute;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Integrations.Campaigns;
 
@@ -49,7 +50,7 @@ public sealed class ActivateCampaignCommandHandlerTests
         _hierarchyRepository.GetCampaignByIdAsync(campaignId, Arg.Any<CancellationToken>())
             .Returns(campaign);
 
-        var handler = new ActivateCampaignCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<MediatR.ISender>());
+        var handler = new ActivateCampaignCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<ICommandBus>());
         var command = new ActivateCampaignCommand(_workspaceId, campaignId, "Ativação de teste");
 
         var result = await handler.Handle(command, CancellationToken.None);
@@ -70,7 +71,7 @@ public sealed class ActivateCampaignCommandHandlerTests
         _hierarchyRepository.GetCampaignByIdAsync(campaignId, Arg.Any<CancellationToken>())
             .Returns((Campaign?)null);
 
-        var handler = new ActivateCampaignCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<MediatR.ISender>());
+        var handler = new ActivateCampaignCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<ICommandBus>());
         var command = new ActivateCampaignCommand(_workspaceId, campaignId);
 
         var result = await handler.Handle(command, CancellationToken.None);
@@ -103,7 +104,7 @@ public sealed class ActivateCampaignCommandHandlerTests
         _hierarchyRepository.GetCampaignByIdAsync(campaignId, Arg.Any<CancellationToken>())
             .Returns(campaign);
 
-        var handler = new ActivateCampaignCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<MediatR.ISender>());
+        var handler = new ActivateCampaignCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<ICommandBus>());
         var command = new ActivateCampaignCommand(_workspaceId, campaignId);
 
         var result = await handler.Handle(command, CancellationToken.None);

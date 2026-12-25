@@ -8,7 +8,6 @@ using Analytics.Application.Reports.Commands.UpdateReportSchedule;
 using Analytics.Application.Reports.DTOs;
 using Analytics.Application.Reports.Queries;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -22,13 +21,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/workspaces/{workspaceId:guid}/reports")]
 public sealed class ReportsController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly IMessagingFeatureGate _messagingFeatureGate;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="ReportsController"/>.
     /// </summary>
-  public ReportsController(ISender sender, IMessagingFeatureGate messagingFeatureGate)
+  public ReportsController(ICommandBus sender, IMessagingFeatureGate messagingFeatureGate)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         _messagingFeatureGate = messagingFeatureGate ?? throw new ArgumentNullException(nameof(messagingFeatureGate));
@@ -45,7 +44,7 @@ public sealed class ReportsController : ControllerBase
         [FromRoute] Guid workspaceId,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetReportSchedulesQuery(workspaceId), cancellationToken);
+        var result = await _sender.SendAsync(new GetReportSchedulesQuery(workspaceId), cancellationToken);
         if (result.IsFailure) return BadRequest(result);
         return Ok(result);
     }
@@ -80,7 +79,7 @@ public sealed class ReportsController : ControllerBase
             request.IncludePacingSummary,
             request.Recipients);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure) return BadRequest(result);
         return Ok(result);
     }
@@ -117,7 +116,7 @@ public sealed class ReportsController : ControllerBase
             IsActive: true,
             request.Recipients ?? new List<ReportRecipientDto>());
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure) return BadRequest(result);
         return Ok(result);
     }
@@ -134,7 +133,7 @@ public sealed class ReportsController : ControllerBase
         [FromRoute] Guid scheduleId,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new DeleteReportScheduleCommand(scheduleId), cancellationToken);
+        var result = await _sender.SendAsync(new DeleteReportScheduleCommand(scheduleId), cancellationToken);
         if (result.IsFailure) return BadRequest(result);
         return Ok(result);
     }
@@ -154,7 +153,7 @@ public sealed class ReportsController : ControllerBase
     {
         if (_messagingFeatureGate.IsEnabled)
         {
-            var accept = await _sender.Send(
+            var accept = await _sender.SendAsync(
                 new AcceptGenerateReportCommand(
                     workspaceId,
                     request.Title,
@@ -183,7 +182,7 @@ public sealed class ReportsController : ControllerBase
             request.IncludePacingSummary,
             request.ExpirationDays);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure) return BadRequest(result);
         return Ok(result);
     }
@@ -203,11 +202,11 @@ public sealed class ReportsController : ControllerBase
     {
         if (_messagingFeatureGate.IsEnabled)
         {
-            var accept = await _sender.Send(new AcceptDispatchReportCommand(workspaceId, scheduleId), cancellationToken);
+            var accept = await _sender.SendAsync(new AcceptDispatchReportCommand(workspaceId, scheduleId), cancellationToken);
             return accept.IsFailure ? BadRequest(accept) : Ok(accept);
         }
 
-        var result = await _sender.Send(new DispatchReportScheduleCommand(scheduleId), cancellationToken);
+        var result = await _sender.SendAsync(new DispatchReportScheduleCommand(scheduleId), cancellationToken);
         if (result.IsFailure) return BadRequest(result);
         return Ok(result);
     }
@@ -223,7 +222,7 @@ public sealed class ReportsController : ControllerBase
         [FromQuery] int limit = 50,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetGeneratedReportsQuery(workspaceId, limit), cancellationToken);
+        var result = await _sender.SendAsync(new GetGeneratedReportsQuery(workspaceId, limit), cancellationToken);
         return Ok(result);
     }
 
@@ -239,7 +238,7 @@ public sealed class ReportsController : ControllerBase
         [FromRoute] Guid reportId,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetReportPdfQuery(reportId, null), cancellationToken);
+        var result = await _sender.SendAsync(new GetReportPdfQuery(reportId, null), cancellationToken);
         if (result.IsFailure) return NotFound(result);
 
         return File(result.Value, "application/pdf", $"relatorio-{reportId}.pdf");

@@ -1,0 +1,372 @@
+@namespace WebApp.Components.Agents
+@using System.Globalization
+@using global::Agents.Application.Dossiers.DTOs
+@using global::Agents.Domain
+@using global::Agents.Domain.Dossiers
+@using BuildingBlocks.Domain.Primitives
+@using WebApp.Services.Agents
+@inject IAgentsClient AgentsClient
+
+<div class="client-dossier-form" data-testid="client-dossier-form">
+    @if (!string.IsNullOrEmpty(_loadError))
+    {
+        <div class="alert alert-danger" data-testid="dossier-load-error">@_loadError</div>
+    }
+
+    @if (!string.IsNullOrEmpty(_saveError))
+    {
+        <div class="alert alert-danger" data-testid="dossier-save-error">@_saveError</div>
+    }
+
+    @if (_isLoading)
+    {
+        <p class="text-muted" data-testid="dossier-loading">Carregando dossiê…</p>
+    }
+    else
+    {
+        @if (_version is int version)
+        {
+            <p class="text-muted" data-testid="dossier-version">Versão @version@_statusLabel</p>
+        }
+
+        <div class="mb-3">
+            <label class="form-label" for="dossier-site-url">URL do site</label>
+            <input id="dossier-site-url"
+                   class="form-control"
+                   maxlength="@DossierLimits.MaxSiteUrlLength"
+                   data-testid="dossier-site-url"
+                   @bind="_siteUrl"
+                   placeholder="https://cliente.example" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="dossier-offer">Oferta</label>
+            <input id="dossier-offer"
+                   class="form-control"
+                   maxlength="@DossierLimits.MaxOfferLength"
+                   data-testid="dossier-offer"
+                   @bind="_offer" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="dossier-icp">ICP</label>
+            <input id="dossier-icp"
+                   class="form-control"
+                   maxlength="@DossierLimits.MaxIcpLength"
+                   data-testid="dossier-icp"
+                   @bind="_icp" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="dossier-budget">Orçamento mensal de mídia</label>
+            <input id="dossier-budget"
+                   class="form-control"
+                   inputmode="decimal"
+                   data-testid="dossier-budget"
+                   @bind="_budgetText" />
+            <p class="small text-muted mb-0">Zero é válido. Use ponto ou vírgula decimal.</p>
+        </div>
+
+        <fieldset class="mb-3">
+            <legend class="form-label">Canais</legend>
+            <p class="small text-muted">Nenhum canal marcado também é um briefing válido.</p>
+            @foreach (var channel in ChannelCatalog)
+            {
+                var current = channel;
+                <div class="form-check">
+                    <input id="@ChannelInputId(current)"
+                           type="checkbox"
+                           class="form-check-input"
+                           data-testid="@ChannelTestId(current)"
+                           checked="@_channels.Contains(current)"
+                           @onchange="args => ToggleChannel(current, args)" />
+                    <label class="form-check-label" for="@ChannelInputId(current)">@ChannelLabel(current)</label>
+                </div>
+            }
+        </fieldset>
+
+        <div class="row g-2 mb-3">
+            <div class="col-md-6">
+                <label class="form-label" for="dossier-country">País</label>
+                <input id="dossier-country"
+                       class="form-control"
+                       maxlength="@DossierLimits.MaxMarketTextLength"
+                       data-testid="dossier-country"
+                       @bind="_country" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="dossier-city">Cidade</label>
+                <input id="dossier-city"
+                       class="form-control"
+                       maxlength="@DossierLimits.MaxMarketTextLength"
+                       data-testid="dossier-city"
+                       @bind="_city" />
+            </div>
+        </div>
+
+        <fieldset class="mb-3">
+            <legend class="form-label">Restrições</legend>
+            <p class="small text-muted">Uma linha por item. Até @DossierLimits.MaxRestrictionItems itens, com @DossierLimits.MaxRestrictionItemLength caracteres cada.</p>
+            <div class="mb-3">
+                <label class="form-label" for="dossier-forbidden-terms">Termos proibidos</label>
+                <textarea id="dossier-forbidden-terms"
+                          class="form-control"
+                          rows="3"
+                          data-testid="dossier-forbidden-terms"
+                          @bind="_forbiddenTermsText"></textarea>
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="dossier-competitors">Concorrentes</label>
+                <textarea id="dossier-competitors"
+                          class="form-control"
+                          rows="3"
+                          data-testid="dossier-competitors"
+                          @bind="_competitorsText"></textarea>
+            </div>
+            <div class="mb-0">
+                <label class="form-label" for="dossier-disallowed-claims">Promessas que não podem ser feitas</label>
+                <textarea id="dossier-disallowed-claims"
+                          class="form-control"
+                          rows="3"
+                          data-testid="dossier-disallowed-claims"
+                          @bind="_disallowedClaimsText"></textarea>
+            </div>
+        </fieldset>
+
+        <button type="button"
+                class="btn btn-primary"
+                data-testid="dossier-save"
+                disabled="@(!CanSave)"
+                @onclick="SaveAsync">
+            @(_isSaving ? "Salvando…" : "Salvar dossiê")
+        </button>
+
+        @if (!string.IsNullOrEmpty(_saveSuccess))
+        {
+            <div class="alert alert-success mt-3" data-testid="dossier-save-success">@_saveSuccess</div>
+        }
+    }
+</div>
+
+@code {
+    private static readonly AcquisitionChannel[] ChannelCatalog =
+    [
+        AcquisitionChannel.OrganicInstagram,
+        AcquisitionChannel.OrganicFacebook,
+        AcquisitionChannel.OrganicTikTok,
+        AcquisitionChannel.MetaAds,
+        AcquisitionChannel.GoogleAds,
+        AcquisitionChannel.TikTokAds,
+        AcquisitionChannel.MicrosoftAds,
+    ];
+
+    /// <summary>
+    /// Workspace dono do briefing.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public Guid WorkspaceId { get; set; }
+
+    private bool _isLoading = true;
+    private bool _isSaving;
+    private string? _loadError;
+    private string? _saveError;
+    private string? _saveSuccess;
+    private int? _version;
+    private string? _statusLabel;
+    private string _siteUrl = string.Empty;
+    private string _offer = string.Empty;
+    private string _icp = string.Empty;
+    private string _budgetText = "0";
+    private string _country = string.Empty;
+    private string _city = string.Empty;
+    private string _forbiddenTermsText = string.Empty;
+    private string _competitorsText = string.Empty;
+    private string _disallowedClaimsText = string.Empty;
+    private readonly List<AcquisitionChannel> _channels = [];
+    private Guid _loadedForWorkspace;
+
+    private bool CanSave => !_isSaving && !_isLoading;
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (WorkspaceId == Guid.Empty)
+        {
+            _isLoading = false;
+            return;
+        }
+
+        if (_loadedForWorkspace == WorkspaceId && !_isLoading)
+        {
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        _loadError = null;
+        _saveError = null;
+        _saveSuccess = null;
+        StateHasChanged();
+
+        var result = await AgentsClient.GetClientDossierAsync(WorkspaceId);
+        _isLoading = false;
+        _loadedForWorkspace = WorkspaceId;
+
+        if (result.IsSuccess)
+        {
+            ApplyDto(result.Value);
+            return;
+        }
+
+        if (result.Error.Code == AgentsErrors.DossierNotFound.Code)
+        {
+            ResetToEmpty();
+            return;
+        }
+
+        ResetToEmpty();
+        _loadError = FormatError(result.Error);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!CanSave)
+        {
+            return;
+        }
+
+        if (!TryParseBudget(_budgetText, out var budget))
+        {
+            _saveError = "Informe um orçamento mensal numérico.";
+            _saveSuccess = null;
+            return;
+        }
+
+        _isSaving = true;
+        _saveError = null;
+        _saveSuccess = null;
+        StateHasChanged();
+
+        var result = await AgentsClient.UpsertClientDossierAsync(
+            WorkspaceId,
+            _siteUrl.Trim(),
+            _offer.Trim(),
+            _icp.Trim(),
+            budget,
+            _channels.ToArray(),
+            _country.Trim(),
+            string.IsNullOrWhiteSpace(_city) ? null : _city.Trim(),
+            SplitLines(_forbiddenTermsText),
+            SplitLines(_competitorsText),
+            SplitLines(_disallowedClaimsText));
+
+        _isSaving = false;
+
+        if (result.IsFailure)
+        {
+            _saveError = FormatError(result.Error);
+            return;
+        }
+
+        ApplyDto(result.Value);
+        _saveSuccess = $"Dossiê salvo. Versão {result.Value.Version}.";
+    }
+
+    private void ApplyDto(ClientDossierDto dto)
+    {
+        _version = dto.Version;
+        _statusLabel = dto.Status == DossierStatus.Current ? " · Vigente" : " · Substituída";
+        _siteUrl = dto.SiteUrl;
+        _offer = dto.Offer;
+        _icp = dto.Icp;
+        _budgetText = dto.MonthlyMediaBudget.ToString(CultureInfo.InvariantCulture);
+        _country = dto.Market.Country;
+        _city = dto.Market.City ?? string.Empty;
+        _forbiddenTermsText = string.Join('\n', dto.Restrictions.ForbiddenTerms);
+        _competitorsText = string.Join('\n', dto.Restrictions.Competitors);
+        _disallowedClaimsText = string.Join('\n', dto.Restrictions.DisallowedClaims);
+        _channels.Clear();
+        _channels.AddRange(dto.Channels);
+    }
+
+    private void ResetToEmpty()
+    {
+        _version = null;
+        _statusLabel = null;
+        _siteUrl = string.Empty;
+        _offer = string.Empty;
+        _icp = string.Empty;
+        _budgetText = "0";
+        _country = string.Empty;
+        _city = string.Empty;
+        _forbiddenTermsText = string.Empty;
+        _competitorsText = string.Empty;
+        _disallowedClaimsText = string.Empty;
+        _channels.Clear();
+    }
+
+    private void ToggleChannel(AcquisitionChannel channel, ChangeEventArgs args)
+    {
+        var selected = args.Value is bool value && value;
+        if (selected)
+        {
+            if (!_channels.Contains(channel))
+            {
+                _channels.Add(channel);
+            }
+
+            return;
+        }
+
+        _channels.Remove(channel);
+    }
+
+    private static bool TryParseBudget(string? text, out decimal budget)
+    {
+        var trimmed = text?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            budget = 0m;
+            return true;
+        }
+
+        if (decimal.TryParse(trimmed, NumberStyles.Number, CultureInfo.InvariantCulture, out budget))
+        {
+            return true;
+        }
+
+        return decimal.TryParse(trimmed, NumberStyles.Number, CultureInfo.GetCultureInfo("pt-BR"), out budget);
+    }
+
+    private static IReadOnlyList<string> SplitLines(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return [];
+        }
+
+        return text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
+    private static string FormatError(Error error) => $"{error.Code} — {error.Description}";
+
+    private static string ChannelInputId(AcquisitionChannel channel) => $"dossier-channel-{channel}";
+
+    private static string ChannelTestId(AcquisitionChannel channel) => $"dossier-channel-{channel}";
+
+    private static string ChannelLabel(AcquisitionChannel channel) => channel switch
+    {
+        AcquisitionChannel.OrganicInstagram => "Instagram orgânico",
+        AcquisitionChannel.OrganicFacebook => "Facebook orgânico",
+        AcquisitionChannel.OrganicTikTok => "TikTok orgânico",
+        AcquisitionChannel.MetaAds => "Meta Ads",
+        AcquisitionChannel.GoogleAds => "Google Ads",
+        AcquisitionChannel.TikTokAds => "TikTok Ads",
+        AcquisitionChannel.MicrosoftAds => "Microsoft Advertising",
+        _ => channel.ToString(),
+    };
+}

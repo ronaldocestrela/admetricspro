@@ -4,7 +4,6 @@ using BuildingBlocks.Domain.Primitives;
 using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using Integrations.Application.Meta;
-using MediatR;
 
 namespace Integrations.Application.Campaigns.Commands.Mutations;
 
@@ -15,14 +14,14 @@ public sealed class AdjustCampaignBudgetCommandHandler : ICommandHandler<AdjustC
 {
     private readonly ICampaignHierarchyRepository _hierarchyRepository;
     private readonly IIntegrationsUnitOfWork _unitOfWork;
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="AdjustCampaignBudgetCommandHandler"/>.
     /// </summary>
     public AdjustCampaignBudgetCommandHandler(
         ICampaignHierarchyRepository hierarchyRepository,
-        IIntegrationsUnitOfWork unitOfWork, ISender sender)
+        IIntegrationsUnitOfWork unitOfWork, ICommandBus sender)
     {
         _hierarchyRepository = hierarchyRepository ?? throw new ArgumentNullException(nameof(hierarchyRepository));
         _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));

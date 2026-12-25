@@ -27,7 +27,7 @@ public sealed partial class TenantProvisioningService : ITenantProvisioningServi
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEncryptionService _encryptionService;
     private readonly IPasswordHasher _passwordHasher;
-    private readonly MediatR.IPublisher? _publisher;
+    private readonly IEventPublisher? _publisher;
     private readonly ICatalogIntegrationOutboxWriter? _catalogOutboxWriter;
     private readonly IMessagingFeatureGate? _messagingFeatureGate;
 
@@ -80,7 +80,7 @@ public sealed partial class TenantProvisioningService : ITenantProvisioningServi
         IUnitOfWork unitOfWork,
         IEncryptionService encryptionService,
         IPasswordHasher passwordHasher,
-        MediatR.IPublisher? publisher)
+        IEventPublisher? publisher)
         : this(masterDbContext, tenantRepository, unitOfWork, encryptionService, passwordHasher, publisher, null, null)
     {
     }
@@ -102,7 +102,7 @@ public sealed partial class TenantProvisioningService : ITenantProvisioningServi
         IUnitOfWork unitOfWork,
         IEncryptionService encryptionService,
         IPasswordHasher passwordHasher,
-        MediatR.IPublisher? publisher,
+        IEventPublisher? publisher,
         ICatalogIntegrationOutboxWriter? catalogOutboxWriter,
         IMessagingFeatureGate? messagingFeatureGate)
     {
@@ -253,7 +253,7 @@ public sealed partial class TenantProvisioningService : ITenantProvisioningServi
                 tenant.Tier,
                 tenant.CreatedAtUtc);
 
-            await _publisher.Publish(
+            await _publisher.PublishAsync(
                 new BuildingBlocks.Application.Messaging.DomainEventNotification<Master.Domain.Tenants.Events.TenantProvisionedEvent>(provisionedEvent),
                 cancellationToken);
         }

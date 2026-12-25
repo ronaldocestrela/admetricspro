@@ -153,7 +153,7 @@ public sealed class SquadsEndpointTests : IClassFixture<WebApplicationFactory<Pr
                 services.AddScoped<ITenantUserRepository>(_ => fakeUserRepo);
                 services.AddScoped<IWorkspaceRepository>(_ => fakeWorkspaceRepo);
                 services.AddScoped<ITenantUnitOfWork>(_ => fakeUow);
-                services.AddScoped<IUserPortfolioService, UserPortfolioService>();
+                services.AddScoped<IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<UserPortfolioService>(sp));
             });
         }).CreateClient();
 

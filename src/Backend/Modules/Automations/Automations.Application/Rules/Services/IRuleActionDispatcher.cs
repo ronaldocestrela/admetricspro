@@ -5,7 +5,7 @@ namespace Automations.Application.Rules.Services;
 
 /// <summary>
 /// Contrato do despachador de ações de mutação geradas por regras de automação.
-/// Traduz ações da DSL em comandos in-memory para o módulo Integrations via MediatR.
+/// Traduz ações da DSL em comandos in-memory para o módulo Integrations via ICommandBus.
 /// </summary>
 public interface IRuleActionDispatcher
 {

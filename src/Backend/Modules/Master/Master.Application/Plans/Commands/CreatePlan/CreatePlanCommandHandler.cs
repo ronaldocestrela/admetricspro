@@ -54,6 +54,16 @@ public sealed class CreatePlanCommandHandler : ICommandHandler<CreatePlanCommand
             return Result<PlanId>.Failure(featuresResult.Error);
         }
 
+        var agentLimitsResult = PlanAgentUsageLimits.Create(
+            command.MonthlyLanguageTokens,
+            command.MonthlyImages,
+            command.MonthlyVideoSeconds,
+            command.MonthlySiteCrawls);
+        if (agentLimitsResult.IsFailure)
+        {
+            return Result<PlanId>.Failure(agentLimitsResult.Error);
+        }
+
         var planResult = SubscriptionPlan.Create(
             command.Name,
             command.Description,
@@ -61,7 +71,8 @@ public sealed class CreatePlanCommandHandler : ICommandHandler<CreatePlanCommand
             command.MonthlyPrice,
             command.AnnualDiscountPercentage,
             limitsResult.Value,
-            featuresResult.Value);
+            featuresResult.Value,
+            agentLimitsResult.Value);
 
         if (planResult.IsFailure)
         {

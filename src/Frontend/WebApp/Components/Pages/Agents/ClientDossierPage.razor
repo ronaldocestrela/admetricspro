@@ -1,0 +1,73 @@
+@page "/agents/dossier"
+@page "/workspaces/{WorkspaceId:guid}/agents/dossier"
+@layout WebApp.Components.Layout.TenantMainLayout
+@using WebApp.Components.Agents
+@using WebApp.State
+@inject IWorkspaceContextStateProvider WorkspaceContextStateProvider
+@implements IDisposable
+
+<PageTitle>Dossiê do cliente</PageTitle>
+
+<div class="client-dossier-page" data-testid="client-dossier-page">
+    <header class="mb-4">
+        <h1 class="h3">Dossiê do cliente</h1>
+        <p class="text-muted mb-0">Briefing que os agentes leem. Cada gravação abre uma versão nova; esta tela mostra só a vigente.</p>
+    </header>
+
+    @if (_activeWorkspaceId == Guid.Empty)
+    {
+        <div class="alert alert-info" data-testid="client-dossier-select-workspace">
+            Selecione um cliente ativo na barra lateral para editar o dossiê.
+        </div>
+    }
+    else
+    {
+        <ClientDossierForm WorkspaceId="_activeWorkspaceId" @key="_activeWorkspaceId" />
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Workspace vindo da rota <c>/workspaces/{workspaceId}/agents/dossier</c>.
+    /// </summary>
+    [Parameter]
+    public Guid WorkspaceId { get; set; }
+
+    private Guid _activeWorkspaceId;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        WorkspaceContextStateProvider.OnWorkspaceChanged += HandleWorkspaceChanged;
+
+        if (WorkspaceId != Guid.Empty)
+        {
+            _activeWorkspaceId = WorkspaceId;
+            await WorkspaceContextStateProvider.SetActiveWorkspaceAsync(WorkspaceId, null);
+            return;
+        }
+
+        if (WorkspaceContextStateProvider.CurrentWorkspaceId is Guid current && current != Guid.Empty)
+        {
+            _activeWorkspaceId = current;
+        }
+    }
+
+    private void HandleWorkspaceChanged()
+    {
+        var contextId = WorkspaceContextStateProvider.CurrentWorkspaceId;
+        if (contextId is not Guid workspaceId || workspaceId == Guid.Empty || workspaceId == _activeWorkspaceId)
+        {
+            return;
+        }
+
+        _activeWorkspaceId = workspaceId;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        WorkspaceContextStateProvider.OnWorkspaceChanged -= HandleWorkspaceChanged;
+    }
+}

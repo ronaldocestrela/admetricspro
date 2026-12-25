@@ -4,17 +4,17 @@ using System.Reflection;
 using BuildingBlocks.Domain.Primitives;
 using FluentValidation;
 using FluentValidation.Results;
-using MediatR;
+using BuildingBlocks.Application.Messaging;
 
 namespace BuildingBlocks.Application.Behaviors;
 
 /// <summary>
-/// Intercepts MediatR requests to execute FluentValidation validators, converting validation failures
+/// Intercepts commands and queries to execute FluentValidation validators, converting validation failures
 /// into typed <see cref="Result"/> or <see cref="Result{TValue}"/> failures without throwing exceptions.
 /// </summary>
 /// <typeparam name="TRequest">The incoming request type.</typeparam>
 /// <typeparam name="TResponse">The expected response type, implementing <see cref="Result"/>.</typeparam>
-public sealed class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+public sealed class ValidationBehavior<TRequest, TResponse> : ICommandPipelineBehavior<TRequest, TResponse>
     where TRequest : notnull
 {
     private static readonly ConcurrentDictionary<Type, Func<Error, object>> GenericFailureFactoryCache = new();
@@ -38,7 +38,7 @@ public sealed class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<
     /// <returns>A response representing success or a validation failure.</returns>
     public async Task<TResponse> Handle(
         TRequest request,
-        RequestHandlerDelegate<TResponse> next,
+        CommandPipelineDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(next);

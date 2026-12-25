@@ -1,4 +1,3 @@
-using MediatR;
 
 namespace SocialPublishing.Contracts.Notifications;
 
@@ -27,4 +26,4 @@ public sealed record OrganicTractionDetectedNotification(
     decimal EngagementRate,
     decimal BaselineMedianEngagement,
     decimal EngagementMultiple,
-    DateTime DetectedAtUtc) : INotification;
+    DateTime DetectedAtUtc) ;

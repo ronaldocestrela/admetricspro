@@ -1,6 +1,5 @@
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 
 namespace Master.Application.Messaging.Queries.GetIntegrationDeadLetters;
 
@@ -9,4 +8,4 @@ namespace Master.Application.Messaging.Queries.GetIntegrationDeadLetters;
 /// </summary>
 /// <param name="Limit">Quantidade máxima por origem.</param>
 public sealed record GetIntegrationDeadLettersQuery(int Limit = 50)
-    : IRequest<Result<IReadOnlyList<IntegrationDeadLetterListItemDto>>>;
+    : IQuery<IReadOnlyList<IntegrationDeadLetterListItemDto>>;

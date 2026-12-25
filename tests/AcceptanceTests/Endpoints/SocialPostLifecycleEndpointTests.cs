@@ -234,11 +234,11 @@ public sealed class SocialPostLifecycleEndpointTests : IClassFixture<WebApplicat
             {
                 services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(_ =>
                     new TestPermissionEvaluator());
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddScoped<IWorkspaceRepository>(_ => workspaceRepo);
                 services.AddScoped<IOrganicPostRepository>(_ => postRepo);
-                services.AddScoped<IPublicationJobRepository, AcceptancePublicationJobRepository>();
-                services.AddScoped<ISocialPublishingUnitOfWork, StubUnitOfWork>();
+                services.AddScoped<IPublicationJobRepository>(sp => ActivatorUtilities.CreateInstance<AcceptancePublicationJobRepository>(sp));
+                services.AddScoped<ISocialPublishingUnitOfWork>(sp => ActivatorUtilities.CreateInstance<StubUnitOfWork>(sp));
                 if (fixedUtcNow.HasValue)
                 {
                     services.AddSingleton<TimeProvider>(new FixedTimeProvider(fixedUtcNow.Value));

@@ -226,11 +226,11 @@ public sealed class SocialBrandVoiceEndpointTests : IClassFixture<WebApplication
             {
                 services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(_ =>
                     new TestPermissionEvaluator(allowSocialRead, allowCopilotGenerate));
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddScoped<IWorkspaceRepository>(_ => workspaceRepo);
                 services.AddSingleton(_brandVoiceRepository);
                 services.AddScoped<IBrandVoiceRepository>(sp => sp.GetRequiredService<AcceptanceInMemoryBrandVoiceRepository>());
-                services.AddScoped<ISocialPublishingUnitOfWork, AcceptanceStubSocialUnitOfWork>();
+                services.AddScoped<ISocialPublishingUnitOfWork>(sp => ActivatorUtilities.CreateInstance<AcceptanceStubSocialUnitOfWork>(sp));
             });
         }).CreateClient();
 

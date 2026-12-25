@@ -84,6 +84,25 @@ public sealed class SubscriptionPlanEntityTypeConfiguration : IEntityTypeConfigu
                 .IsRequired();
         });
 
+        builder.OwnsOne(plan => plan.AgentUsageLimits, limits =>
+        {
+            limits.Property(l => l.MonthlyLanguageTokens)
+                .HasColumnName("MonthlyLanguageTokens")
+                .IsRequired();
+
+            limits.Property(l => l.MonthlyImages)
+                .HasColumnName("MonthlyImages")
+                .IsRequired();
+
+            limits.Property(l => l.MonthlyVideoSeconds)
+                .HasColumnName("MonthlyVideoSeconds")
+                .IsRequired();
+
+            limits.Property(l => l.MonthlySiteCrawls)
+                .HasColumnName("MonthlySiteCrawls")
+                .IsRequired();
+        });
+
         builder
             .Property(plan => plan.IsActive)
             .IsRequired();

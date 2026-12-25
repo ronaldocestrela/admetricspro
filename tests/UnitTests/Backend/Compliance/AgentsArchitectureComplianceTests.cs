@@ -3,7 +3,7 @@ using System.Xml.Linq;
 using BuildingBlocks.Application.Behaviors;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
+using BuildingBlocks.Application.Messaging;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -25,50 +25,124 @@ public sealed class AgentsArchitectureComplianceTests
 
     /// <summary>
     /// AGENTS.md Seção 1 (Princípio 5) e Seção 3.1:
-    /// Todo command handler ou query handler MediatR deve retornar Result ou Result&lt;T&gt;.
+    /// Todo command handler ou query handler deve retornar Result ou Result&lt;T&gt;.
     /// Proibido retorno de tipos brutos não encapsulados ou fluxo baseado em exceptions.
     /// </summary>
     [Fact]
-    public void AllMediatRRequestHandlers_MustReturnResultOrResultOfT()
+    public void AllCommandAndQueryHandlers_MustReturnResultOrResultOfT()
     {
-        // Arrange
-        var handlerInterfaceType = typeof(IRequestHandler<,>);
-
         var socialPublishingApplication = SocialPublishingComplianceAssemblyLoader.TryLoad("SocialPublishing.Application");
         socialPublishingApplication.Should().NotBeNull("SocialPublishing.Application deve existir na solution.");
+
+        var agentsApplication = AgentsComplianceAssemblyLoader.Load("Agents.Application");
+        var integrationsApplication = typeof(global::Integrations.Application.DependencyInjection.IntegrationsApplicationServiceExtensions).Assembly;
+        var analyticsApplication = typeof(global::Analytics.Application.DependencyInjection.AnalyticsApplicationServiceExtensions).Assembly;
+        var automationsApplication = typeof(global::Automations.Application.DependencyInjection.AutomationsApplicationExtensions).Assembly;
 
         var handlerTypes = ApplicationAssembly.GetExportedTypes()
             .Concat(TenantsApplicationAssembly.GetExportedTypes())
             .Concat(socialPublishingApplication!.GetExportedTypes())
+            .Concat(agentsApplication.GetExportedTypes())
+            .Concat(integrationsApplication.GetExportedTypes())
+            .Concat(analyticsApplication.GetExportedTypes())
+            .Concat(automationsApplication.GetExportedTypes())
             .Where(t => !t.IsAbstract && !t.IsInterface)
-            .Where(t => t.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == handlerInterfaceType))
+            .Where(IsCommandOrQueryHandler)
             .ToList();
 
-        handlerTypes.Should().NotBeEmpty("A camada de aplicação deve conter handlers MediatR.");
+        handlerTypes.Should().NotBeEmpty("A camada de aplicação deve conter handlers de comando e consulta.");
 
         var nonResultHandlers = new List<string>();
 
-        // Act & Assert
         foreach (var handler in handlerTypes)
         {
-            var handlerInterfaces = handler.GetInterfaces()
-                .Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == handlerInterfaceType);
-
-            foreach (var hi in handlerInterfaces)
+            foreach (var handle in handler.GetMethods(BindingFlags.Public | BindingFlags.Instance).Where(m => m.Name == "Handle"))
             {
-                var responseType = hi.GetGenericArguments()[1];
+                var responseType = UnwrapTask(handle.ReturnType);
                 var isResult = responseType == typeof(Result) ||
                                (responseType.IsGenericType && responseType.GetGenericTypeDefinition() == typeof(Result<>));
 
                 if (!isResult)
                 {
-                    nonResultHandlers.Add($"{handler.FullName} implementa {hi} com tipo de retorno inválido '{responseType.FullName}'.");
+                    nonResultHandlers.Add($"{handler.FullName}.Handle retorna '{handle.ReturnType.FullName}'.");
                 }
             }
         }
 
         nonResultHandlers.Should().BeEmpty(
-            $"Todos os handlers MediatR devem retornar Result ou Result<T> conforme AGENTS.md Seção 1.5 e 3.1:{Environment.NewLine}{string.Join(Environment.NewLine, nonResultHandlers)}");
+            $"Todos os handlers devem retornar Result ou Result<T> conforme AGENTS.md Seção 1.5 e 3.1:{Environment.NewLine}{string.Join(Environment.NewLine, nonResultHandlers)}");
+    }
+
+    /// <summary>
+    /// ADR 0056: nenhum projeto da solution referencia o pacote MediatR.
+    /// </summary>
+    [Fact]
+    public void Solution_MustNotReferenceMediatRPackage()
+    {
+        var solutionRoot = MessagingBrokerComplianceScanner.ResolveSolutionRootForTests();
+        solutionRoot.Should().NotBeNull("AdMetricsPro.sln deve ser encontrado.");
+
+        var violations = Directory.EnumerateFiles(solutionRoot!, "*.csproj", SearchOption.AllDirectories)
+            .SelectMany(path =>
+            {
+                var doc = XDocument.Load(path);
+                return doc.Descendants()
+                    .Where(e => e.Name.LocalName == "PackageReference")
+                    .Select(e => e.Attribute("Include")?.Value ?? string.Empty)
+                    .Where(package => package.StartsWith("MediatR", StringComparison.OrdinalIgnoreCase))
+                    .Select(package => $"{path}: PackageReference '{package}' proibido pelo ADR 0056.");
+            })
+            .ToList();
+
+        violations.Should().BeEmpty(string.Join(Environment.NewLine, violations));
+    }
+
+    /// <summary>
+    /// ADR 0056: Domain, Application e frontends não referenciam WolverineFx.
+    /// </summary>
+    [Fact]
+    public void GuardedProjects_MustNotReferenceWolverineFx()
+    {
+        var projectPaths = MessagingBrokerComplianceScanner.EnumerateGuardedProjectPaths().ToList();
+        projectPaths.Should().NotBeEmpty();
+
+        var violations = new List<string>();
+        foreach (var csprojPath in projectPaths)
+        {
+            var doc = XDocument.Load(csprojPath);
+            var packageRefs = doc.Descendants()
+                .Where(e => e.Name.LocalName == "PackageReference")
+                .Select(e => e.Attribute("Include")?.Value ?? string.Empty);
+
+            foreach (var package in packageRefs)
+            {
+                if (package.StartsWith("Wolverine", StringComparison.OrdinalIgnoreCase))
+                {
+                    violations.Add($"{csprojPath}: PackageReference '{package}' proibido fora do host e do adaptador.");
+                }
+            }
+        }
+
+        violations.Should().BeEmpty(string.Join(Environment.NewLine, violations));
+    }
+
+    private static bool IsCommandOrQueryHandler(Type type)
+    {
+        return type.GetInterfaces().Any(i =>
+            i.IsGenericType &&
+            (i.GetGenericTypeDefinition() == typeof(ICommandHandler<>) ||
+             i.GetGenericTypeDefinition() == typeof(ICommandHandler<,>) ||
+             i.GetGenericTypeDefinition() == typeof(IQueryHandler<,>)));
+    }
+
+    private static Type UnwrapTask(Type returnType)
+    {
+        if (returnType.IsGenericType && returnType.GetGenericTypeDefinition() == typeof(Task<>))
+        {
+            return returnType.GetGenericArguments()[0];
+        }
+
+        return returnType;
     }
 
     /// <summary>
@@ -134,9 +208,12 @@ public sealed class AgentsArchitectureComplianceTests
         var socialPublishingApplication = SocialPublishingComplianceAssemblyLoader.TryLoad("SocialPublishing.Application");
         socialPublishingApplication.Should().NotBeNull("SocialPublishing.Application deve existir na solution.");
 
+        var agentsApplication = AgentsComplianceAssemblyLoader.Load("Agents.Application");
+
         var repositoryInterfaces = ApplicationAssembly.GetExportedTypes()
             .Concat(BuildingBlocksApplicationAssembly.GetExportedTypes())
             .Concat(socialPublishingApplication!.GetExportedTypes())
+            .Concat(agentsApplication.GetExportedTypes())
             .Where(t => t.IsInterface && t.Name.EndsWith("Repository"))
             .ToList();
 
@@ -412,9 +489,13 @@ public sealed class AgentsArchitectureComplianceTests
                      "Automations.Application",
                      "SocialPublishing.Domain",
                      "SocialPublishing.Application",
+                     "Agents.Domain",
+                     "Agents.Application",
                  })
         {
-            var assembly = SocialPublishingComplianceAssemblyLoader.TryLoad(assemblyName);
+            var assembly = assemblyName.StartsWith("Agents.", StringComparison.Ordinal)
+                ? AgentsComplianceAssemblyLoader.Load(assemblyName)
+                : SocialPublishingComplianceAssemblyLoader.TryLoad(assemblyName);
             if (assembly is null)
             {
                 continue;
@@ -494,9 +575,14 @@ public sealed class AgentsArchitectureComplianceTests
                      "SocialPublishing.Domain",
                      "SocialPublishing.Application",
                      "SocialPublishing.Infrastructure",
+                     "Agents.Domain",
+                     "Agents.Application",
+                     "Agents.Infrastructure",
                  })
         {
-            var assembly = SocialPublishingComplianceAssemblyLoader.TryLoad(assemblyName);
+            var assembly = assemblyName.StartsWith("Agents.", StringComparison.Ordinal)
+                ? AgentsComplianceAssemblyLoader.Load(assemblyName)
+                : SocialPublishingComplianceAssemblyLoader.TryLoad(assemblyName);
             if (assembly is null)
             {
                 continue;
@@ -542,13 +628,158 @@ public sealed class AgentsArchitectureComplianceTests
         var configuration = new ConfigurationBuilder().Build();
         method.Invoke(null, [services, configuration]);
 
-        services.Should().Contain(sd => sd.ServiceType == typeof(IMediator));
         services.Should().Contain(sd =>
             sd.ServiceType.IsGenericType &&
-            sd.ServiceType.GetGenericTypeDefinition() == typeof(IPipelineBehavior<,>) &&
+            sd.ServiceType.GetGenericTypeDefinition() == typeof(ICommandPipelineBehavior<,>) &&
             sd.ImplementationType != null &&
             sd.ImplementationType.IsGenericType &&
             sd.ImplementationType.GetGenericTypeDefinition() == typeof(ValidationBehavior<,>));
+        services.Should().Contain(sd => sd.ServiceType == typeof(ICommandBus));
+        services.Should().NotContain(sd => sd.ServiceType.FullName == "MediatR.IMediator");
+    }
+
+    /// <summary>
+    /// Roadmap Agents Subfase 1.1: Agents.Domain permanece puro (somente BuildingBlocks.Domain).
+    /// </summary>
+    [Fact]
+    public void AgentsDomain_MustNotReferenceInfrastructureOrPresentation()
+    {
+        var assembly = AgentsComplianceAssemblyLoader.Load("Agents.Domain");
+        var referencedAssemblies = assembly.GetReferencedAssemblies()
+            .Select(a => a.Name)
+            .Where(n => n is not null)
+            .ToList();
+
+        referencedAssemblies.Should().NotContain(name => name!.Contains("Infrastructure"),
+            "Agents.Domain não pode depender da camada de Infrastructure.");
+        referencedAssemblies.Should().NotContain(name => name!.Contains("EntityFrameworkCore"),
+            "Agents.Domain não pode depender de persistência (EF Core).");
+        referencedAssemblies.Should().NotContain(name => name!.Contains("AspNetCore"),
+            "Agents.Domain não pode depender de ASP.NET Core.");
+        referencedAssemblies.Should().NotContain(name => name!.Contains("MassTransit"),
+            "Agents.Domain não pode depender de MassTransit.");
+        referencedAssemblies.Should().NotContain(name => name!.Contains("RabbitMQ.Client"),
+            "Agents.Domain não pode depender de RabbitMQ.Client.");
+        referencedAssemblies.Should().NotContain(name => name!.Contains("AWSSDK"),
+            "Agents.Domain não pode depender de AWSSDK.");
+
+        var projectReferences = AgentsComplianceAssemblyLoader.GetProjectReferenceAssemblyNames("Agents.Domain");
+        projectReferences.Should().BeEquivalentTo(["BuildingBlocks.Domain"],
+            "Agents.Domain deve referenciar apenas BuildingBlocks.Domain.");
+    }
+
+    /// <summary>
+    /// Roadmap Agents Subfase 1.1: Application isolada de Infrastructure, WebApi e outros módulos.
+    /// </summary>
+    [Fact]
+    public void AgentsApplication_MustNotReferenceForbiddenAssemblies()
+    {
+        var assembly = AgentsComplianceAssemblyLoader.Load("Agents.Application");
+        var referencedAssemblies = assembly.GetReferencedAssemblies()
+            .Select(a => a.Name)
+            .Where(n => n is not null)
+            .ToList();
+
+        referencedAssemblies.Should().NotContain(name => name!.Contains("Agents.Infrastructure"),
+            "Agents.Application não pode referenciar Agents.Infrastructure.");
+        referencedAssemblies.Should().NotContain(name => name!.Contains("WebApi"),
+            "Agents.Application não pode referenciar WebApi.");
+        referencedAssemblies.Should().NotContain(name => name!.StartsWith("Integrations.", StringComparison.Ordinal),
+            "Agents.Application não pode referenciar Integrations.*.");
+        referencedAssemblies.Should().NotContain(name => name!.StartsWith("Analytics.", StringComparison.Ordinal),
+            "Agents.Application não pode referenciar Analytics.*.");
+        referencedAssemblies.Should().NotContain(name => name!.Contains("SocialPublishing.Infrastructure"),
+            "Agents.Application não pode referenciar SocialPublishing.Infrastructure.");
+        referencedAssemblies.Should().NotContain(name => name!.Contains("Tenants.Infrastructure"),
+            "Agents.Application não pode referenciar Tenants.Infrastructure.");
+        referencedAssemblies.Should().NotContain(name => name!.EndsWith(".Infrastructure", StringComparison.Ordinal),
+            "Agents.Application não pode referenciar *.Infrastructure.");
+
+        var projectReferences = AgentsComplianceAssemblyLoader.GetProjectReferenceAssemblyNames("Agents.Application");
+        projectReferences.Should().BeEquivalentTo(
+            ["Agents.Domain", "Agents.Contracts", "BuildingBlocks.Application"],
+            "Agents.Application deve referenciar Domain, Contracts e BuildingBlocks.Application.");
+    }
+
+    /// <summary>
+    /// Roadmap Agents Subfase 1.1: Contracts expõe apenas tipos de integração leves sobre BuildingBlocks.
+    /// </summary>
+    [Fact]
+    public void AgentsContracts_MustReferenceOnlyBuildingBlocks()
+    {
+        AgentsComplianceAssemblyLoader.Load("Agents.Contracts");
+
+        var projectReferences = AgentsComplianceAssemblyLoader.GetProjectReferenceAssemblyNames("Agents.Contracts");
+        projectReferences.Should().BeEquivalentTo(["BuildingBlocks.Domain", "BuildingBlocks.Application"],
+            "Agents.Contracts deve referenciar somente BuildingBlocks.Domain e BuildingBlocks.Application.");
+    }
+
+    /// <summary>
+    /// Roadmap Agents Subfase 1.1: WebApp e BackofficeApp não podem referenciar Agents.Infrastructure.
+    /// </summary>
+    [Fact]
+    public void Frontends_MustNotReferenceAgentsInfrastructure()
+    {
+        foreach (var assemblyName in AgentsComplianceAssemblyLoader.RequiredAssemblyNames)
+        {
+            AgentsComplianceAssemblyLoader.Load(assemblyName);
+        }
+
+        foreach (var projectPath in new[]
+                 {
+                     AgentsComplianceAssemblyLoader.ResolveWebAppProjectPath(),
+                     AgentsComplianceAssemblyLoader.ResolveBackofficeAppProjectPath(),
+                 })
+        {
+            projectPath.Should().NotBeNull("WebApp.csproj e BackofficeApp.csproj devem ser localizados a partir da raiz da solution.");
+
+            var doc = XDocument.Load(projectPath!);
+            var projectReferences = doc.Descendants()
+                .Where(e => e.Name.LocalName == "ProjectReference")
+                .Select(e => e.Attribute("Include")?.Value ?? string.Empty)
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .ToList();
+
+            projectReferences.Should().NotContain(
+                path => path.Contains("Agents.Infrastructure", StringComparison.OrdinalIgnoreCase),
+                $"{projectPath} não pode referenciar Agents.Infrastructure.");
+        }
+    }
+
+    /// <summary>
+    /// Roadmap Agents Subfase 1.1: AddAgentsModule registra MediatR via AddMessaging (ValidationBehavior).
+    /// </summary>
+    [Fact]
+    public void AddAgentsModule_RegistersMessagingPipeline()
+    {
+        var infrastructureAssembly = AgentsComplianceAssemblyLoader.Load("Agents.Infrastructure");
+        var extensionType = infrastructureAssembly.GetExportedTypes()
+            .FirstOrDefault(t => t is { IsClass: true, IsSealed: true, IsAbstract: true }
+                                 && t.Name == "AgentsModuleServiceExtensions");
+        extensionType.Should().NotBeNull("Agents.Infrastructure deve expor AgentsModuleServiceExtensions.");
+
+        var method = extensionType!.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .FirstOrDefault(m => m.Name == "AddAgentsModule");
+        method.Should().NotBeNull("AddAgentsModule deve existir.");
+
+        var parameters = method!.GetParameters();
+        parameters.Should().HaveCount(2);
+        parameters[0].ParameterType.Should().Be(typeof(IServiceCollection));
+        parameters[1].ParameterType.Should().Be(typeof(IConfiguration));
+        method.ReturnType.Should().Be(typeof(IServiceCollection));
+
+        var services = new ServiceCollection();
+        var configuration = new ConfigurationBuilder().Build();
+        method.Invoke(null, [services, configuration]);
+
+        services.Should().Contain(sd =>
+            sd.ServiceType.IsGenericType &&
+            sd.ServiceType.GetGenericTypeDefinition() == typeof(ICommandPipelineBehavior<,>) &&
+            sd.ImplementationType != null &&
+            sd.ImplementationType.IsGenericType &&
+            sd.ImplementationType.GetGenericTypeDefinition() == typeof(ValidationBehavior<,>));
+        services.Should().Contain(sd => sd.ServiceType == typeof(ICommandBus));
+        services.Should().NotContain(sd => sd.ServiceType.FullName == "MediatR.IMediator");
     }
 }
 
@@ -656,6 +887,118 @@ internal static class SocialPublishingComplianceAssemblyLoader
 }
 
 /// <summary>
+/// Carrega assemblies Agents por nome para testes de conformidade sem referência de projeto obrigatória na compilação inicial.
+/// </summary>
+internal static class AgentsComplianceAssemblyLoader
+{
+    /// <summary>
+    /// Nomes dos assemblies do bounded context Agents exigidos pelos testes de conformidade.
+    /// </summary>
+    public static readonly string[] RequiredAssemblyNames =
+    [
+        "Agents.Domain",
+        "Agents.Contracts",
+        "Agents.Application",
+        "Agents.Infrastructure"
+    ];
+
+    /// <summary>
+    /// Tenta carregar um assembly pelo nome simples; retorna null se ainda não foi compilado na solution.
+    /// </summary>
+    /// <param name="assemblyName">Nome simples do assembly (ex.: Agents.Domain).</param>
+    /// <returns>Assembly carregado ou null.</returns>
+    public static Assembly? TryLoad(string assemblyName)
+    {
+        try
+        {
+            return Assembly.Load(new AssemblyName(assemblyName));
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (FileLoadException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Carrega um assembly pelo nome simples ou falha o teste com mensagem explícita.
+    /// </summary>
+    /// <param name="assemblyName">Nome simples do assembly.</param>
+    /// <returns>Assembly carregado.</returns>
+    public static Assembly Load(string assemblyName)
+    {
+        var assembly = TryLoad(assemblyName);
+        assembly.Should().NotBeNull($"O assembly {assemblyName} deve existir e ser carregável.");
+        return assembly!;
+    }
+
+    /// <summary>
+    /// Localiza WebApp.csproj subindo a partir do diretório base do teste até encontrar AdMetricsPro.sln.
+    /// </summary>
+    /// <returns>Caminho absoluto para WebApp.csproj ou null se a solution não for encontrada.</returns>
+    public static string? ResolveWebAppProjectPath()
+    {
+        return ResolveProjectPath("src", "Frontend", "WebApp", "WebApp.csproj");
+    }
+
+    /// <summary>
+    /// Localiza BackofficeApp.csproj subindo a partir do diretório base do teste até encontrar AdMetricsPro.sln.
+    /// </summary>
+    /// <returns>Caminho absoluto para BackofficeApp.csproj ou null se a solution não for encontrada.</returns>
+    public static string? ResolveBackofficeAppProjectPath()
+    {
+        return ResolveProjectPath("src", "Frontend", "BackofficeApp", "BackofficeApp.csproj");
+    }
+
+    /// <summary>
+    /// Lê os nomes de assembly inferidos das entradas ProjectReference de um projeto Agents.
+    /// </summary>
+    /// <param name="projectAssemblyName">Nome do projeto (ex.: Agents.Domain).</param>
+    /// <returns>Nomes simples dos assemblies referenciados via ProjectReference.</returns>
+    public static IReadOnlyList<string> GetProjectReferenceAssemblyNames(string projectAssemblyName)
+    {
+        var csprojPath = ResolveProjectPath(
+            "src",
+            "Backend",
+            "Modules",
+            "Agents",
+            projectAssemblyName,
+            $"{projectAssemblyName}.csproj");
+        csprojPath.Should().NotBeNull($"{projectAssemblyName}.csproj deve existir na solution.");
+
+        var doc = XDocument.Load(csprojPath!);
+        return doc.Descendants()
+            .Where(e => e.Name.LocalName == "ProjectReference")
+            .Select(e => e.Attribute("Include")?.Value ?? string.Empty)
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Select(path => Path.GetFileNameWithoutExtension(path.Replace('\\', '/')))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private static string? ResolveProjectPath(params string[] relativeSegments)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var slnPath = Path.Combine(directory.FullName, "AdMetricsPro.sln");
+            if (File.Exists(slnPath))
+            {
+                var candidate = Path.Combine([directory.FullName, ..relativeSegments]);
+                return File.Exists(candidate) ? candidate : null;
+            }
+
+            directory = directory.Parent;
+        }
+
+        return null;
+    }
+}
+
+/// <summary>
 /// Localiza projetos que não podem referenciar AWSSDK fora de BuildingBlocks.Infrastructure (ADR 0053 Fase 2).
 /// </summary>
 internal static class ObjectStorageSdkComplianceScanner
@@ -707,6 +1050,17 @@ internal static class ObjectStorageSdkComplianceScanner
             if (File.Exists(socialInfra))
             {
                 paths.Add(socialInfra);
+            }
+
+            var agentsInfra = Path.Combine(
+                backendSrc,
+                "Modules",
+                "Agents",
+                "Agents.Infrastructure",
+                "Agents.Infrastructure.csproj");
+            if (File.Exists(agentsInfra))
+            {
+                paths.Add(agentsInfra);
             }
         }
 
@@ -764,6 +1118,12 @@ internal static class MessagingBrokerComplianceScanner
 
         return paths.OrderBy(p => p, StringComparer.Ordinal);
     }
+
+    /// <summary>
+    /// Expõe a raiz da solution para testes de conformidade de pacotes.
+    /// </summary>
+    /// <returns>Caminho absoluto da pasta que contém AdMetricsPro.sln, ou nulo.</returns>
+    public static string? ResolveSolutionRootForTests() => ResolveSolutionRoot();
 
     private static string? ResolveSolutionRoot()
     {

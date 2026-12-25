@@ -4,7 +4,6 @@ using BuildingBlocks.Domain.Primitives;
 using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using Integrations.Application.Meta;
-using MediatR;
 
 namespace Integrations.Application.Campaigns.Commands.Mutations;
 
@@ -15,7 +14,7 @@ public sealed class ActivateCampaignCommandHandler : ICommandHandler<ActivateCam
 {
     private readonly ICampaignHierarchyRepository _hierarchyRepository;
     private readonly IIntegrationsUnitOfWork _unitOfWork;
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="ActivateCampaignCommandHandler"/>.
@@ -25,7 +24,7 @@ public sealed class ActivateCampaignCommandHandler : ICommandHandler<ActivateCam
     /// <param name="unitOfWork">Unidade de trabalho do módulo de integrações.</param>
     public ActivateCampaignCommandHandler(
         ICampaignHierarchyRepository hierarchyRepository,
-        IIntegrationsUnitOfWork unitOfWork, ISender sender)
+        IIntegrationsUnitOfWork unitOfWork, ICommandBus sender)
     {
         _hierarchyRepository = hierarchyRepository ?? throw new ArgumentNullException(nameof(hierarchyRepository));
         _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));

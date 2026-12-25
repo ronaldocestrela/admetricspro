@@ -61,6 +61,16 @@ public sealed class UpdatePlanCommandHandler : ICommandHandler<UpdatePlanCommand
             return Result.Failure(featuresResult.Error);
         }
 
+        var agentLimitsResult = PlanAgentUsageLimits.Create(
+            command.MonthlyLanguageTokens,
+            command.MonthlyImages,
+            command.MonthlyVideoSeconds,
+            command.MonthlySiteCrawls);
+        if (agentLimitsResult.IsFailure)
+        {
+            return Result.Failure(agentLimitsResult.Error);
+        }
+
         var detailsResult = plan.UpdateDetails(
             command.Name,
             command.Description,
@@ -73,6 +83,7 @@ public sealed class UpdatePlanCommandHandler : ICommandHandler<UpdatePlanCommand
 
         plan.UpdateLimits(limitsResult.Value);
         plan.UpdateFeatures(featuresResult.Value);
+        plan.UpdateAgentUsageLimits(agentLimitsResult.Value);
 
         await _unitOfWork.CommitAsync(cancellationToken);
 

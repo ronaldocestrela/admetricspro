@@ -57,6 +57,7 @@ public sealed class ResultJsonConverterFactory : JsonConverterFactory
                 root.TryGetProperty("Error", out errorProp))
             {
                 error = JsonSerializer.Deserialize<Error>(errorProp.GetRawText(), options) ?? Error.None;
+                error = ErrorJsonSpecialization.Apply(error, errorProp);
             }
 
             return Result.Failure(error);
@@ -68,7 +69,7 @@ public sealed class ResultJsonConverterFactory : JsonConverterFactory
             writer.WriteBoolean("isSuccess", value.IsSuccess);
             writer.WriteBoolean("isFailure", value.IsFailure);
             writer.WritePropertyName("error");
-            JsonSerializer.Serialize(writer, value.Error, options);
+            JsonSerializer.Serialize(writer, value.Error, value.Error.GetType(), options);
             writer.WriteEndObject();
         }
     }
@@ -103,6 +104,7 @@ public sealed class ResultJsonConverterFactory : JsonConverterFactory
                 root.TryGetProperty("Error", out errorProp))
             {
                 error = JsonSerializer.Deserialize<Error>(errorProp.GetRawText(), options) ?? Error.None;
+                error = ErrorJsonSpecialization.Apply(error, errorProp);
             }
 
             return Result<TValue>.Failure(error);
@@ -114,7 +116,7 @@ public sealed class ResultJsonConverterFactory : JsonConverterFactory
             writer.WriteBoolean("isSuccess", value.IsSuccess);
             writer.WriteBoolean("isFailure", value.IsFailure);
             writer.WritePropertyName("error");
-            JsonSerializer.Serialize(writer, value.Error, options);
+            JsonSerializer.Serialize(writer, value.Error, value.Error.GetType(), options);
             writer.WritePropertyName("value");
             if (value.IsSuccess)
             {

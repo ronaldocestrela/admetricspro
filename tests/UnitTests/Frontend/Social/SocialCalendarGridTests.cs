@@ -482,7 +482,9 @@ public sealed class SocialCalendarGridTests : BunitTestBase
     {
         var workspaceA = Guid.NewGuid();
         var workspaceB = Guid.NewGuid();
-        var postA = CreatePost(Guid.NewGuid(), workspaceA, new DateTime(2026, 11, 3, 13, 0, 0, DateTimeKind.Utc), OrganicPostStatus.Scheduled);
+        var anchor = DateOnly.FromDateTime(DateTime.UtcNow);
+        var scheduledUtc = new DateTime(anchor.Year, anchor.Month, 15, 15, 0, 0, DateTimeKind.Utc);
+        var postA = CreatePost(Guid.NewGuid(), workspaceA, scheduledUtc, OrganicPostStatus.Scheduled);
 
         _socialClient.ListPostsAsync(workspaceA, Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<IReadOnlyList<OrganicPostDto>>.Success(new[] { postA })));

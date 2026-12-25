@@ -5,7 +5,6 @@ using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using Integrations.Domain.Meta;
 using Integrations.Domain.OAuth;
-using MediatR;
 using Microsoft.Extensions.Options;
 
 namespace Integrations.Application.Meta;
@@ -31,7 +30,7 @@ public sealed record GetMetaResourceConfigurationQuery(Guid WorkspaceId, Guid Ac
 /// <param name="vaults">Cofre do workspace.</param>
 /// <param name="encryption">Proteção de credenciais.</param>
 /// <param name="options">Versão configurada.</param>
-public sealed class GetMetaResourceOptionsQueryHandler(ISender sender, ICampaignHierarchyRepository accounts,
+public sealed class GetMetaResourceOptionsQueryHandler(ICommandBus sender, ICampaignHierarchyRepository accounts,
     IOAuthTokenVaultRepository vaults, IOAuthEncryptionService encryption, IOptions<MetaAdsOAuthOptions> options)
     : IQueryHandler<GetMetaResourceOptionsQuery, MetaResourceDefinition>
 {
@@ -53,7 +52,7 @@ public sealed class GetMetaResourceOptionsQueryHandler(ISender sender, ICampaign
 /// <param name="vaults">Cofre do workspace.</param>
 /// <param name="encryption">Proteção de credenciais.</param>
 /// <param name="api">Adaptador Graph contextualizado.</param>
-public sealed class GetMetaResourceConfigurationQueryHandler(ISender sender, ICampaignHierarchyRepository accounts,
+public sealed class GetMetaResourceConfigurationQueryHandler(ICommandBus sender, ICampaignHierarchyRepository accounts,
     IOAuthTokenVaultRepository vaults, IOAuthEncryptionService encryption, IMetaManagementApi api)
     : IQueryHandler<GetMetaResourceConfigurationQuery, MetaResourceConfiguration>
 {

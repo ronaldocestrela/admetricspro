@@ -3,9 +3,9 @@ using Analytics.Application.Creatives.Queries.GetCreativeFatigueAnalysis;
 using Analytics.Application.Creatives.Queries.GetCreativeHubOverview;
 using Analytics.Application.Creatives.Queries.GetCrossPlatformComparison;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -18,13 +18,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/analytics/creatives")]
 public sealed class CreativeHubController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="CreativeHubController"/>.
     /// </summary>
-    /// <param name="sender">Mediador de comandos e consultas (MediatR).</param>
-    public CreativeHubController(ISender sender)
+    /// <param name="sender">Mediador in-process de comandos e consultas (ICommandBus).</param>
+    public CreativeHubController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -48,7 +48,7 @@ public sealed class CreativeHubController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new GetCreativeHubOverviewQuery(workspaceId, startDate, endDate);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -80,7 +80,7 @@ public sealed class CreativeHubController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new GetCreativeFatigueAnalysisQuery(workspaceId, adId, startDate, endDate);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -120,7 +120,7 @@ public sealed class CreativeHubController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new GetCrossPlatformComparisonQuery(workspaceId, assetFingerprint, assetName, previewUrl, startDate, endDate);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {

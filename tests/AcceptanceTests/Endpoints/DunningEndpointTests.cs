@@ -36,7 +36,7 @@ public sealed class DunningEndpointTests : IClassFixture<WebApplicationFactory<P
         {
             builder.ConfigureServices(services =>
             {
-                services.AddScoped<IDunningEngineService, FakeDunningEngineService>();
+                services.AddScoped<IDunningEngineService>(sp => ActivatorUtilities.CreateInstance<FakeDunningEngineService>(sp));
             });
         }).CreateClient();
 

@@ -3,10 +3,10 @@ using Automations.Application.SafetyGuards.Commands.CheckOverspending;
 using Automations.Application.SafetyGuards.DTOs;
 using Automations.Application.SafetyGuards.Queries.ListSafetyIncidents;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -18,13 +18,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/automations/guards")]
 public sealed class SecurityGuardsController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="SecurityGuardsController"/>.
     /// </summary>
-    /// <param name="sender">Mediador in-memory MediatR.</param>
-    public SecurityGuardsController(ISender sender)
+    /// <param name="sender">Mediador in-process ICommandBus.</param>
+    public SecurityGuardsController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -48,7 +48,7 @@ public sealed class SecurityGuardsController : ControllerBase
             request.WorkspaceId,
             request.ThresholdMultiplier);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return BadRequest(result);
@@ -73,7 +73,7 @@ public sealed class SecurityGuardsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var command = new CheckLandingPagesCommand(request.WorkspaceId);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return BadRequest(result);
@@ -99,7 +99,7 @@ public sealed class SecurityGuardsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new ListSafetyIncidentsQuery(workspaceId, limit);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
         if (result.IsFailure)
         {
             return BadRequest(result);

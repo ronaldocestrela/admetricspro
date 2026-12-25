@@ -1,10 +1,10 @@
 using Analytics.Application.Reports.DTOs;
 using Analytics.Application.Reports.Queries;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -17,12 +17,12 @@ namespace WebApi.Controllers.v1;
 [AllowAnonymous]
 public sealed class PublicReportsController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="PublicReportsController"/>.
     /// </summary>
-    public PublicReportsController(ISender sender)
+    public PublicReportsController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -41,7 +41,7 @@ public sealed class PublicReportsController : ControllerBase
         [FromRoute] string token,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetPublicSharedReportQuery(token), cancellationToken);
+        var result = await _sender.SendAsync(new GetPublicSharedReportQuery(token), cancellationToken);
         if (result.IsFailure) return NotFound(result);
         return Ok(result);
     }
@@ -60,7 +60,7 @@ public sealed class PublicReportsController : ControllerBase
         [FromRoute] string token,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetReportPdfQuery(null, token), cancellationToken);
+        var result = await _sender.SendAsync(new GetReportPdfQuery(null, token), cancellationToken);
         if (result.IsFailure) return NotFound(result);
 
         return File(result.Value, "application/pdf", $"relatorio-executivo-{token[..8]}.pdf");

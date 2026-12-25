@@ -26,7 +26,7 @@ A rota `/` usa a composição visual da referência local `sendium-lp`, adaptada
 - **Persistência:** Entity Framework Core 10 com SQL Server
 - **Documentação de API:** OpenAPI nativo do .NET 10 + [Scalar UI](https://scalar.com) em `/scalar/v1`
 - **Padrão de Resposta:** `Result<T>` e erros tipados (sem lançamento de exceções de negócio)
-- **Comunicação Inter-Módulos:** Mensageria in-memory com mediador desacoplado (`MediatR`)
+- **Comunicação Inter-Módulos:** Mediador in-process Wolverine atrás de `ICommandBus` / `IEventPublisher`; efeito durável em RabbitMQ + outbox SQL
 - **Testes Automatizados:** xUnit, FluentAssertions, bUnit (componentes Blazor) e [Testcontainers](https://testcontainers.com) (SQL Server para testes de integração)
 
 ---
@@ -136,6 +136,15 @@ Abra um terminal e execute o projeto da API:
 ```bash
 dotnet run --project src/Backend/WebApi/WebApi.csproj
 ```
+
+Em Development o Wolverine compila os handlers em runtime (`WolverineFx.RuntimeCompilation`). A imagem de Production usa código pré-gerado (`TypeLoadMode.Static`). Antes do `dotnet publish -c Release`, grave os handlers:
+
+```bash
+ASPNETCORE_ENVIRONMENT=Testing DatabaseMigrations__ApplyMasterMigrationsOnStartup=false \
+  dotnet run --project src/Backend/WebApi/WebApi.csproj -- codegen write
+```
+
+O comando escreve `src/Backend/WebApi/Internal/Generated`. Sem esses arquivos, o startup em Production falha com `MissingPreBuiltTypesException`. O [Dockerfile](src/Backend/WebApi/Dockerfile) executa o mesmo passo antes do publish.
 
 Por padrão, a API será iniciada e estará acessível em:
 - **HTTP:** `http://localhost:5000`

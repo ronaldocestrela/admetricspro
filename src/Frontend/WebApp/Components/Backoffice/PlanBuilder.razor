@@ -154,6 +154,54 @@
 
             <hr class="my-4" />
 
+            <!-- Seção 3b: Tetos mensais dos agentes -->
+            <div class="mb-4">
+                <h6 class="text-uppercase fw-semibold text-secondary small mb-3 tracking-wide">
+                    <i class="bi bi-robot me-1"></i> Tetos Mensais dos Agentes
+                </h6>
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label class="form-label fw-medium">Tokens de linguagem</label>
+                        <input type="number"
+                               name="MonthlyLanguageTokens"
+                               class="form-control"
+                               min="0"
+                               @bind="CurrentModel.MonthlyLanguageTokens" />
+                        <small class="text-muted">Zero bloqueia qualquer reserva desta classe.</small>
+                        <ValidationMessage For="@(() => CurrentModel.MonthlyLanguageTokens)" class="text-danger small" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-medium">Imagens</label>
+                        <input type="number"
+                               name="MonthlyImages"
+                               class="form-control"
+                               min="0"
+                               @bind="CurrentModel.MonthlyImages" />
+                        <ValidationMessage For="@(() => CurrentModel.MonthlyImages)" class="text-danger small" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-medium">Segundos de vídeo</label>
+                        <input type="number"
+                               name="MonthlyVideoSeconds"
+                               class="form-control"
+                               min="0"
+                               @bind="CurrentModel.MonthlyVideoSeconds" />
+                        <ValidationMessage For="@(() => CurrentModel.MonthlyVideoSeconds)" class="text-danger small" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-medium">Crawls de site</label>
+                        <input type="number"
+                               name="MonthlySiteCrawls"
+                               class="form-control"
+                               min="0"
+                               @bind="CurrentModel.MonthlySiteCrawls" />
+                        <ValidationMessage For="@(() => CurrentModel.MonthlySiteCrawls)" class="text-danger small" />
+                    </div>
+                </div>
+            </div>
+
+            <hr class="my-4" />
+
             <!-- Seção 4: Chaveamento Funcional (Feature Flags) -->
             <div class="mb-4">
                 <h6 class="text-uppercase fw-semibold text-secondary small mb-3 tracking-wide">

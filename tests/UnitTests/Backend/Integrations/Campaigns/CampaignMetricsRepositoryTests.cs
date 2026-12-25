@@ -8,12 +8,14 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Microsoft.Extensions.DependencyInjection;
-using MediatR;
 using BuildingBlocks.Application.Integrations;
 using Analytics.Domain.Dashboard;
 using Analytics.Infrastructure.Dashboard;
 using Analytics.Application.Dashboard.Queries.GetExecutiveDashboard;
 using Integrations.Application.Campaigns.Queries;
+using BuildingBlocks.Application.Messaging;
+using Microsoft.Extensions.Hosting;
+using UnitTests.Backend.Messaging;
 
 namespace UnitTests.Backend.Integrations.Campaigns;
 
@@ -294,25 +296,36 @@ public sealed class CampaignMetricsRepositoryTests : IDisposable
             CampaignMetric.Create(Guid.NewGuid(), workspace, account, campaign.Id, null, null, "MetaAds", "11", null, null, date, 1, MetricGranularity.Hourly, 50m, "BRL", 100, 5, 0m, 0m).Value]);
         await _repository.UpsertMetricsBatchAsync(otherWorkspace, [
             CampaignMetric.Create(Guid.NewGuid(), otherWorkspace, otherCampaign.ConnectedAdAccountId, otherCampaign.Id, null, null, "MetaAds", "22", null, null, date, null, MetricGranularity.Daily, 999m, "BRL", 5000, 40, 0m, 0m).Value]);
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddMediatR(c => c.RegisterServicesFromAssemblies(typeof(GetDashboardMetricPointsQueryHandler).Assembly, typeof(GetExecutiveDashboardQueryHandler).Assembly));
-        services.AddSingleton<ICampaignMetricsRepository>(_repository);
-        services.AddSingleton<IExecutiveDashboardCalculator, ExecutiveDashboardCalculator>();
-        services.AddScoped<IExecutiveDashboardDataProvider, ExecutiveDashboardDataProvider>();
-        services.AddSingleton<IRequestHandler<GetAnalyticsWorkspaceIdsQuery, Result<IReadOnlyList<Guid>>>>(new AllowedWorkspaceHandler(workspace));
-        using var provider = services.BuildServiceProvider();
-        var result = await provider.GetRequiredService<ISender>().Send(new GetExecutiveDashboardQuery(workspace, date, date));
+        AllowedWorkspaceHandler.AllowedWorkspaceId = workspace;
+        using var host = await InProcessMessagingTestHost.StartAsync(
+            [typeof(GetDashboardMetricPointsQueryHandler), typeof(GetExecutiveDashboardQueryHandler)],
+            services =>
+            {
+                services.AddSingleton<ICampaignMetricsRepository>(_repository);
+                services.AddSingleton<IExecutiveDashboardCalculator, ExecutiveDashboardCalculator>();
+                services.AddScoped<IExecutiveDashboardDataProvider, ExecutiveDashboardDataProvider>();
+            },
+            [typeof(AllowedWorkspaceHandler)]);
+        using var scope = host.Services.CreateScope();
+        var result = await scope.ServiceProvider.GetRequiredService<ICommandBus>().SendAsync(new GetExecutiveDashboardQuery(workspace, date, date));
         result.IsSuccess.Should().BeTrue();
         result.Value.Metrics.Single(m => m.MetricKey == "Spend").CurrentValue.Should().Be(123.45m);
         result.Value.TimeSeries.Single().Clicks.Should().Be(20);
         result.Value.PlatformBreakdown.Single().Platform.Should().Be("Meta");
     }
 
-    private sealed class AllowedWorkspaceHandler(Guid workspace) : IRequestHandler<GetAnalyticsWorkspaceIdsQuery, Result<IReadOnlyList<Guid>>>
+    /// <summary>
+    /// Handler de laboratório que autoriza um único workspace no dashboard.
+    /// </summary>
+    public sealed class AllowedWorkspaceHandler : IQueryHandler<GetAnalyticsWorkspaceIdsQuery, IReadOnlyList<Guid>>
     {
+        /// <summary>
+        /// Workspace autorizado no cenário corrente.
+        /// </summary>
+        public static Guid AllowedWorkspaceId { get; set; }
+
         /// <inheritdoc />
         public Task<Result<IReadOnlyList<Guid>>> Handle(GetAnalyticsWorkspaceIdsQuery request, CancellationToken cancellationToken) =>
-            Task.FromResult(Result<IReadOnlyList<Guid>>.Success([workspace]));
+            Task.FromResult(Result<IReadOnlyList<Guid>>.Success([AllowedWorkspaceId]));
     }
 }

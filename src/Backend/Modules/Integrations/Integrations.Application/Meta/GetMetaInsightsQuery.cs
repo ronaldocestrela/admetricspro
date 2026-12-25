@@ -5,7 +5,6 @@ using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using Integrations.Domain.Meta;
 using Integrations.Domain.OAuth;
-using MediatR;
 
 namespace Integrations.Application.Meta;
 
@@ -22,7 +21,7 @@ public sealed record GetMetaInsightsQuery(Guid WorkspaceId, Guid AccountId, Meta
 /// <param name="encryption">Proteção criptográfica das credenciais.</param>
 /// <param name="api">Adaptador da operação oficial da Meta.</param>
 /// <param name="unitOfWork">Unidade de trabalho do módulo.</param>
-public sealed class GetMetaInsightsQueryHandler(ISender sender, ICampaignHierarchyRepository accounts,
+public sealed class GetMetaInsightsQueryHandler(ICommandBus sender, ICampaignHierarchyRepository accounts,
     IOAuthTokenVaultRepository vaults, IOAuthEncryptionService encryption, IMetaInsightsApi api,
     IIntegrationsUnitOfWork unitOfWork) : IQueryHandler<GetMetaInsightsQuery, IReadOnlyList<MetaInsight>>
 {
@@ -49,10 +48,10 @@ internal sealed class MetaLinkedAccount
     internal required string Token { get; init; }
 
     internal static async Task<Result<MetaLinkedAccount>> ResolveAsync(Guid workspaceId, Guid accountId, bool write,
-        ISender sender, ICampaignHierarchyRepository accounts, IOAuthTokenVaultRepository vaults,
+        ICommandBus sender, ICampaignHierarchyRepository accounts, IOAuthTokenVaultRepository vaults,
         IOAuthEncryptionService encryption, CancellationToken cancellationToken)
     {
-        var access = await sender.Send(new ValidateIntegrationWorkspaceQuery(workspaceId, false, write), cancellationToken);
+        var access = await sender.SendAsync(new ValidateIntegrationWorkspaceQuery(workspaceId, false, write), cancellationToken);
         if (access.IsFailure) return Result<MetaLinkedAccount>.Failure(access.Error);
         if (!access.Value) return Result<MetaLinkedAccount>.Failure(Error.Forbidden("Meta.Forbidden", "Sem permissão para operar neste workspace."));
         var list = await accounts.GetAccountsForSyncAsync(workspaceId, accountId, "MetaAds", cancellationToken);

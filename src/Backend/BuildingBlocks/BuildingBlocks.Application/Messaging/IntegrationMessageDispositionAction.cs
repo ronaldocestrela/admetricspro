@@ -1,7 +1,7 @@
 namespace BuildingBlocks.Application.Messaging;
 
 /// <summary>
-/// Ação que o consumidor deve tomar sobre a mensagem AMQP após processar o comando MediatR.
+/// Ação que o consumidor deve tomar sobre a mensagem AMQP após processar o comando ICommandBus.
 /// </summary>
 public enum IntegrationMessageDispositionAction
 {

@@ -1,5 +1,4 @@
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 
 namespace BuildingBlocks.Application.Messaging;
 
@@ -8,5 +7,14 @@ namespace BuildingBlocks.Application.Messaging;
 /// </summary>
 /// <typeparam name="TQuery">The query type.</typeparam>
 /// <typeparam name="TResponse">The payload type returned on success.</typeparam>
-public interface IQueryHandler<in TQuery, TResponse> : IRequestHandler<TQuery, Result<TResponse>>
-    where TQuery : IQuery<TResponse>;
+public interface IQueryHandler<in TQuery, TResponse>
+    where TQuery : IQuery<TResponse>
+{
+    /// <summary>
+    /// Handles the query and returns a typed business result without throwing for expected failures.
+    /// </summary>
+    /// <param name="query">The query to execute.</param>
+    /// <param name="cancellationToken">Token used to cancel the operation.</param>
+    /// <returns>Success with payload or a typed business failure.</returns>
+    Task<Result<TResponse>> Handle(TQuery query, CancellationToken cancellationToken);
+}

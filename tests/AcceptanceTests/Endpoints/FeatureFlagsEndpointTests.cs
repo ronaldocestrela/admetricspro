@@ -35,10 +35,10 @@ public sealed class FeatureFlagsEndpointTests : IClassFixture<WebApplicationFact
         {
             builder.ConfigureServices(services =>
             {
-                services.AddScoped<IDunningEngineService, FakeDunningEngineService>();
+                services.AddScoped<IDunningEngineService>(sp => ActivatorUtilities.CreateInstance<FakeDunningEngineService>(sp));
                 var fakeRepo = new FakeFeatureFlagRepository(initialFlags);
                 services.AddScoped<IFeatureFlagRepository>(_ => fakeRepo);
-                services.AddScoped<Master.Application.Auditing.IMasterAuditService, FakeMasterAuditService>();
+                services.AddScoped<Master.Application.Auditing.IMasterAuditService>(sp => ActivatorUtilities.CreateInstance<FakeMasterAuditService>(sp));
             });
         }).CreateClient();
     }

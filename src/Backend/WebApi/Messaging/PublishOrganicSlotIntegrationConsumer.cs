@@ -8,7 +8,6 @@ using BuildingBlocks.Messaging.Contracts;
 using Master.Application.FeatureFlags.Services;
 using Master.Domain.FeatureFlags;
 using MassTransit;
-using MediatR;
 using SocialPublishing.Application.Messaging;
 using SocialPublishing.Application.Publishing.Commands.DispatchDuePublications;
 using SocialPublishing.Application.Publishing.Commands.ReleasePublicationClaim;
@@ -75,15 +74,15 @@ public sealed class PublishOrganicSlotIntegrationConsumer(
                 MasterCatalogFeatureFlagKeys.SocialPublishingDispatch,
                 cancellationToken: context.CancellationToken))
         {
-            var sender = services.GetRequiredService<ISender>();
-            _ = await sender.Send(
+            var sender = services.GetRequiredService<ICommandBus>();
+            _ = await sender.SendAsync(
                 new ReleasePublicationClaimCommand(publicationJobId, claimedAtUtc),
                 context.CancellationToken);
             await inbox.TryRecordAsync(envelope.EventId, ConsumerName, DateTime.UtcNow, context.CancellationToken);
             return;
         }
 
-        var dispatch = await services.GetRequiredService<ISender>().Send(
+        var dispatch = await services.GetRequiredService<ICommandBus>().SendAsync(
             new DispatchDuePublicationsCommand(publicationJobId, claimedAtUtc),
             context.CancellationToken);
 

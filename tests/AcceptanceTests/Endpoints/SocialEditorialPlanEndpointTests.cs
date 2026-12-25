@@ -164,15 +164,15 @@ public sealed class SocialEditorialPlanEndpointTests : IClassFixture<WebApplicat
             {
                 services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(_ =>
                     new TestPermissionEvaluator());
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddScoped<IWorkspaceRepository>(_ => workspaceRepo);
                 services.AddSingleton(brandVoiceRepo);
                 services.AddScoped<IBrandVoiceRepository>(sp => sp.GetRequiredService<AcceptanceInMemoryBrandVoiceRepository>());
-                services.AddScoped<IOrganicPostRepository, StubOrganicPostRepository>();
-                services.AddScoped<IOrganicConnectionRepository, StubConnectionRepository>();
-                services.AddScoped<IEditorialPlanGenerationRepository, StubPlanGenerationRepository>();
-                services.AddScoped<ISocialPublishingUnitOfWork, AcceptanceStubSocialUnitOfWork>();
-                services.AddScoped<ISocialCreativeGenerator, StubCreativeGenerator>();
+                services.AddScoped<IOrganicPostRepository>(sp => ActivatorUtilities.CreateInstance<StubOrganicPostRepository>(sp));
+                services.AddScoped<IOrganicConnectionRepository>(sp => ActivatorUtilities.CreateInstance<StubConnectionRepository>(sp));
+                services.AddScoped<IEditorialPlanGenerationRepository>(sp => ActivatorUtilities.CreateInstance<StubPlanGenerationRepository>(sp));
+                services.AddScoped<ISocialPublishingUnitOfWork>(sp => ActivatorUtilities.CreateInstance<AcceptanceStubSocialUnitOfWork>(sp));
+                services.AddScoped<ISocialCreativeGenerator>(sp => ActivatorUtilities.CreateInstance<StubCreativeGenerator>(sp));
             });
         }).CreateClient();
 

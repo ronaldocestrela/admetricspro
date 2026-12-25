@@ -1,5 +1,4 @@
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Tenants.Application.Users.Commands.InviteTenantUser;
@@ -7,6 +6,7 @@ using Tenants.Application.Users.Commands.ResendTenantUserInvitation;
 using Tenants.Application.Users.DTOs;
 using Tenants.Application.Users.Queries.GetTenantUsers;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -17,13 +17,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/tenants/users")]
 public sealed class TenantUsersController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="TenantUsersController"/>.
     /// </summary>
     /// <param name="sender">Mediador in-memory para envio de comandos e consultas.</param>
-    public TenantUsersController(ISender sender)
+    public TenantUsersController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -56,7 +56,7 @@ public sealed class TenantUsersController : ControllerBase
             request.Role,
             request.PhoneNumber);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -88,7 +88,7 @@ public sealed class TenantUsersController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var command = new ResendTenantUserInvitationCommand(id);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -116,7 +116,7 @@ public sealed class TenantUsersController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new GetTenantUsersQuery(activeOnly);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
         return Ok(result);
     }
 }

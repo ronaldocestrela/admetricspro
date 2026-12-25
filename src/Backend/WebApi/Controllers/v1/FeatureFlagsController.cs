@@ -9,10 +9,10 @@ using Master.Application.FeatureFlags.Queries.GetFeatureFlagByKey;
 using Master.Application.FeatureFlags.Queries.GetFeatureFlags;
 using Master.Application.FeatureFlags.Services;
 using Master.Domain.Integrations;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -24,7 +24,7 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/admin/feature-flags")]
 public sealed class FeatureFlagsController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly IFeatureFlagService _featureFlagService;
 
     /// <summary>
@@ -32,7 +32,7 @@ public sealed class FeatureFlagsController : ControllerBase
     /// </summary>
     /// <param name="sender">Mediador de comandos e consultas.</param>
     /// <param name="featureFlagService">Serviço de alta performance para avaliação de flags.</param>
-    public FeatureFlagsController(ISender sender, IFeatureFlagService featureFlagService)
+    public FeatureFlagsController(ICommandBus sender, IFeatureFlagService featureFlagService)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         _featureFlagService = featureFlagService ?? throw new ArgumentNullException(nameof(featureFlagService));
@@ -48,7 +48,7 @@ public sealed class FeatureFlagsController : ControllerBase
     [ProducesResponseType(typeof(Result<IReadOnlyList<FeatureFlagDto>>), StatusCodes.Status200OK)]
     public async Task<ActionResult<Result<IReadOnlyList<FeatureFlagDto>>>> GetAll(CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetFeatureFlagsQuery(), cancellationToken);
+        var result = await _sender.SendAsync(new GetFeatureFlagsQuery(), cancellationToken);
         return Ok(result);
     }
 
@@ -64,7 +64,7 @@ public sealed class FeatureFlagsController : ControllerBase
     [ProducesResponseType(typeof(Result<FeatureFlagDto>), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<Result<FeatureFlagDto>>> GetByKey(string key, CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetFeatureFlagByKeyQuery(key), cancellationToken);
+        var result = await _sender.SendAsync(new GetFeatureFlagByKeyQuery(key), cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -104,7 +104,7 @@ public sealed class FeatureFlagsController : ControllerBase
             request.TargetTenantIds,
             User.Identity?.Name ?? "backoffice-admin");
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -143,7 +143,7 @@ public sealed class FeatureFlagsController : ControllerBase
             request.TargetTenantIds,
             User.Identity?.Name ?? "backoffice-admin");
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -177,7 +177,7 @@ public sealed class FeatureFlagsController : ControllerBase
         var triggeredBy = request.TriggeredBy ?? User.Identity?.Name ?? "backoffice-admin";
         var command = new ActivateKillSwitchCommand(key, request.Reason, triggeredBy);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -211,7 +211,7 @@ public sealed class FeatureFlagsController : ControllerBase
         var triggeredBy = request.TriggeredBy ?? User.Identity?.Name ?? "backoffice-admin";
         var command = new DeactivateKillSwitchCommand(key, request.Reason, triggeredBy);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -241,7 +241,7 @@ public sealed class FeatureFlagsController : ControllerBase
         [FromQuery] Guid? tenantId = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new EvaluateFeatureFlagQuery(key, tenantId), cancellationToken);
+        var result = await _sender.SendAsync(new EvaluateFeatureFlagQuery(key, tenantId), cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch

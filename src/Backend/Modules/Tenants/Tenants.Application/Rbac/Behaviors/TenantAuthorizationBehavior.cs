@@ -1,28 +1,30 @@
 using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Reflection;
+using BuildingBlocks.Application.Behaviors;
 using BuildingBlocks.Application.Security;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
-using Tenants.Application.Rbac.Attributes;
 using Tenants.Application.Rbac.Models;
 using Tenants.Application.Rbac.Services;
+using BuildingBlocks.Application.Messaging;
 
 namespace Tenants.Application.Rbac.Behaviors;
 
 /// <summary>
-/// Pipeline behavior do MediatR para avaliação de autorização granular (RBAC) do inquilino.
+/// Pipeline de autorização granular (RBAC) do inquilino.
 /// Intercepta requisições decoradas com <see cref="RequireTenantPermissionAttribute"/>, avaliando
 /// permissões, contexto de carteira e teto orçamentário antes da execução do manipulador.
 /// </summary>
 /// <typeparam name="TRequest">Tipo da requisição de comando ou consulta.</typeparam>
 /// <typeparam name="TResponse">Tipo da resposta esperada baseada em Result.</typeparam>
-public sealed class TenantAuthorizationBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+public sealed class TenantAuthorizationBehavior<TRequest, TResponse> : ICommandPipelineBehavior<TRequest, TResponse>
     where TRequest : notnull
 {
     private static readonly ConcurrentDictionary<Type, Func<Error, object>> GenericFailureFactoryCache = new();
     private static readonly IReadOnlyList<RequireTenantPermissionAttribute> RequiredAttributes =
-        typeof(TRequest).GetCustomAttributes<RequireTenantPermissionAttribute>(inherit: true).ToList();
+        typeof(TRequest).GetCustomAttributes(inherit: true)
+            .OfType<RequireTenantPermissionAttribute>()
+            .ToList();
 
     private readonly ICurrentUserContext _currentUserContext;
     private readonly IPermissionEvaluator _permissionEvaluator;
@@ -43,7 +45,7 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse> : IPipeline
     /// <inheritdoc />
     public async Task<TResponse> Handle(
         TRequest request,
-        RequestHandlerDelegate<TResponse> next,
+        CommandPipelineDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(next);

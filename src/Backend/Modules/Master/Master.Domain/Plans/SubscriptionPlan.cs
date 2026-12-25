@@ -18,7 +18,8 @@ public sealed class SubscriptionPlan : AggregateRoot<PlanId>
         decimal monthlyPrice,
         int annualDiscountPercentage,
         PlanLimits limits,
-        PlanFeatures features)
+        PlanFeatures features,
+        PlanAgentUsageLimits agentUsageLimits)
         : base(id)
     {
         Name = name;
@@ -28,6 +29,7 @@ public sealed class SubscriptionPlan : AggregateRoot<PlanId>
         AnnualDiscountPercentage = annualDiscountPercentage;
         Limits = limits;
         Features = features;
+        AgentUsageLimits = agentUsageLimits;
         IsActive = true;
         CreatedAtUtc = DateTime.UtcNow;
     }
@@ -42,6 +44,7 @@ public sealed class SubscriptionPlan : AggregateRoot<PlanId>
         AnnualDiscountPercentage = 0;
         Limits = PlanLimits.Create(1, 1, 0m).Value;
         Features = PlanFeatures.Default();
+        AgentUsageLimits = PlanAgentUsageLimits.DefaultForTier(SubscriptionTier.Trial);
         IsActive = true;
         CreatedAtUtc = DateTime.UtcNow;
     }
@@ -82,6 +85,11 @@ public sealed class SubscriptionPlan : AggregateRoot<PlanId>
     public PlanFeatures Features { get; private set; }
 
     /// <summary>
+    /// Gets the monthly agent usage ceilings (tokens, images, video seconds, site crawls).
+    /// </summary>
+    public PlanAgentUsageLimits AgentUsageLimits { get; private set; }
+
+    /// <summary>
     /// Gets a value indicating whether this plan is currently active for new tenant subscriptions.
     /// </summary>
     public bool IsActive { get; private set; }
@@ -106,6 +114,7 @@ public sealed class SubscriptionPlan : AggregateRoot<PlanId>
     /// <param name="annualDiscountPercentage">Annual discount percentage (0 to 100).</param>
     /// <param name="limits">Structural limits.</param>
     /// <param name="features">Functional features.</param>
+    /// <param name="agentUsageLimits">Monthly agent usage ceilings. When omitted, the tier catalog defaults are used.</param>
     /// <returns>A result containing the created plan or validation errors.</returns>
     public static Result<SubscriptionPlan> Create(
         string name,
@@ -114,7 +123,8 @@ public sealed class SubscriptionPlan : AggregateRoot<PlanId>
         decimal monthlyPrice,
         int annualDiscountPercentage,
         PlanLimits limits,
-        PlanFeatures features)
+        PlanFeatures features,
+        PlanAgentUsageLimits? agentUsageLimits = null)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -143,7 +153,8 @@ public sealed class SubscriptionPlan : AggregateRoot<PlanId>
             monthlyPrice,
             annualDiscountPercentage,
             limits,
-            features);
+            features,
+            agentUsageLimits ?? PlanAgentUsageLimits.DefaultForTier(tier));
 
         plan.RaiseDomainEvent(new PlanCreatedDomainEvent(plan.Id, plan.Name, plan.Tier));
 
@@ -211,6 +222,21 @@ public sealed class SubscriptionPlan : AggregateRoot<PlanId>
         ArgumentNullException.ThrowIfNull(features);
 
         Features = features;
+        UpdatedAtUtc = DateTime.UtcNow;
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Updates the monthly agent usage ceilings of the plan.
+    /// </summary>
+    /// <param name="agentUsageLimits">New monthly ceilings.</param>
+    /// <returns>A result indicating success or failure.</returns>
+    public Result UpdateAgentUsageLimits(PlanAgentUsageLimits agentUsageLimits)
+    {
+        ArgumentNullException.ThrowIfNull(agentUsageLimits);
+
+        AgentUsageLimits = agentUsageLimits;
         UpdatedAtUtc = DateTime.UtcNow;
 
         return Result.Success();

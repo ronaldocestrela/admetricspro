@@ -42,6 +42,10 @@ public sealed class XmlDocumentationComplianceTests
     [InlineData("SocialPublishing.Contracts")]
     [InlineData("SocialPublishing.Application")]
     [InlineData("SocialPublishing.Infrastructure")]
+    [InlineData("Agents.Domain")]
+    [InlineData("Agents.Contracts")]
+    [InlineData("Agents.Application")]
+    [InlineData("Agents.Infrastructure")]
     public void Assembly_PublicTypesAndMembers_MustHaveXmlDocumentationSummary(string assemblyName)
     {
         // Arrange
@@ -59,6 +63,8 @@ public sealed class XmlDocumentationComplianceTests
 
         var publicTypes = assembly!.GetExportedTypes()
             .Where(t => !t.IsCompilerGenerated() && !t.Name.StartsWith('<'))
+            .Where(t => t.GetCustomAttributes(typeof(System.CodeDom.Compiler.GeneratedCodeAttribute), false).Length == 0)
+            .Where(t => t.Namespace is null || !t.Namespace.StartsWith("Internal.Generated", StringComparison.Ordinal))
             .ToList();
 
         var missingSummaries = new List<string>();
@@ -76,6 +82,7 @@ public sealed class XmlDocumentationComplianceTests
             var methods = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
                 .Where(m => !m.IsSpecialName && !m.IsCompilerGenerated() && !m.Name.StartsWith('<'))
                 .Where(m => m.Name != "PrintMembers" && m.Name != "Deconstruct")
+                .Where(m => !(typeof(Delegate).IsAssignableFrom(type) && m.Name is "Invoke" or "BeginInvoke" or "EndInvoke"))
                 .Where(m => m.GetBaseDefinition().DeclaringType != typeof(object));
 
             foreach (var method in methods)
@@ -111,6 +118,11 @@ public sealed class XmlDocumentationComplianceTests
         if (assemblyName.StartsWith("SocialPublishing.", StringComparison.Ordinal))
         {
             return SocialPublishingComplianceAssemblyLoader.TryLoad(assemblyName);
+        }
+
+        if (assemblyName.StartsWith("Agents.", StringComparison.Ordinal))
+        {
+            return AgentsComplianceAssemblyLoader.TryLoad(assemblyName);
         }
 
         return BackendAssemblies.FirstOrDefault(a => a.GetName().Name == assemblyName);

@@ -5,7 +5,7 @@ using MassTransit;
 namespace BuildingBlocks.Messaging.Consumers;
 
 /// <summary>
-/// Rejeita mensagens com envelope inválido antes de invocar consumidores MediatR.
+/// Rejeita mensagens com envelope inválido antes de invocar consumidores do ICommandBus.
 /// </summary>
 /// <typeparam name="T">Tipo da mensagem de transporte.</typeparam>
 public sealed class IntegrationMessageConsumeFilter<T> : IFilter<ConsumeContext<T>>

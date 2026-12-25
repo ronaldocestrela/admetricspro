@@ -36,5 +36,17 @@ public sealed class CreatePlanCommandValidator : AbstractValidator<CreatePlanCom
 
         RuleFor(x => x.MonthlyAdSpendCap)
             .GreaterThanOrEqualTo(0).WithMessage("O teto de ad spend mensal não pode ser negativo.");
+
+        RuleFor(x => x.MonthlyLanguageTokens)
+            .GreaterThanOrEqualTo(0).WithMessage("O teto mensal de tokens não pode ser negativo.");
+
+        RuleFor(x => x.MonthlyImages)
+            .GreaterThanOrEqualTo(0).WithMessage("O teto mensal de imagens não pode ser negativo.");
+
+        RuleFor(x => x.MonthlyVideoSeconds)
+            .GreaterThanOrEqualTo(0).WithMessage("O teto mensal de segundos de vídeo não pode ser negativo.");
+
+        RuleFor(x => x.MonthlySiteCrawls)
+            .GreaterThanOrEqualTo(0).WithMessage("O teto mensal de crawls não pode ser negativo.");
     }
 }

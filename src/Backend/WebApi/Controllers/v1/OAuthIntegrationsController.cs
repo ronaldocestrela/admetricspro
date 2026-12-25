@@ -5,9 +5,9 @@ using Integrations.Application.OAuth.Commands.RefreshExpiringTokens;
 using Integrations.Application.OAuth.Commands.RevokeOAuthConnection;
 using Integrations.Application.OAuth.DTOs;
 using Integrations.Application.OAuth.Queries.GetOAuthConnectionsStatus;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -20,13 +20,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/integrations/oauth")]
 public sealed class OAuthIntegrationsController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="OAuthIntegrationsController"/>.
     /// </summary>
     /// <param name="sender">Mediador de comandos e consultas CQRS.</param>
-    public OAuthIntegrationsController(ISender sender)
+    public OAuthIntegrationsController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -51,7 +51,7 @@ public sealed class OAuthIntegrationsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var command = new InitiateOAuthFlowCommand(workspaceId, platform, redirectUri);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -88,7 +88,7 @@ public sealed class OAuthIntegrationsController : ControllerBase
         [FromQuery] string? error = null)
     {
         var command = new HandleOAuthCallbackCommand(code ?? string.Empty, state, redirectUri, error);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -120,7 +120,7 @@ public sealed class OAuthIntegrationsController : ControllerBase
     {
         var threshold = thresholdHours.HasValue ? TimeSpan.FromHours(thresholdHours.Value) : (TimeSpan?)null;
         var command = new RefreshExpiringTokensCommand(threshold);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -145,7 +145,7 @@ public sealed class OAuthIntegrationsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new GetOAuthConnectionsStatusQuery(workspaceId);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -177,7 +177,7 @@ public sealed class OAuthIntegrationsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var command = new RevokeOAuthConnectionCommand(workspaceId, platform);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {

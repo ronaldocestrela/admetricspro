@@ -3,12 +3,12 @@ using BuildingBlocks.Application.Tenants.Queries.GetTenantPlanLimits;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Tenants;
 using FluentAssertions;
-using MediatR;
 using NSubstitute;
 using Tenants.Application.Persistence;
 using Tenants.Application.Workspaces.Commands.ToggleWorkspaceStatus;
 using Tenants.Application.Workspaces.Repositories;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Tenants;
 
@@ -20,7 +20,7 @@ public sealed class ToggleWorkspaceStatusCommandHandlerTests
     private readonly IWorkspaceRepository _workspaceRepository = Substitute.For<IWorkspaceRepository>();
     private readonly ITenantUnitOfWork _unitOfWork = Substitute.For<ITenantUnitOfWork>();
     private readonly ITenantContextAccessor _tenantContextAccessor = Substitute.For<ITenantContextAccessor>();
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly ToggleWorkspaceStatusCommandHandler _handler;
 
     private readonly Guid _tenantId = Guid.NewGuid();
@@ -83,7 +83,7 @@ public sealed class ToggleWorkspaceStatusCommandHandlerTests
         _workspaceRepository.GetByIdAsync(workspaceId, Arg.Any<CancellationToken>()).Returns(workspace);
         _workspaceRepository.CountActiveAsync(Arg.Any<CancellationToken>()).Returns(2); // Cota de 3, atualmente 2 ativos
 
-        _sender.Send(Arg.Is<GetTenantPlanLimitsQuery>(q => q.TenantId == _tenantId), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Is<GetTenantPlanLimitsQuery>(q => q.TenantId == _tenantId), Arg.Any<CancellationToken>())
             .Returns(Result<TenantPlanLimitsDto>.Success(new TenantPlanLimitsDto("Starter", 3, 3, 50000m)));
 
         _unitOfWork.CommitAsync(Arg.Any<CancellationToken>()).Returns(1);
@@ -112,7 +112,7 @@ public sealed class ToggleWorkspaceStatusCommandHandlerTests
         _workspaceRepository.GetByIdAsync(workspaceId, Arg.Any<CancellationToken>()).Returns(workspace);
         _workspaceRepository.CountActiveAsync(Arg.Any<CancellationToken>()).Returns(3); // Cota de 3, todos ocupados
 
-        _sender.Send(Arg.Is<GetTenantPlanLimitsQuery>(q => q.TenantId == _tenantId), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Is<GetTenantPlanLimitsQuery>(q => q.TenantId == _tenantId), Arg.Any<CancellationToken>())
             .Returns(Result<TenantPlanLimitsDto>.Success(new TenantPlanLimitsDto("Starter", 3, 3, 50000m)));
 
         var command = new ToggleWorkspaceStatusCommand(workspaceId);

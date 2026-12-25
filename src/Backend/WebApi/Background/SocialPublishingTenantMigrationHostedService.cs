@@ -1,13 +1,14 @@
+using Agents.Application.Abstractions;
+using Analytics.Application.Abstractions;
 using Master.Application.Abstractions;
 using Master.Application.Tenants.Queries.GetTenants;
-using MediatR;
-using Analytics.Application.Abstractions;
 using SocialPublishing.Application.Abstractions;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Background;
 
 /// <summary>
-/// Aplica migrações pendentes do schema social em todos os tenants ativos no startup do host.
+/// Aplica migrações pendentes dos schemas social, analytics e agents em todos os tenants ativos no startup do host.
 /// </summary>
 public sealed class SocialPublishingTenantMigrationHostedService : IHostedService
 {
@@ -48,15 +49,16 @@ public sealed class SocialPublishingTenantMigrationHostedService : IHostedServic
             return;
         }
 
-        _logger.LogInformation("Iniciando migrações operacionais, sociais e analytics para tenants ativos...");
+        _logger.LogInformation("Iniciando migrações operacionais, sociais, analytics e agents para tenants ativos...");
 
         using var scope = _serviceProvider.CreateScope();
-        var sender = scope.ServiceProvider.GetRequiredService<ISender>();
+        var sender = scope.ServiceProvider.GetRequiredService<ICommandBus>();
         var operationalMigrator = scope.ServiceProvider.GetRequiredService<ITenantOperationalSchemaMigrator>();
         var migrator = scope.ServiceProvider.GetRequiredService<ISocialPublishingSchemaMigrator>();
         var analyticsMigrator = scope.ServiceProvider.GetRequiredService<IAnalyticsSchemaMigrator>();
+        var agentsMigrator = scope.ServiceProvider.GetRequiredService<IAgentsSchemaMigrator>();
 
-        var tenantsResult = await sender.Send(new GetTenantsQuery(), cancellationToken);
+        var tenantsResult = await sender.SendAsync(new GetTenantsQuery(), cancellationToken);
         if (tenantsResult.IsFailure)
         {
             _logger.LogError(
@@ -103,9 +105,21 @@ public sealed class SocialPublishingTenantMigrationHostedService : IHostedServic
                 throw new InvalidOperationException(
                     $"Migração analytics falhou para tenant {tenant.Id}: {analyticsMigrationResult.Error.Description}");
             }
+
+            var agentsMigrationResult = await agentsMigrator.ApplyForTenantAsync(tenant.Id, cancellationToken);
+            if (agentsMigrationResult.IsFailure)
+            {
+                _logger.LogError(
+                    "Migração agents falhou para tenant {TenantId}: {Code} - {Message}",
+                    tenant.Id,
+                    agentsMigrationResult.Error.Code,
+                    agentsMigrationResult.Error.Description);
+                throw new InvalidOperationException(
+                    $"Migração agents falhou para tenant {tenant.Id}: {agentsMigrationResult.Error.Description}");
+            }
         }
 
-        _logger.LogInformation("Migrações dos schemas social e analytics concluídas para tenants elegíveis.");
+        _logger.LogInformation("Migrações dos schemas social, analytics e agents concluídas para tenants elegíveis.");
     }
 
     /// <inheritdoc />

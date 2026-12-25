@@ -5,15 +5,16 @@ using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Messaging.Consumers;
 using BuildingBlocks.Messaging.Contracts;
 using MassTransit;
-using MediatR;
 using Microsoft.Extensions.Options;
 using WebApi.Configuration;
+using Wolverine.Attributes;
 
 namespace WebApi.Messaging;
 
 /// <summary>
 /// Despacha mensagens operacionais de ingestão via <see cref="IntegrationConsumerDispatcher"/> com reschedule na outbox do tenant.
 /// </summary>
+[WolverineIgnore]
 internal static class IngestionReactionIntegrationConsumer
 {
     /// <summary>
@@ -23,14 +24,14 @@ internal static class IngestionReactionIntegrationConsumer
     /// <param name="scopeFactory">Fábrica de escopo por mensagem.</param>
     /// <param name="consumerName">Nome estável do consumidor (inbox).</param>
     /// <param name="expectedMessageType">Tipo versionado esperado.</param>
-    /// <param name="commandFactory">Mapeamento envelope → comando MediatR.</param>
+    /// <param name="commandFactory">Mapeamento envelope → comando ICommandBus.</param>
     /// <param name="consumerOptions">Limites de prefetch e tentativas.</param>
     public static async Task ConsumeAsync(
         ConsumeContext<IntegrationEventTransportMessage> context,
         IServiceScopeFactory scopeFactory,
         string consumerName,
         string expectedMessageType,
-        Func<IntegrationEventEnvelope, IRequest<Result>> commandFactory,
+        Func<IntegrationEventEnvelope, ICommand> commandFactory,
         IOptions<IngestionReactionsConsumerOptions> consumerOptions)
     {
         if (!string.Equals(context.Message.MessageType, expectedMessageType, StringComparison.Ordinal))
@@ -42,7 +43,7 @@ internal static class IngestionReactionIntegrationConsumer
         var services = scope.ServiceProvider;
 
         var dispatcher = new IntegrationConsumerDispatcher(
-            services.GetRequiredService<ISender>(),
+            services.GetRequiredService<ICommandBus>(),
             services.GetRequiredService<IIntegrationInboxStore>(),
             services.GetRequiredService<BuildingBlocks.Application.MultiTenancy.ITenantContextAccessor>(),
             consumerName);

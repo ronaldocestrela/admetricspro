@@ -10,7 +10,6 @@ using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using Integrations.Domain.Campaigns.Sync;
 using Integrations.Domain.OAuth;
-using MediatR;
 
 namespace Integrations.Application.Campaigns.Commands.SyncCampaignMetrics;
 
@@ -27,7 +26,7 @@ public sealed class SyncCampaignMetricsCommandHandler : ICommandHandler<SyncCamp
     private readonly IOAuthEncryptionService _encryptionService;
     private readonly ICampaignMetricsSyncDispatcher _syncDispatcher;
     private readonly IIntegrationsUnitOfWork _unitOfWork;
-    private readonly IPublisher _publisher;
+    private readonly IEventPublisher _publisher;
     private readonly ITenantContextAccessor _tenantContextAccessor;
     private readonly IMessagingFeatureGate _messagingFeatureGate;
     private readonly IIntegrationOutboxWriter _integrationOutboxWriter;
@@ -42,7 +41,7 @@ public sealed class SyncCampaignMetricsCommandHandler : ICommandHandler<SyncCamp
         IOAuthEncryptionService encryptionService,
         ICampaignMetricsSyncDispatcher syncDispatcher,
         IIntegrationsUnitOfWork unitOfWork,
-        IPublisher publisher,
+        IEventPublisher publisher,
         ITenantContextAccessor tenantContextAccessor,
         IMessagingFeatureGate messagingFeatureGate,
         IIntegrationOutboxWriter integrationOutboxWriter)
@@ -316,7 +315,9 @@ public sealed class SyncCampaignMetricsCommandHandler : ICommandHandler<SyncCamp
                     accountSpend,
                     syncTimeUtc);
 
-                await _publisher.Publish(domainEvent, cancellationToken);
+                await _publisher.PublishAsync(
+                    new DomainEventNotification<CampaignMetricsSyncedEvent>(domainEvent),
+                    cancellationToken);
             }
         }
 

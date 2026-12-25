@@ -3,13 +3,13 @@ using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
 using Master.Application.Tenants.Commands.ConfigureTenantCustomDomain;
 using Master.Application.Tenants.Queries.GetTenantCustomDomain;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using WebApi.Controllers.v1;
 using WebApi.Models;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Tenants;
 
@@ -18,7 +18,7 @@ namespace UnitTests.Backend.Tenants;
 /// </summary>
 public sealed class TenantCnameControllerTests
 {
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly ITenantContextAccessor _tenantContextAccessor = Substitute.For<ITenantContextAccessor>();
     private readonly ITenantContext _tenantContext = Substitute.For<ITenantContext>();
     private readonly TenantCnameController _controller;
@@ -48,7 +48,7 @@ public sealed class TenantCnameControllerTests
             true,
             true);
 
-        _sender.Send(Arg.Any<GetTenantCustomDomainQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetTenantCustomDomainQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<TenantCustomDomainDto>.Success(dto));
 
         // Act
@@ -87,7 +87,7 @@ public sealed class TenantCnameControllerTests
     {
         // Arrange
         var request = new ConfigureTenantCustomDomainApiRequest("relatorios.agencia.com.br");
-        _sender.Send(Arg.Any<ConfigureTenantCustomDomainCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ConfigureTenantCustomDomainCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
         // Act
@@ -120,7 +120,7 @@ public sealed class TenantCnameControllerTests
     {
         // Arrange
         var request = new ConfigureTenantCustomDomainApiRequest("relatorios.agencia.com.br");
-        _sender.Send(Arg.Any<ConfigureTenantCustomDomainCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ConfigureTenantCustomDomainCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure(Error.Conflict("Tenant.CustomDomainConflict", "Domínio em uso.")));
 
         // Act
@@ -139,7 +139,7 @@ public sealed class TenantCnameControllerTests
     {
         // Arrange
         var request = new ConfigureTenantCustomDomainApiRequest("relatorios.agencia.com.br");
-        _sender.Send(Arg.Any<ConfigureTenantCustomDomainCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<ConfigureTenantCustomDomainCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure(Error.Forbidden("Tenant.PlanLacksCustomCname", "Plano sem CNAME.")));
 
         // Act
@@ -158,7 +158,7 @@ public sealed class TenantCnameControllerTests
     public async Task RemoveCname_WhenSuccessful_ShouldReturnOk()
     {
         // Arrange
-        _sender.Send(Arg.Any<RemoveTenantCustomDomainCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<RemoveTenantCustomDomainCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
         // Act

@@ -4,14 +4,14 @@ using BuildingBlocks.Domain.Abstractions;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
 using FluentValidation;
-using MediatR;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace UnitTests.Backend.Messaging;
 
 /// <summary>
-/// Testes de integração para o pipeline do MediatR, FluentValidation e injeção de dependências.
+/// Testes de integração para o pipeline do ICommandBus, FluentValidation e injeção de dependências.
 /// </summary>
 public sealed class MediatorIntegrationTests
 {
@@ -106,25 +106,22 @@ public sealed class MediatorIntegrationTests
         }
     }
 
-    private static IServiceProvider BuildServiceProvider()
-    {
-        var services = new ServiceCollection();
-        services.AddMessaging(typeof(MediatorIntegrationTests).Assembly);
-        return services.BuildServiceProvider();
-    }
+    private static async Task<IHost> BuildHostAsync()
+        => await InProcessMessagingTestHost.StartAsync(typeof(MediatorIntegrationTests));
 
     /// <summary>
-    /// Verifica que o comando válido transita pelo MediatR e pelo handler com sucesso.
+    /// Verifica que o comando válido transita pelo ICommandBus e pelo handler com sucesso.
     /// </summary>
     [Fact]
     public async Task Send_ValidCommand_ShouldPassThroughPipelineAndSucceed()
     {
         // Arrange
-        var provider = BuildServiceProvider();
-        var mediator = provider.GetRequiredService<IMediator>();
+        using var host = await BuildHostAsync();
+        using var scope = host.Services.CreateScope();
+        var mediator = scope.ServiceProvider.GetRequiredService<ICommandBus>();
 
         // Act
-        var result = await mediator.Send(new PingCommand("Hello MediatR"));
+        var result = await mediator.SendAsync(new PingCommand("Hello MediatR"));
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -137,11 +134,12 @@ public sealed class MediatorIntegrationTests
     public async Task Send_InvalidCommand_ShouldBeInterceptedByValidationBehavior()
     {
         // Arrange
-        var provider = BuildServiceProvider();
-        var mediator = provider.GetRequiredService<IMediator>();
+        using var host = await BuildHostAsync();
+        using var scope = host.Services.CreateScope();
+        var mediator = scope.ServiceProvider.GetRequiredService<ICommandBus>();
 
         // Act
-        var result = await mediator.Send(new PingCommand(""));
+        var result = await mediator.SendAsync(new PingCommand(""));
 
         // Assert
         result.IsFailure.Should().BeTrue();
@@ -159,11 +157,12 @@ public sealed class MediatorIntegrationTests
     public async Task Send_ValidGenericCommand_ShouldReturnTypedPayload()
     {
         // Arrange
-        var provider = BuildServiceProvider();
-        var mediator = provider.GetRequiredService<IMediator>();
+        using var host = await BuildHostAsync();
+        using var scope = host.Services.CreateScope();
+        var mediator = scope.ServiceProvider.GetRequiredService<ICommandBus>();
 
         // Act
-        var result = await mediator.Send(new CalculateScoreCommand(5));
+        var result = await mediator.SendAsync(new CalculateScoreCommand(5));
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -177,15 +176,54 @@ public sealed class MediatorIntegrationTests
     public async Task Publish_DomainEventNotification_ShouldDeliverToHandler()
     {
         // Arrange
-        var provider = BuildServiceProvider();
-        var mediator = provider.GetRequiredService<IMediator>();
+        using var host = await BuildHostAsync();
+        using var scope = host.Services.CreateScope();
+        var publisher = scope.ServiceProvider.GetRequiredService<IEventPublisher>();
         var tenantId = Guid.NewGuid();
         var domainEvent = new TestTenantCreatedEvent(tenantId, "Tenant Alfa");
 
         // Act
-        await mediator.Publish(new DomainEventNotification<TestTenantCreatedEvent>(domainEvent));
+        await publisher.PublishAsync(new DomainEventNotification<TestTenantCreatedEvent>(domainEvent));
 
         // Assert
         TestTenantCreatedEventHandler.LastReceivedTenantId.Should().Be(tenantId);
+    }
+
+    /// <summary>
+    /// Handler de domínio não deve receber o <see cref="Result{T}"/> devolvido pelo comando.
+    /// </summary>
+    public sealed class ResultCascadeProbeHandler
+    {
+        /// <summary>
+        /// Indica se o Wolverine publicou o Result como mensagem em cascata.
+        /// </summary>
+        public static bool Invoked { get; set; }
+
+        /// <summary>
+        /// Recebe um Result caso o motor o trate como mensagem.
+        /// </summary>
+        public Task Handle(Result<int> result, CancellationToken cancellationToken)
+        {
+            Invoked = true;
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    /// InvokeAsync devolve o Result do handler sem publicar Result como mensagem em cascata.
+    /// </summary>
+    [Fact]
+    public async Task Send_TypedCommand_ShouldReturnResultWithoutCascadingResultMessage()
+    {
+        ResultCascadeProbeHandler.Invoked = false;
+        using var host = await BuildHostAsync();
+        using var scope = host.Services.CreateScope();
+        var bus = scope.ServiceProvider.GetRequiredService<ICommandBus>();
+
+        var result = await bus.SendAsync(new CalculateScoreCommand(5));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(50);
+        ResultCascadeProbeHandler.Invoked.Should().BeFalse();
     }
 }

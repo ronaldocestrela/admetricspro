@@ -1,7 +1,7 @@
 using Analytics.Application.Creatives.DTOs;
 using Analytics.Domain.Creatives;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
+using BuildingBlocks.Application.Messaging;
 
 namespace Analytics.Application.Creatives.Queries.GetCreativeHubOverview;
 
@@ -15,12 +15,12 @@ namespace Analytics.Application.Creatives.Queries.GetCreativeHubOverview;
 public sealed record GetCreativeHubOverviewQuery(
     Guid WorkspaceId,
     DateTime? StartDateUtc = null,
-    DateTime? EndDateUtc = null) : IRequest<Result<CreativeHubOverviewDto>>;
+    DateTime? EndDateUtc = null) : IQuery<CreativeHubOverviewDto>;
 
 /// <summary>
 /// Manipulador da consulta de visão geral do Creative Hub.
 /// </summary>
-public sealed class GetCreativeHubOverviewQueryHandler : IRequestHandler<GetCreativeHubOverviewQuery, Result<CreativeHubOverviewDto>>
+public sealed class GetCreativeHubOverviewQueryHandler : IQueryHandler<GetCreativeHubOverviewQuery, CreativeHubOverviewDto>
 {
     private readonly ICreativeHubDataProvider _dataProvider;
     private readonly IAdFatigueDetector _fatigueDetector;

@@ -1,10 +1,10 @@
 using BuildingBlocks.Domain.Primitives;
 using Master.Application.Users.Commands.AuthenticateBackofficeUser;
 using Master.Application.Users.DTOs;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -15,13 +15,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/admin/auth")]
 public sealed class AuthController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="AuthController"/>.
     /// </summary>
     /// <param name="sender">Mediador in-memory para envio de comandos.</param>
-    public AuthController(ISender sender)
+    public AuthController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -51,7 +51,7 @@ public sealed class AuthController : ControllerBase
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
         var command = new AuthenticateBackofficeUserCommand(request.Email, request.Password, ipAddress);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch

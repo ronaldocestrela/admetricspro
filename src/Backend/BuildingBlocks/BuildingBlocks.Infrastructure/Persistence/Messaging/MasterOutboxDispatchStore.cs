@@ -1,3 +1,4 @@
+using BuildingBlocks.Application.Messaging.Persistence;
 using BuildingBlocks.Domain.Messaging;
 
 namespace BuildingBlocks.Infrastructure.Persistence.Messaging;
@@ -5,7 +6,7 @@ namespace BuildingBlocks.Infrastructure.Persistence.Messaging;
 /// <summary>
 /// Facade de outbox no MasterDb para o dispatcher (evita colisão de <c>IIntegrationOutboxStore</c> com o tenant).
 /// </summary>
-public sealed class MasterOutboxDispatchStore(DbIntegrationOutboxStore inner)
+public sealed class MasterOutboxDispatchStore(IIntegrationOutboxStore inner)
 {
     /// <summary>
     /// Reivindica a próxima linha elegível no catálogo.

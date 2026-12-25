@@ -17,6 +17,8 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="bunit" Version="2.9.0" />
+    <!-- Corrige GHSA-rqwp-67g9-2w53. O bUnit 2.9.0 puxa Microsoft.Extensions.Validation 10.0.10. -->
+    <PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
     <PackageReference Include="NSubstitute" Version="5.3.0" />
   </ItemGroup>
 

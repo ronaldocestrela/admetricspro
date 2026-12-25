@@ -4,7 +4,6 @@ using BuildingBlocks.Domain.Messaging;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Messaging.Contracts;
 using MassTransit;
-using MediatR;
 using Microsoft.Extensions.Options;
 using WebApi.Configuration;
 
@@ -32,7 +31,7 @@ public sealed class AnalyticsCampaignHierarchySyncedConsumer(
             CreateCommand,
             consumerOptions);
 
-    private static IRequest<Result> CreateCommand(IntegrationEventEnvelope envelope)
+    private static ICommand CreateCommand(IntegrationEventEnvelope envelope)
     {
         var workspaceId = envelope.Payload.GetProperty("workspaceId").GetGuid();
         var accountId = envelope.Payload.GetProperty("connectedAdAccountId").GetGuid();

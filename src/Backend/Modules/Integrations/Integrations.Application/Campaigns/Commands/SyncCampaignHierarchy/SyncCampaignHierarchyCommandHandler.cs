@@ -9,7 +9,6 @@ using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using Integrations.Domain.Campaigns.Sync;
 using Integrations.Domain.OAuth;
-using MediatR;
 
 namespace Integrations.Application.Campaigns.Commands.SyncCampaignHierarchy;
 
@@ -25,7 +24,7 @@ public sealed class SyncCampaignHierarchyCommandHandler : ICommandHandler<SyncCa
     private readonly IOAuthEncryptionService _encryptionService;
     private readonly ICampaignHierarchySyncDispatcher _syncDispatcher;
     private readonly IIntegrationsUnitOfWork _unitOfWork;
-    private readonly IPublisher _publisher;
+    private readonly IEventPublisher _publisher;
     private readonly ITenantContextAccessor _tenantContextAccessor;
     private readonly IMessagingFeatureGate _messagingFeatureGate;
     private readonly IIntegrationOutboxWriter _integrationOutboxWriter;
@@ -39,7 +38,7 @@ public sealed class SyncCampaignHierarchyCommandHandler : ICommandHandler<SyncCa
         IOAuthEncryptionService encryptionService,
         ICampaignHierarchySyncDispatcher syncDispatcher,
         IIntegrationsUnitOfWork unitOfWork,
-        IPublisher publisher,
+        IEventPublisher publisher,
         ITenantContextAccessor tenantContextAccessor,
         IMessagingFeatureGate messagingFeatureGate,
         IIntegrationOutboxWriter integrationOutboxWriter)
@@ -226,7 +225,7 @@ public sealed class SyncCampaignHierarchyCommandHandler : ICommandHandler<SyncCa
                     hierarchy.Ads.Count,
                     syncTimeUtc);
 
-                await _publisher.Publish(
+                await _publisher.PublishAsync(
                     new DomainEventNotification<CampaignHierarchySyncedEvent>(domainEvent),
                     cancellationToken);
             }

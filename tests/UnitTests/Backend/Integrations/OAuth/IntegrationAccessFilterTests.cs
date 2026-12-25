@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using BuildingBlocks.Application.MultiTenancy;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
@@ -9,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
 using NSubstitute;
 using WebApi.Security;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Integrations.OAuth;
 
@@ -24,7 +24,7 @@ public sealed class IntegrationAccessFilterTests
         http.User = new(new ClaimsIdentity([new Claim("tenant_id", tenantId.ToString())], "Tenant"));
         var tenant = Substitute.For<ITenantContext>(); tenant.TenantId.Returns(tenantId);
         var accessor = Substitute.For<ITenantContextAccessor>(); accessor.TenantContext.Returns(tenant);
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
         var context = new ActionExecutingContext(new ActionContext(http, new RouteData(), new ActionDescriptor()), [],
             new Dictionary<string, object?> { ["workspaceId"] = Guid.NewGuid(), ["request"] = new WorkspaceRequest(Guid.NewGuid()) }, new object());
         await new IntegrationAccessFilter(accessor, sender).OnActionExecutionAsync(context, () => throw new InvalidOperationException("Não deve executar o endpoint."));
@@ -44,7 +44,7 @@ public sealed class IntegrationAccessFilterTests
         tenant.TenantId.Returns(Guid.NewGuid());
         var accessor = Substitute.For<ITenantContextAccessor>();
         accessor.TenantContext.Returns(tenant);
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
         var context = new ActionExecutingContext(new ActionContext(http, new RouteData(), new ActionDescriptor()),
             [], new Dictionary<string, object?> { ["workspaceId"] = Guid.NewGuid() }, new object());
         var called = false;

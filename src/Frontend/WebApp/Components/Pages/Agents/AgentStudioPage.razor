@@ -1,0 +1,411 @@
+@page "/agents"
+@page "/workspaces/{WorkspaceId:guid}/agents"
+@layout WebApp.Components.Layout.TenantMainLayout
+@using global::Agents.Application.Dossiers.DTOs
+@using global::Agents.Application.Handoffs.DTOs
+@using global::Agents.Application.Proposals.DTOs
+@using global::Agents.Application.Runs.DTOs
+@using global::Agents.Domain
+@using global::Agents.Domain.Runs
+@using BuildingBlocks.Domain.Primitives
+@using WebApp.Services.Agents
+@using WebApp.State
+@inject IAgentsClient AgentsClient
+@inject IWorkspaceContextStateProvider WorkspaceContextStateProvider
+@implements IDisposable
+
+<PageTitle>Estúdio de agentes</PageTitle>
+
+<div class="agent-studio-page" data-testid="agent-studio-page">
+    <header class="mb-4">
+        <h1 class="h3">Estúdio de agentes</h1>
+        <p class="text-muted mb-0">Dossiê, corridas, propostas pendentes e handoffs do workspace. Aprovar não publica, não gera mídia e não cria campanha.</p>
+    </header>
+
+    @if (_activeWorkspaceId == Guid.Empty)
+    {
+        <div class="alert alert-info" data-testid="agent-studio-select-workspace">
+            Selecione um cliente ativo na barra lateral para abrir o estúdio.
+        </div>
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="alert alert-danger" data-testid="agent-studio-error">@_error</div>
+        }
+
+        @if (_isLoading)
+        {
+            <p class="text-muted" data-testid="agent-studio-loading">Carregando estúdio…</p>
+        }
+        else
+        {
+            <section class="mb-4" data-testid="agent-studio-dossier">
+                <h2 class="h5">Dossiê</h2>
+                @if (_dossierMissing)
+                {
+                    <div class="alert alert-warning" data-testid="agent-studio-dossier-missing">
+                        Não há dossiê vigente neste workspace.
+                        <a data-testid="agent-studio-dossier-link" href="@DossierHref">Abrir o formulário do dossiê</a>
+                    </div>
+                }
+                else if (_dossier is not null)
+                {
+                    <div data-testid="agent-studio-dossier-summary">
+                        <p class="mb-1"><strong>@_dossier.Offer</strong> · versão @_dossier.Version</p>
+                        <p class="text-muted mb-1">@_dossier.SiteUrl</p>
+                        <p class="mb-2">@_dossier.Icp</p>
+                        <a data-testid="agent-studio-dossier-link" href="@DossierHref">Editar dossiê</a>
+                    </div>
+                }
+            </section>
+
+            <section class="mb-4" data-testid="agent-studio-enqueue-panel">
+                <h2 class="h5">Nova corrida</h2>
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label" for="agent-studio-kind">Agente</label>
+                        <select id="agent-studio-kind"
+                                class="form-select"
+                                data-testid="agent-studio-kind"
+                                @bind="_selectedKind">
+                            @foreach (var kind in Enum.GetValues<AgentKind>())
+                            {
+                                <option value="@kind">@kind</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <button type="button"
+                                class="btn btn-primary"
+                                data-testid="agent-studio-enqueue"
+                                disabled="@(_dossierMissing || _isBusy)"
+                                @onclick="EnqueueAsync">
+                            Enfileirar
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="mb-4">
+                <h2 class="h5">Corridas</h2>
+                @if (_runs.Count == 0)
+                {
+                    <p class="text-muted" data-testid="agent-studio-runs-empty">Nenhuma corrida neste workspace.</p>
+                }
+                else
+                {
+                    <ul class="list-group" data-testid="agent-studio-runs">
+                        @foreach (var run in _runs)
+                        {
+                            <li class="list-group-item" data-testid="agent-studio-run" @key="run.RunId">
+                                <AgentRunStatusPanel RunId="run.RunId"
+                                                     WorkspaceId="_activeWorkspaceId"
+                                                     InitialSnapshot="run"
+                                                     OnTerminal="HandleRunTerminalAsync" />
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <section class="mb-4">
+                <h2 class="h5">Propostas pendentes</h2>
+                @if (_pending.Count == 0)
+                {
+                    <p class="text-muted" data-testid="agent-studio-pending-empty">Nenhuma proposta aguardando decisão.</p>
+                }
+                else
+                {
+                    @foreach (var proposal in _pending)
+                    {
+                        <article class="card mb-3" data-testid="agent-studio-pending">
+                            <div class="card-body">
+                                <h3 class="h6">@proposal.AgentKind · versão @proposal.Version</h3>
+                                <pre class="small bg-light p-2" data-testid="agent-studio-pending-payload">@proposal.PayloadJson</pre>
+                                <div class="mb-2">
+                                    <label class="form-label" for="@($"reject-{proposal.ProposalId}")">Comentário</label>
+                                    <input id="@($"reject-{proposal.ProposalId}")"
+                                           class="form-control"
+                                           data-testid="agent-studio-reject-comment"
+                                           @bind="_decisionComment" />
+                                </div>
+                                <button type="button"
+                                        class="btn btn-success me-2"
+                                        data-testid="agent-studio-approve"
+                                        disabled="@_isBusy"
+                                        @onclick="() => ApproveAsync(proposal)">
+                                    Aprovar
+                                </button>
+                                <button type="button"
+                                        class="btn btn-outline-danger"
+                                        data-testid="agent-studio-reject"
+                                        disabled="@_isBusy"
+                                        @onclick="() => RejectAsync(proposal)">
+                                    Recusar
+                                </button>
+                            </div>
+                        </article>
+                    }
+                }
+            </section>
+
+            <section class="mb-4" data-testid="agent-studio-handoffs">
+                <h2 class="h5">Handoffs</h2>
+                @if (_handoffs is null)
+                {
+                    <p class="text-muted">Handoffs indisponíveis.</p>
+                }
+                else
+                {
+                    @foreach (var item in _handoffs.Eligible)
+                    {
+                        <div data-testid="agent-studio-handoff-eligible">@item.DestinationKind · Eligible</div>
+                    }
+                    @foreach (var item in _handoffs.Blocked)
+                    {
+                        <div data-testid="agent-studio-handoff-blocked">@item.DestinationKind · Blocked</div>
+                    }
+                    @foreach (var item in _handoffs.Stale)
+                    {
+                        <div data-testid="agent-studio-handoff-stale">@item.DestinationKind · Stale</div>
+                    }
+                }
+            </section>
+        }
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Workspace vindo da rota <c>/workspaces/{workspaceId}/agents</c>.
+    /// </summary>
+    [Parameter]
+    public Guid WorkspaceId { get; set; }
+
+    private Guid _activeWorkspaceId;
+    private bool _isLoading;
+    private bool _isBusy;
+    private bool _dossierMissing;
+    private string? _error;
+    private string? _decisionComment;
+    private AgentKind _selectedKind = AgentKind.Seo;
+    private ClientDossierDto? _dossier;
+    private IReadOnlyList<AgentRunDto> _runs = [];
+    private IReadOnlyList<PendingAgentProposalDto> _pending = [];
+    private AgentHandoffsDto? _handoffs;
+
+    private string DossierHref => $"/workspaces/{_activeWorkspaceId}/agents/dossier";
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        WorkspaceContextStateProvider.OnWorkspaceChanged += HandleWorkspaceChanged;
+
+        if (WorkspaceId != Guid.Empty)
+        {
+            _activeWorkspaceId = WorkspaceId;
+            await WorkspaceContextStateProvider.SetActiveWorkspaceAsync(WorkspaceId, null);
+            await LoadAsync();
+            return;
+        }
+
+        if (WorkspaceContextStateProvider.CurrentWorkspaceId is Guid current && current != Guid.Empty)
+        {
+            _activeWorkspaceId = current;
+            await LoadAsync();
+        }
+    }
+
+    private async void HandleWorkspaceChanged()
+    {
+        var contextId = WorkspaceContextStateProvider.CurrentWorkspaceId;
+        if (contextId is not Guid workspaceId || workspaceId == Guid.Empty || workspaceId == _activeWorkspaceId)
+        {
+            return;
+        }
+
+        _activeWorkspaceId = workspaceId;
+        await InvokeAsync(async () =>
+        {
+            await LoadAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_activeWorkspaceId == Guid.Empty)
+        {
+            return;
+        }
+
+        _isLoading = true;
+        _error = null;
+        _dossierMissing = false;
+        _dossier = null;
+
+        var dossier = await AgentsClient.GetClientDossierAsync(_activeWorkspaceId);
+        if (dossier.IsFailure)
+        {
+            if (dossier.Error.Code == AgentsErrors.DossierNotFound.Code)
+            {
+                _dossierMissing = true;
+            }
+            else
+            {
+                _error = FormatError(dossier.Error);
+            }
+        }
+        else
+        {
+            _dossier = dossier.Value;
+        }
+
+        var runs = await AgentsClient.ListAgentRunsAsync(_activeWorkspaceId);
+        if (runs.IsFailure)
+        {
+            _error = FormatError(runs.Error);
+            _runs = [];
+        }
+        else
+        {
+            _runs = runs.Value;
+        }
+
+        var pending = await AgentsClient.ListPendingProposalsAsync(_activeWorkspaceId);
+        if (pending.IsFailure)
+        {
+            _error = FormatError(pending.Error);
+            _pending = [];
+        }
+        else
+        {
+            _pending = pending.Value;
+        }
+
+        var handoffs = await AgentsClient.GetHandoffsAsync(_activeWorkspaceId);
+        if (handoffs.IsFailure)
+        {
+            _error = FormatError(handoffs.Error);
+            _handoffs = null;
+        }
+        else
+        {
+            _handoffs = handoffs.Value;
+        }
+
+        _isLoading = false;
+    }
+
+    private async Task HandleRunTerminalAsync()
+    {
+        if (_activeWorkspaceId == Guid.Empty)
+        {
+            return;
+        }
+
+        var pending = await AgentsClient.ListPendingProposalsAsync(_activeWorkspaceId);
+        if (pending.IsFailure)
+        {
+            _error = FormatError(pending.Error);
+            _pending = [];
+        }
+        else
+        {
+            _pending = pending.Value;
+        }
+
+        var handoffs = await AgentsClient.GetHandoffsAsync(_activeWorkspaceId);
+        if (handoffs.IsFailure)
+        {
+            _error = FormatError(handoffs.Error);
+            _handoffs = null;
+        }
+        else
+        {
+            _handoffs = handoffs.Value;
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task EnqueueAsync()
+    {
+        if (_dossierMissing || _dossier is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        var result = await AgentsClient.EnqueueAgentRunAsync(
+            _activeWorkspaceId,
+            _selectedKind,
+            $"studio-v{_dossier.Version}");
+        _isBusy = false;
+
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ApproveAsync(PendingAgentProposalDto proposal)
+    {
+        _isBusy = true;
+        _error = null;
+        var result = await AgentsClient.ApproveProposalAsync(
+            proposal.ProposalId,
+            _activeWorkspaceId,
+            string.IsNullOrWhiteSpace(_decisionComment) ? null : _decisionComment);
+        _isBusy = false;
+
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        _decisionComment = null;
+        await LoadAsync();
+    }
+
+    private async Task RejectAsync(PendingAgentProposalDto proposal)
+    {
+        if (string.IsNullOrWhiteSpace(_decisionComment))
+        {
+            _error = "A recusa exige um comentário.";
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        var result = await AgentsClient.RejectProposalAsync(
+            proposal.ProposalId,
+            _activeWorkspaceId,
+            _decisionComment);
+        _isBusy = false;
+
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        _decisionComment = null;
+        await LoadAsync();
+    }
+
+    private static string FormatError(Error error) => $"{error.Code}: {error.Description}";
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        WorkspaceContextStateProvider.OnWorkspaceChanged -= HandleWorkspaceChanged;
+    }
+}

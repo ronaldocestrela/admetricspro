@@ -17,7 +17,7 @@
 
 ## 2. Diagnóstico do estado atual
 
-A comunicação entre módulos é **in-memory** via MediatR ([ADR 0009](../adr/0009-in-memory-messaging-and-validation-pipeline.md)): `ICommand` / `IQuery`, `ValidationBehavior` e `DomainEventNotification<T>` para `IDomainEventHandler<T>`. Isso permanece correto quando o caller precisa de `Result<T>` na mesma requisição HTTP.
+A comunicação entre módulos na mesma requisição é **in-process** via Wolverine, atrás de `ICommandBus` e `IEventPublisher` ([ADR 0056](../adr/0056-wolverine-in-process-mediator.md), que substitui o [ADR 0009](../adr/0009-in-memory-messaging-and-validation-pipeline.md)): `ICommand` / `IQuery`, `ValidationBehavior` e `DomainEventNotification<T>` para handlers com `Handle`. O pipeline devolve `Result<T>` no adaptador; o middleware nativo do Wolverine não substitui esse contrato.
 
 Três lacunas motivam o canal durável:
 
@@ -29,12 +29,12 @@ Três lacunas motivam o canal durável:
 
 O frontend (`WebApp`, `BackofficeApp`) continua **somente** via Web API ([ADR 0020](../adr/0020-zero-direct-db-access-frontend-api-client.md)); nenhum cliente AMQP na UI.
 
-## 3. Fronteira: MediatR vs fila
+## 3. Fronteira: mediador in-process vs fila
 
 | Situação | Canal | Motivo |
 | :--- | :--- | :--- |
-| CRUD, login, RBAC, consulta de dashboard, validação de formulário | MediatR, resposta HTTP | O caller precisa do `Result<T>` na hora. |
-| Evento de domínio cujo handler só altera estado já aberto na mesma transação | MediatR, antes ou durante o `CommitAsync` | Consistência local. Não atravessa processo. |
+| CRUD, login, RBAC, consulta de dashboard, validação de formulário | `ICommandBus` (Wolverine in-process), resposta HTTP | O caller precisa do `Result<T>` na hora. |
+| Evento de domínio cujo handler só altera estado já aberto na mesma transação | `IEventPublisher`, antes ou durante o `CommitAsync` | Consistência local. Não atravessa processo. |
 | E-mail transacional (boas-vindas, confirmação, trial, dunning, convite) | Outbox do `MasterDb` → RabbitMQ | SMTP lento e falível; idempotência via `TenantNotificationLog`. |
 | Sync de hierarquia e métricas por conta | Scheduler enfileira uma mensagem por conta | Comandos `SyncCampaignHierarchy` / `SyncCampaignMetrics` permanecem. |
 | `CampaignMetricsSynced` / `CampaignHierarchySynced` | Outbox do tenant, mesmo commit da ingestão | Pacing, travas e regras precisam de garantia pós-commit. |
@@ -101,7 +101,7 @@ Schema **`messaging`** no `MasterDb` e no banco operacional do tenant (`TenantDb
 | `messaging.IntegrationInboxMessages` | ✓ | ✓ | Índice único `(EventId, ConsumerName)`. |
 | `messaging.MessagingSchedulerLeases` | ✓ | — | Linha `outbox-dispatch`; lease com expiração e renovação. |
 
-Portas (`BuildingBlocks.Application`): `IIntegrationOutboxStore`, `IIntegrationInboxStore`, `IMessagingSchedulerLeaseStore`, `IIntegrationEventPublisher`. Implementação EF em `BuildingBlocks.Infrastructure`. O dispatcher (`OutboxDispatchWorker`, `WebApi/Background`) só roda com `Messaging:Enabled=true`; cada ciclo respeita `Messaging:Dispatch:Enabled`, kill switch `killswitch.messaging.dispatch`, lease no Master, claim no catálogo e nos tenants `Active`/`Trial`, publicação e só então `MarkPublished`. Falha de publicação → `Requeue` na mesma linha. `InProgress` expirado → `Reclaim` → `Pending`.
+Portas (`BuildingBlocks.Application`): `IIntegrationOutboxStore`, `IIntegrationInboxStore`, `IMessagingSchedulerLeaseStore`, `IIntegrationEventPublisher`. Implementação EF em `BuildingBlocks.Infrastructure`. O dispatcher (`OutboxDispatchWorker`, `WebApi/Background`) só roda com `Messaging:Enabled=true`; cada ciclo respeita `Messaging:Dispatch:Enabled`, kill switch `killswitch.messaging.dispatch`, lease no Master, claim no catálogo e nos tenants `Active`/`Trial`, publicação e só então `MarkPublished`. Com `killswitch.agents.dispatch` armado, linha `agents.run.requested.v1` não vai ao broker: o dispatcher restaura o tenant, envia `ExecuteAgentRunCommand` e a corrida falha com `Agents.DispatchKilled`. Os demais `messageType` seguem publicados. Falha de publicação → `Requeue` na mesma linha. `InProgress` expirado → `Reclaim` → `Pending`.
 
 **Consumidor e inbox:** ack terminal (sucesso ou erro permanente coberto por política) grava inbox na mesma transação do efeito; reentrega com mesmo `EventId` não repete o handler (`IntegrationResultDisposition` + `ExistsAsync`). Reagendar publicação **não** grava inbox.
 
@@ -156,7 +156,7 @@ Portas (`BuildingBlocks.Application`): `IIntegrationOutboxStore`, `IIntegrationI
 | :--- | :--- |
 | Routing keys | `integrations.campaign-metrics-synced.v1`, `integrations.campaign-hierarchy-synced.v1` |
 | Gravação | `CampaignIngestionOutboxFactory` no mesmo `SaveChanges` da ingestão (métricas: antes de `UpsertMetricsBatchAsync`; hierarquia: antes do `CommitAsync` do handler) |
-| Exclusão mútua | `Messaging__Enabled=true` → outbox, **sem** `IPublisher.Publish`; `false` → publish in-memory legado, **sem** outbox |
+| Exclusão mútua | `Messaging__Enabled=true` → outbox, **sem** `IEventPublisher.PublishAsync`; `false` → publish in-process (`DomainEventNotification<T>`), **sem** outbox |
 | Fila Automations (métricas) | `admetricspro.automations.campaign-metrics-synced` → `ReactToCampaignMetricsSyncedCommand` |
 | Fila Automations (hierarquia) | `admetricspro.automations.campaign-hierarchy-synced` → `ReactToCampaignHierarchySyncedCommand` |
 | Fila Analytics (métricas) | `admetricspro.analytics.campaign-metrics-synced` → `ProcessCampaignMetricsSyncedCommand` |
@@ -196,12 +196,30 @@ HTTP **200** com `Result<UserInitiatedJobDto>` e `Status = Accepted` nos POSTs a
 
 Payload da mensagem: apenas `tenantId` e `jobId`. Parâmetros mínimos ficam em `ParametersJson` no SQL. Inbox por `EventId` impede reexecução do provedor em reentrega.
 
+### 4.7 Corrida de agentes (tenant)
+
+O status vive em `agents.AgentRuns`, não em `messaging.UserInitiatedJobs`. O publicador usa o `messageType` como routing key.
+
+| Item | Valor |
+| :--- | :--- |
+| Tipo / routing key | `agents.run.requested.v1` |
+| Fila | `admetricspro.agents.run-requested` |
+| Consumidor | `AgentRunRequestedConsumer` (`WebApi/Messaging`) → `ExecuteAgentRunCommand` |
+| Payload | `tenantId` e `runId`. Sem token, senha, connection string, prompt ou hash |
+| Prefetch | `Messaging:Consumers:AgentRun:Prefetch` (padrão 1, máx. 4) |
+| Sem `tenantId` | `Messaging.TenantRequired`; dead-letter; não abre `AgentsDbContext` |
+| Ack | `IntegrationResultDisposition`. `Agents.RunNotFound` é acknowledge com inbox |
+| Transitório | `ITransientIntegrationFailure` chama `ScheduleForConsumerRetry` na mesma linha (`Pending` + `NextAttemptAtUtc`), sem inbox |
+| `Messaging__Enabled=false` | Depois do commit da linha nova, `EnqueueAgentRunCommand` envia `ExecuteAgentRunCommand` no processo. A outbox permanece `Pending`. Replay de sucesso e conflito ativo não executam de novo |
+| Kill dispatch | `killswitch.agents.dispatch` no dispatcher, antes de publicar. Ligado, a corrida falha com `Agents.DispatchKilled` e o executor não é chamado |
+| Kill mutação paga | `killswitch.agents.paid-mutations` no guarda, antes de comando de escrita em Integrations. A proposta paga ainda pode ser gerada |
+
 ## 5. Fluxo alvo (referência)
 
 ```mermaid
 sequenceDiagram
     participant HTTP as Controller_or_Scheduler
-    participant MED as MediatR
+    participant MED as ICommandBus
     participant UoW as UnitOfWork
     participant SQL as SQL_Server
     participant DSP as OutboxDispatcher
@@ -270,7 +288,7 @@ Lease único `MessagingSchedulerLeases.outbox-dispatch` via `IMessagingScheduler
 
 ## 9. Fora de escopo (fronteira protegida)
 
-- Substituir MediatR por fila em comando ou consulta síncrona.
+- Substituir `ICommandBus` por fila em comando ou consulta síncrona.
 - Colocar segredos ou credenciais no corpo da mensagem.
 - Revogar `PublicationJob` como agenda ou reescrever `TenantNotificationLog` / chave de `CampaignMetric`.
 - Cliente RabbitMQ no Blazor, Backoffice ou browser.
@@ -280,5 +298,6 @@ Lease único `MessagingSchedulerLeases.outbox-dispatch` via `IMessagingScheduler
 
 - [ADR 0052 — RabbitMQ e outbox transacional](../adr/0052-rabbitmq-integration-events-and-transactional-outbox.md)
 - [Roadmap de implementação](../roadmaps/rabbitmq-messaging-roadmap.md)
-- [ADR 0009 — MediatR in-memory](../adr/0009-in-memory-messaging-and-validation-pipeline.md)
+- [ADR 0056 — Wolverine in-process](../adr/0056-wolverine-in-process-mediator.md)
+- [ADR 0009 — mediador in-memory, substituído](../adr/0009-in-memory-messaging-and-validation-pipeline.md)
 - [ADR 0046 — PublicationJob](../adr/0046-organic-publication-outbox-and-dispatch-worker.md)

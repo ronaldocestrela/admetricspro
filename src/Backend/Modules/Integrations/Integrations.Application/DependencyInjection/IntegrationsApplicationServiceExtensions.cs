@@ -1,3 +1,4 @@
+using BuildingBlocks.Application.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Integrations.Application.DependencyInjection;
@@ -16,10 +17,7 @@ public static class IntegrationsApplicationServiceExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddMediatR(cfg =>
-        {
-            cfg.RegisterServicesFromAssembly(typeof(IntegrationsApplicationServiceExtensions).Assembly);
-        });
+        services.AddMessaging(typeof(IntegrationsApplicationServiceExtensions).Assembly);
 
         return services;
     }

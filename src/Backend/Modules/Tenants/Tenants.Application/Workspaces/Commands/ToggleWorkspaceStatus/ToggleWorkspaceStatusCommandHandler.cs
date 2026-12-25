@@ -2,7 +2,6 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Application.Tenants.Queries.GetTenantPlanLimits;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Tenants.Application.Persistence;
 using Tenants.Application.Workspaces.Repositories;
 
@@ -16,7 +15,7 @@ public sealed class ToggleWorkspaceStatusCommandHandler : ICommandHandler<Toggle
     private readonly IWorkspaceRepository _workspaceRepository;
     private readonly ITenantUnitOfWork _unitOfWork;
     private readonly ITenantContextAccessor _tenantContextAccessor;
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="ToggleWorkspaceStatusCommandHandler"/>.
@@ -29,7 +28,7 @@ public sealed class ToggleWorkspaceStatusCommandHandler : ICommandHandler<Toggle
         IWorkspaceRepository workspaceRepository,
         ITenantUnitOfWork unitOfWork,
         ITenantContextAccessor tenantContextAccessor,
-        ISender sender)
+        ICommandBus sender)
     {
         _workspaceRepository = workspaceRepository ?? throw new ArgumentNullException(nameof(workspaceRepository));
         _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
@@ -62,7 +61,7 @@ public sealed class ToggleWorkspaceStatusCommandHandler : ICommandHandler<Toggle
             var tenantContext = _tenantContextAccessor.TenantContext;
             if (tenantContext.IsResolved && tenantContext.TenantId.HasValue && tenantContext.TenantId.Value != Guid.Empty)
             {
-                var planLimitsResult = await _sender.Send(new GetTenantPlanLimitsQuery(tenantContext.TenantId.Value), cancellationToken);
+                var planLimitsResult = await _sender.SendAsync(new GetTenantPlanLimitsQuery(tenantContext.TenantId.Value), cancellationToken);
                 if (planLimitsResult.IsFailure)
                 {
                     return Result.Failure(planLimitsResult.Error);

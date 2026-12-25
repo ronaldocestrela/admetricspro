@@ -2,13 +2,13 @@ using System.Text.Json;
 using BuildingBlocks.Domain.Campaigns;
 using BuildingBlocks.Domain.Primitives;
 using Integrations.Domain.Campaigns;
-using MediatR;
+using BuildingBlocks.Application.Messaging;
 
 namespace Integrations.Application.Meta;
 
 internal static class MetaCampaignMutationForwarder
 {
-    internal static async Task<Result> ForwardAsync(Campaign campaign, ICampaignHierarchyRepository accounts, ISender sender,
+    internal static async Task<Result> ForwardAsync(Campaign campaign, ICampaignHierarchyRepository accounts, ICommandBus sender,
         CancellationToken cancellationToken, string? status = null, decimal? budget = null)
     {
         if (campaign.Platform != "MetaAds") return Result.Success();
@@ -20,7 +20,7 @@ internal static class MetaCampaignMutationForwarder
             return Result.Failure(Error.Validation("Meta.UnsupportedBudgetPrecision", "O reajuste monetário integrado suporta BRL, USD e EUR com até duas casas decimais."));
         var data = status is not null ? JsonSerializer.SerializeToElement(new { status }) :
             JsonSerializer.SerializeToElement(new { daily_budget = (budget!.Value * 100m).ToString("0", System.Globalization.CultureInfo.InvariantCulture) });
-        var result = await sender.Send(new WriteMetaResourceCommand(Guid.NewGuid(), campaign.WorkspaceId, campaign.ConnectedAdAccountId,
+        var result = await sender.SendAsync(new WriteMetaResourceCommand(Guid.NewGuid(), campaign.WorkspaceId, campaign.ConnectedAdAccountId,
             "campaigns", campaign.ExternalCampaignId, data, ConfirmActivation: status == "ACTIVE"), cancellationToken);
         return result.IsSuccess ? Result.Success() : Result.Failure(result.Error);
     }

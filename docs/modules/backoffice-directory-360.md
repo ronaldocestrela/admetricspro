@@ -4,7 +4,7 @@
 
 A **Interface de Diretório 360º no Blazor Server** constitui a estação de trabalho unificada do Super Admin para governança, monitoramento cadastral e controle de ciclo de vida de todos os inquilinos (*tenants*) da plataforma AdMetricsPro.
 
-Desenvolvida sob o ecossistema **.NET 10 Interactive Server**, a interface opera sem exceções de negócio, ancorada estritamente no padrão `Result` / `Result<T>` e conectada à camada de aplicação via `ITenantDirectoryService` com suporte a in-memory dispatching (`MediatR` / `ISender`) e repositório analítico sem rastreamento (`ITenantReadOnlyRepository`).
+Desenvolvida sob o ecossistema **.NET 10 Interactive Server**, a interface opera sem exceções de negócio, ancorada estritamente no padrão `Result` / `Result<T>` e conectada à camada de aplicação via `ITenantDirectoryService` com suporte a in-process dispatching (`ICommandBus`) e repositório analítico sem rastreamento (`ITenantReadOnlyRepository`).
 
 ---
 

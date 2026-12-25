@@ -1,3 +1,4 @@
+using Agents.Application.Abstractions;
 using Analytics.Application.Abstractions;
 using BuildingBlocks.Domain.Primitives;
 using Master.Application.Services;
@@ -8,13 +9,14 @@ using SocialPublishing.Application.Abstractions;
 namespace WebApi.Infrastructure;
 
 /// <summary>
-/// Decorator de provisionamento que aplica migrações do schema social após o pipeline operacional do Master.
+/// Decorator de provisionamento que aplica migrações dos schemas social, analytics e agents após o pipeline operacional do Master.
 /// </summary>
 public sealed class SocialPublishingTenantProvisioningDecorator : ITenantProvisioningService
 {
     private readonly TenantProvisioningService _inner;
     private readonly ISocialPublishingSchemaMigrator _schemaMigrator;
     private readonly IAnalyticsSchemaMigrator _analyticsSchemaMigrator;
+    private readonly IAgentsSchemaMigrator _agentsSchemaMigrator;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="SocialPublishingTenantProvisioningDecorator"/>.
@@ -22,14 +24,17 @@ public sealed class SocialPublishingTenantProvisioningDecorator : ITenantProvisi
     /// <param name="inner">Serviço de provisionamento operacional do módulo Master.</param>
     /// <param name="schemaMigrator">Migrador do schema social.</param>
     /// <param name="analyticsSchemaMigrator">Migrador do schema analytics.</param>
+    /// <param name="agentsSchemaMigrator">Migrador do schema agents.</param>
     public SocialPublishingTenantProvisioningDecorator(
         TenantProvisioningService inner,
         ISocialPublishingSchemaMigrator schemaMigrator,
-        IAnalyticsSchemaMigrator analyticsSchemaMigrator)
+        IAnalyticsSchemaMigrator analyticsSchemaMigrator,
+        IAgentsSchemaMigrator agentsSchemaMigrator)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _schemaMigrator = schemaMigrator ?? throw new ArgumentNullException(nameof(schemaMigrator));
         _analyticsSchemaMigrator = analyticsSchemaMigrator ?? throw new ArgumentNullException(nameof(analyticsSchemaMigrator));
+        _agentsSchemaMigrator = agentsSchemaMigrator ?? throw new ArgumentNullException(nameof(agentsSchemaMigrator));
     }
 
     /// <inheritdoc />
@@ -53,6 +58,12 @@ public sealed class SocialPublishingTenantProvisioningDecorator : ITenantProvisi
         if (analyticsMigrationResult.IsFailure)
         {
             return Result<TenantId>.Failure(analyticsMigrationResult.Error);
+        }
+
+        var agentsMigrationResult = await _agentsSchemaMigrator.ApplyForTenantAsync(result.Value.Value, cancellationToken);
+        if (agentsMigrationResult.IsFailure)
+        {
+            return Result<TenantId>.Failure(agentsMigrationResult.Error);
         }
 
         return result;

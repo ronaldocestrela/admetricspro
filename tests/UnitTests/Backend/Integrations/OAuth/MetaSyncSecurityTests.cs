@@ -9,7 +9,6 @@ using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using Integrations.Domain.Campaigns.Sync;
 using Integrations.Domain.OAuth;
-using MediatR;
 using NSubstitute;
 
 namespace UnitTests.Backend.Integrations.OAuth;
@@ -40,7 +39,7 @@ public sealed class MetaSyncSecurityTests
         var messagingGate = Substitute.For<IMessagingFeatureGate>();
         messagingGate.IsEnabled.Returns(false);
         var handler = new SyncCampaignHierarchyCommandHandler(repository, vaults,
-            Substitute.For<IOAuthEncryptionService>(), dispatcher, Substitute.For<IIntegrationsUnitOfWork>(), Substitute.For<IPublisher>(),
+            Substitute.For<IOAuthEncryptionService>(), dispatcher, Substitute.For<IIntegrationsUnitOfWork>(), Substitute.For<IEventPublisher>(),
             Substitute.For<BuildingBlocks.Application.MultiTenancy.ITenantContextAccessor>(),
             messagingGate,
             Substitute.For<IIntegrationOutboxWriter>());

@@ -2,7 +2,6 @@ using BuildingBlocks.Application.Messaging;
 using Master.Application.Tenants.Events;
 using Master.Domain.Tenants;
 using Master.Domain.Tenants.Events;
-using MediatR;
 using NSubstitute;
 
 namespace UnitTests.Backend.Emails;
@@ -18,7 +17,7 @@ public sealed class TenantProvisionedSendWelcomeEmailEventHandlerTests
     [Fact]
     public async Task Handle_WhenMessagingEnabled_ShouldNotSendCommand()
     {
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
         var gate = Substitute.For<IMessagingFeatureGate>();
         gate.IsEnabled.Returns(true);
 
@@ -36,16 +35,16 @@ public sealed class TenantProvisionedSendWelcomeEmailEventHandlerTests
 
         await handler.Handle(notification, CancellationToken.None);
 
-        await sender.DidNotReceive().Send(Arg.Any<object>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<ICommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
-    /// Com mensageria desligada delega ao comando MediatR.
+    /// Com mensageria desligada delega ao comando ICommandBus.
     /// </summary>
     [Fact]
     public async Task Handle_WhenMessagingDisabled_ShouldSendCommand()
     {
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
         var gate = Substitute.For<IMessagingFeatureGate>();
         gate.IsEnabled.Returns(false);
 
@@ -64,7 +63,7 @@ public sealed class TenantProvisionedSendWelcomeEmailEventHandlerTests
 
         await handler.Handle(notification, CancellationToken.None);
 
-        await sender.Received(1).Send(
+        await sender.Received(1).SendAsync(
             Arg.Is<Master.Application.Emails.Commands.SendTenantWelcomeEmail.SendTenantWelcomeEmailCommand>(c => c.TenantId == tenantId.Value),
             Arg.Any<CancellationToken>());
     }

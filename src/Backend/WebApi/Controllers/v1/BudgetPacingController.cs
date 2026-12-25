@@ -3,10 +3,10 @@ using Automations.Application.Pacing.Queries.GetWorkspaceBudgetPacing;
 using Automations.Application.Pacing.Queries.ListPortfolioBudgetPacing;
 using Automations.Application.Pacing.Queries.SimulateBudgetPacing;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -18,13 +18,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/automations/pacing")]
 public sealed class BudgetPacingController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="BudgetPacingController"/>.
     /// </summary>
-    /// <param name="sender">Mediador in-memory MediatR.</param>
-    public BudgetPacingController(ISender sender)
+    /// <param name="sender">Mediador in-process ICommandBus.</param>
+    public BudgetPacingController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -51,7 +51,7 @@ public sealed class BudgetPacingController : ControllerBase
         CancellationToken cancellationToken)
     {
         var query = new GetWorkspaceBudgetPacingQuery(workspaceId, year, month, asOfDateUtc);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -87,7 +87,7 @@ public sealed class BudgetPacingController : ControllerBase
         CancellationToken cancellationToken)
     {
         var query = new ListPortfolioBudgetPacingQuery(squadId, year, month, asOfDateUtc);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -120,7 +120,7 @@ public sealed class BudgetPacingController : ControllerBase
             asOf,
             request.TolerancePercentage);
 
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {

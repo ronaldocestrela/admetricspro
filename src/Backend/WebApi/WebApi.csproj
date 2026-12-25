@@ -4,6 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- WolverineFx.RuntimeCompilation 7.4.2 puxa Workspaces.MSBuild 5.0.0 enquanto Common resolve 5.9.0. -->
+    <NoWarn>$(NoWarn);NU1608</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,6 +16,9 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Scalar.AspNetCore" Version="2.17.2" />
+    <PackageReference Include="WolverineFx" Version="7.4.2" />
+    <!-- RuntimeCompilation só em Debug/testes; Production usa Internal/Generated com TypeLoadMode.Static. -->
+    <PackageReference Include="WolverineFx.RuntimeCompilation" Version="7.4.2" Condition="'$(Configuration)' != 'Release'" />
   </ItemGroup>
 
   <ItemGroup>
@@ -32,6 +37,8 @@
     <ProjectReference Include="..\Modules\Automations\Automations.Infrastructure\Automations.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\SocialPublishing\SocialPublishing.Application\SocialPublishing.Application.csproj" />
     <ProjectReference Include="..\Modules\SocialPublishing\SocialPublishing.Infrastructure\SocialPublishing.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Agents\Agents.Application\Agents.Application.csproj" />
+    <ProjectReference Include="..\Modules\Agents\Agents.Infrastructure\Agents.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

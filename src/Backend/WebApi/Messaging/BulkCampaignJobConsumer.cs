@@ -4,7 +4,6 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Messaging.Contracts;
 using Integrations.Application.Jobs;
 using MassTransit;
-using MediatR;
 
 namespace WebApi.Messaging;
 
@@ -28,8 +27,8 @@ public sealed class BulkCampaignJobConsumer(IServiceScopeFactory scopeFactory) :
             async (services, job, ct) =>
             {
                 var parameters = JsonSerializer.Deserialize<BulkCampaignJobParameters>(job.ParametersJson)!;
-                var sender = services.GetRequiredService<ISender>();
-                var result = await sender.Send(
+                var sender = services.GetRequiredService<ICommandBus>();
+                var result = await sender.SendAsync(
                     new BulkCampaignOperationCommand(parameters.WorkspaceId, parameters.Operations),
                     ct);
 

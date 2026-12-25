@@ -127,10 +127,10 @@ public sealed class SocialConnectionsEndpointTests : IClassFixture<WebApplicatio
             {
                 services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(_ =>
                     new TestPermissionEvaluator(allowConnectionsManage));
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddScoped<IWorkspaceRepository>(_ => workspaceRepo);
-                services.AddScoped<IOrganicConnectionRepository, StubOrganicConnectionRepository>();
-                services.AddScoped<IOrganicPostRepository, StubOrganicPostRepository>();
+                services.AddScoped<IOrganicConnectionRepository>(sp => ActivatorUtilities.CreateInstance<StubOrganicConnectionRepository>(sp));
+                services.AddScoped<IOrganicPostRepository>(sp => ActivatorUtilities.CreateInstance<StubOrganicPostRepository>(sp));
             });
         }).CreateClient();
 

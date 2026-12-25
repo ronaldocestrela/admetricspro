@@ -159,6 +159,17 @@ que se propaga aos hosts WebApi, WebApp e BackofficeApp. A auditoria NuGet e
 `TreatWarningsAsErrors` continuam habilitados. O teste
 `PkcsSecurityDependencyTests` verifica a versão efetiva carregada pela aplicação.
 
+O mesmo restore também falha nos avisos de dezembro de 2026 se o grafo ficar
+nas versões vulneráveis. A correção é o pin direto, sem desligar a auditoria:
+
+| Pacote | Versão vulnerável no grafo | Pin | Aviso |
+| :--- | :--- | :--- | :--- |
+| `Microsoft.Bcl.Cryptography` | 10.0.2, via `Microsoft.IdentityModel.Tokens` | 10.0.16 em `BuildingBlocks.Infrastructure` | [GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg) |
+| `Microsoft.AspNetCore.Identity.EntityFrameworkCore` (e `Microsoft.Extensions.Identity.Core` transitivo) | 10.0.11 | 10.0.16 em `Master.Infrastructure` | [GHSA-47j5-f64q-w7xc](https://github.com/advisories/GHSA-47j5-f64q-w7xc), [GHSA-fq9x-gv3c-8fxr](https://github.com/advisories/GHSA-fq9x-gv3c-8fxr) |
+| `Microsoft.Extensions.Validation` | 10.0.10, via bUnit | 10.0.16 em `UnitTests.Frontend` | [GHSA-rqwp-67g9-2w53](https://github.com/advisories/GHSA-rqwp-67g9-2w53) |
+
+`NuGetAuditPackagePinTests` impede a remoção desses pins.
+
 Após atualizar os fontes, reconstrua as imagens com `docker compose up -d --build`.
 Não é necessário remover volumes nem recriar os bancos.
 

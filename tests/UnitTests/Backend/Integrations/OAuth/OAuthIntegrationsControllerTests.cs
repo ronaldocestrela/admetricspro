@@ -7,10 +7,10 @@ using Integrations.Application.OAuth.Commands.RevokeOAuthConnection;
 using Integrations.Application.OAuth.DTOs;
 using Integrations.Application.OAuth.Queries.GetOAuthConnectionsStatus;
 using Integrations.Domain.OAuth;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using WebApi.Controllers.v1;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Integrations.OAuth;
 
@@ -19,7 +19,7 @@ namespace UnitTests.Backend.Integrations.OAuth;
 /// </summary>
 public sealed class OAuthIntegrationsControllerTests
 {
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly OAuthIntegrationsController _controller;
 
     /// <summary>
@@ -38,7 +38,7 @@ public sealed class OAuthIntegrationsControllerTests
     {
         // Arrange
         var expected = new OAuthAuthorizationUrlDto("https://auth.meta.com", "state_abc");
-        _sender.Send(Arg.Any<InitiateOAuthFlowCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<InitiateOAuthFlowCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<OAuthAuthorizationUrlDto>.Success(expected));
 
         // Act
@@ -74,7 +74,7 @@ public sealed class OAuthIntegrationsControllerTests
             DateTime.UtcNow,
             null);
 
-        _sender.Send(Arg.Any<HandleOAuthCallbackCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<HandleOAuthCallbackCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<OAuthConnectionStatusDto>.Success(expected));
 
         // Act
@@ -93,7 +93,7 @@ public sealed class OAuthIntegrationsControllerTests
     public async Task RefreshExpiringTokens_DeveRetornarOkComTotalRenovado()
     {
         // Arrange
-        _sender.Send(Arg.Any<RefreshExpiringTokensCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<RefreshExpiringTokensCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<int>.Success(3));
 
         // Act
@@ -115,7 +115,7 @@ public sealed class OAuthIntegrationsControllerTests
     public async Task GetConnectionsStatus_DeveRetornarOkComLista()
     {
         // Arrange
-        _sender.Send(Arg.Any<GetOAuthConnectionsStatusQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetOAuthConnectionsStatusQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<IReadOnlyList<OAuthConnectionStatusDto>>.Success(new List<OAuthConnectionStatusDto>()));
 
         // Act
@@ -134,7 +134,7 @@ public sealed class OAuthIntegrationsControllerTests
     public async Task RevokeConnection_DeveRetornarOk()
     {
         // Arrange
-        _sender.Send(Arg.Any<RevokeOAuthConnectionCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<RevokeOAuthConnectionCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
         // Act

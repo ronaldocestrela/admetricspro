@@ -20,12 +20,33 @@ using Analytics.Infrastructure.DependencyInjection;
 using Automations.Application.DependencyInjection;
 using Automations.Infrastructure.DependencyInjection;
 using SocialPublishing.Infrastructure.DependencyInjection;
+using Agents.Infrastructure.DependencyInjection;
 using WebApi.Extensions;
+using Wolverine;
+using JasperFx;
+using JasperFx.CommandLine;
 
 // Carrega variáveis do arquivo .env no ambiente de processo e no pipeline de configuração
 DotEnvLoader.Load();
 
+// WebApplicationFactory e o host ASP.NET passam flags como --RabbitMQ:Host.
+// Sem AutoStartHost, RunJasperFxCommands recusa esses argumentos e o TestServer não sobe.
+JasperFxEnvironment.AutoStartHost = true;
+
 var builder = WebApplication.CreateBuilder(args);
+builder.Host.UseWolverine(opts =>
+{
+    WolverineInProcessDiscovery.Configure(
+        opts,
+        builder.Environment,
+        typeof(Master.Application.DependencyInjection.MasterApplicationServiceCollectionExtensions).Assembly,
+        typeof(Tenants.Application.DependencyInjection.TenantsApplicationServiceExtensions).Assembly,
+        typeof(Integrations.Application.DependencyInjection.IntegrationsApplicationServiceExtensions).Assembly,
+        typeof(Analytics.Application.DependencyInjection.AnalyticsApplicationServiceExtensions).Assembly,
+        typeof(Automations.Application.DependencyInjection.AutomationsApplicationExtensions).Assembly,
+        typeof(SocialPublishing.Application.Status.Queries.GetSocialModuleStatus.GetSocialModuleStatusQuery).Assembly,
+        typeof(Agents.Application.Runs.Commands.EnqueueAgentRun.EnqueueAgentRunCommand).Assembly);
+});
 // O callback contém code/state na query; não registrar URLs de entrada em logs padrão.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 builder.Configuration.AddDotEnvFile();
@@ -59,6 +80,7 @@ var masterConnectionString = builder.Configuration.GetConnectionString("MasterDb
 
 builder.Services.AddMasterCatalog(masterConnectionString);
 builder.Services.AddMasterApplication();
+builder.Services.AddInProcessMessagingAdapters();
 builder.Services.AddSecurityServices();
 builder.Services.AddMultiTenancy();
 builder.Services.AddObjectStorage(builder.Configuration);
@@ -75,6 +97,8 @@ builder.Services.Configure<WebApi.Configuration.IngestionReactionsConsumerOption
     builder.Configuration.GetSection(WebApi.Configuration.IngestionReactionsConsumerOptions.SectionName));
 builder.Services.Configure<WebApi.Configuration.OrganicPublishConsumerOptions>(
     builder.Configuration.GetSection(WebApi.Configuration.OrganicPublishConsumerOptions.SectionName));
+builder.Services.Configure<WebApi.Configuration.AgentRunConsumerOptions>(
+    builder.Configuration.GetSection(WebApi.Configuration.AgentRunConsumerOptions.SectionName));
 builder.Services.AddScoped<WebApi.Background.IConnectedAdAccountMetaSyncExecutor, WebApi.Background.ConnectedAdAccountMetaSyncExecutor>();
 if (MessagingHostRolePolicy.ShouldRegisterMassTransitConsumers(messagingHostRole))
 {
@@ -111,6 +135,10 @@ builder.Services.AddAnalyticsInfrastructure(builder.Configuration);
 builder.Services.AddAutomationsApplication();
 builder.Services.AddAutomationsInfrastructure(builder.Configuration);
 builder.Services.AddSocialPublishingModule(builder.Configuration);
+builder.Services.AddAgentsModule(builder.Configuration);
+builder.Services.AddScoped<WebApi.ProposalAudit.IAgentsProposalDecisionAudit, WebApi.ProposalAudit.AgentsProposalDecisionAudit>();
+builder.Services.RemoveAll<Agents.Application.Abstractions.IAgentsFeaturePolicy>();
+builder.Services.AddScoped<Agents.Application.Abstractions.IAgentsFeaturePolicy, WebApi.AgentsFlags.AgentsFeatureFlagPolicy>();
 builder.Services.RemoveAll<SocialPublishing.Application.Abstractions.IEditorialPlanningAgentPolicy>();
 builder.Services.AddScoped<SocialPublishing.Application.Abstractions.IEditorialPlanningAgentPolicy, WebApi.Social.EditorialPlanningAgentFeaturePolicy>();
 builder.Services.AddOrganicMediaVolumeMigration(builder.Configuration);
@@ -179,7 +207,7 @@ app.UseAuthorization();
 app.MapHealthChecks("/health");
 app.MapControllers();
 
-app.Run();
+return await app.RunJasperFxCommands(args);
 
 /// <summary>
 /// Ponto de entrada parcial para permitir que suites de testes de aceitação façam referência a Program.

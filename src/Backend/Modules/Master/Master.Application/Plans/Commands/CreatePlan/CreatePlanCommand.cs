@@ -19,6 +19,10 @@ namespace Master.Application.Plans.Commands.CreatePlan;
 /// <param name="HasCustomCname">Whether custom CNAME is enabled.</param>
 /// <param name="HasAiCopilot">Whether AI Copilot is enabled.</param>
 /// <param name="HasCrossNetworkAutomations">Whether cross-network automations are enabled.</param>
+/// <param name="MonthlyLanguageTokens">Monthly language-token ceiling for agents.</param>
+/// <param name="MonthlyImages">Monthly image-generation ceiling for agents.</param>
+/// <param name="MonthlyVideoSeconds">Monthly video-seconds ceiling for agents.</param>
+/// <param name="MonthlySiteCrawls">Monthly site-crawl ceiling for agents.</param>
 public sealed record CreatePlanCommand(
     string Name,
     string Description,
@@ -31,4 +35,8 @@ public sealed record CreatePlanCommand(
     bool HasWhiteLabel,
     bool HasCustomCname,
     bool HasAiCopilot,
-    bool HasCrossNetworkAutomations) : ICommand<PlanId>;
+    bool HasCrossNetworkAutomations,
+    int MonthlyLanguageTokens = 200_000,
+    int MonthlyImages = 50,
+    int MonthlyVideoSeconds = 300,
+    int MonthlySiteCrawls = 20) : ICommand<PlanId>;

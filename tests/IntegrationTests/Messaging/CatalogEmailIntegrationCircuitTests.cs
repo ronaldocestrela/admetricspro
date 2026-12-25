@@ -21,6 +21,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using WebApi.Configuration;
 using WebApi.Messaging;
+using Wolverine;
 
 namespace IntegrationTests.Messaging;
 
@@ -73,6 +74,11 @@ public sealed class CatalogEmailIntegrationCircuitTests(SqlServerFixture sqlFixt
             .Build();
 
         using var host = Host.CreateDefaultBuilder()
+            .UseEnvironment(Environments.Development)
+            .UseWolverine(opts =>
+            {
+                WolverineInProcessDiscovery.Configure(opts, typeof(MasterApplicationServiceCollectionExtensions).Assembly);
+            })
             .ConfigureServices(services =>
             {
                 services.AddSingleton<IConfiguration>(configuration);
@@ -80,6 +86,7 @@ public sealed class CatalogEmailIntegrationCircuitTests(SqlServerFixture sqlFixt
                 services.AddSingleton<IMessagingFeatureGate, ConfigurationMessagingFeatureGate>();
                 services.AddMasterCatalog(masterConnection);
                 services.AddMasterApplication();
+                services.AddInProcessMessagingAdapters();
                 services.AddEmailInfrastructure(configuration);
                 services.Configure<CatalogEmailConsumerOptions>(configuration.GetSection(CatalogEmailConsumerOptions.SectionName));
                 services.AddAdMetricsMessaging(

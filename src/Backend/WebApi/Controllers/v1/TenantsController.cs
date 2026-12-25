@@ -1,10 +1,10 @@
 using BuildingBlocks.Domain.Primitives;
 using Master.Application.Tenants.Commands.ImpersonateTenant;
 using Master.Domain.Tenants;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -15,13 +15,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/[controller]")]
 public sealed class TenantsController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="TenantsController"/>.
     /// </summary>
     /// <param name="sender">Mediador in-memory de comandos e consultas.</param>
-    public TenantsController(ISender sender)
+    public TenantsController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -57,7 +57,7 @@ public sealed class TenantsController : ControllerBase
             request.Reason,
             request.DurationMinutes);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -96,7 +96,7 @@ public sealed class TenantsController : ControllerBase
             sessionId,
             request?.Reason);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -126,7 +126,7 @@ public sealed class TenantsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var query = new Master.Application.Tenants.Queries.CheckSubdomainAvailability.CheckSubdomainAvailabilityQuery(subdomain);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -151,7 +151,7 @@ public sealed class TenantsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var query = new Master.Application.Tenants.Queries.CheckTaxDocumentAvailability.CheckTaxDocumentAvailabilityQuery(document);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -199,7 +199,7 @@ public sealed class TenantsController : ControllerBase
             request.PrimaryColor,
             request.SecondaryColor);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {
@@ -225,7 +225,7 @@ public sealed class TenantsController : ControllerBase
     public async Task<ActionResult<Result<IReadOnlyList<Master.Application.Tenants.Queries.GetTenantDetails.TenantDetailsResponse>>>> GetTenants(
         CancellationToken cancellationToken)
     {
-        var result = await _sender.Send(new Master.Application.Tenants.Queries.GetTenants.GetTenantsQuery(), cancellationToken);
+        var result = await _sender.SendAsync(new Master.Application.Tenants.Queries.GetTenants.GetTenantsQuery(), cancellationToken);
         return Ok(result);
     }
 
@@ -243,7 +243,7 @@ public sealed class TenantsController : ControllerBase
         [FromRoute] Guid tenantId,
         CancellationToken cancellationToken)
     {
-        var result = await _sender.Send(
+        var result = await _sender.SendAsync(
             new Master.Application.Tenants.Queries.GetTenantDetails.GetTenantDetailsQuery(new TenantId(tenantId)),
             cancellationToken);
 
@@ -279,7 +279,7 @@ public sealed class TenantsController : ControllerBase
         var reason = request?.Reason ?? "Suspensão solicitada pela administração";
         var command = new Master.Application.Tenants.Commands.SuspendTenant.SuspendTenantCommand(new TenantId(tenantId), reason);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -310,7 +310,7 @@ public sealed class TenantsController : ControllerBase
     {
         var command = new Master.Application.Tenants.Commands.ReactivateTenant.ReactivateTenantCommand(new TenantId(tenantId));
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -339,7 +339,7 @@ public sealed class TenantsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var command = new Master.Application.Tenants.Commands.ResendWelcomeEmail.ResendWelcomeEmailCommand(tenantId);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
 
         if (result.IsFailure)
         {

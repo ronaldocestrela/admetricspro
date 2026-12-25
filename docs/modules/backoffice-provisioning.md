@@ -16,7 +16,7 @@ O provisionamento é coordenado pelo contrato `ITenantProvisioningService` imple
 sequenceDiagram
     autonumber
     actor Admin as Super Admin / Onboarding Flow
-    participant API as WebApi / MediatR Handler
+    participant API as WebApi / ICommandBus Handler
     participant Svc as TenantProvisioningService
     participant Dom as Tenant Aggregate
     participant MstDb as MasterDbContext

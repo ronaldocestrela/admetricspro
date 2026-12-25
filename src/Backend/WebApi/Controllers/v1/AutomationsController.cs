@@ -7,10 +7,10 @@ using Automations.Application.Rules.DTOs;
 using Automations.Application.Rules.Queries.GetRuleById;
 using Automations.Application.Rules.Queries.ListRulesByWorkspace;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -22,13 +22,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/automations/rules")]
 public sealed class AutomationsController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="AutomationsController"/>.
     /// </summary>
-    /// <param name="sender">Mediador in-memory MediatR.</param>
-    public AutomationsController(ISender sender)
+    /// <param name="sender">Mediador in-process ICommandBus.</param>
+    public AutomationsController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -52,7 +52,7 @@ public sealed class AutomationsController : ControllerBase
             request.Actions,
             request.IsEnabled);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return BadRequest(result);
@@ -72,7 +72,7 @@ public sealed class AutomationsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var query = new ListRulesByWorkspaceQuery(workspaceId);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
         return Ok(result);
     }
 
@@ -89,7 +89,7 @@ public sealed class AutomationsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var query = new GetRuleByIdQuery(workspaceId, id);
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
         if (result.IsFailure)
         {
             return NotFound(result);
@@ -119,7 +119,7 @@ public sealed class AutomationsController : ControllerBase
             request.ConditionTree,
             request.Actions);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Code.Contains("NotFound", StringComparison.OrdinalIgnoreCase)
@@ -143,7 +143,7 @@ public sealed class AutomationsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var command = new ToggleRuleStateCommand(request.WorkspaceId, id, request.IsEnabled);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return NotFound(result);
@@ -165,7 +165,7 @@ public sealed class AutomationsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var command = new DeleteRuleCommand(workspaceId, id);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return NotFound(result);
@@ -187,7 +187,7 @@ public sealed class AutomationsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var command = new EvaluateRuleCommand(request.WorkspaceId, id);
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return NotFound(result);

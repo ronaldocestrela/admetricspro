@@ -11,7 +11,6 @@ using Master.Application.Emails.Commands.SendSubscriptionConfirmationEmail;
 using Master.Application.Emails.Commands.SendTenantWelcomeEmail;
 using Master.Application.Emails.Commands.SendTrialNoticeEmail;
 using Master.Domain.Tenants;
-using MediatR;
 using Microsoft.Extensions.Options;
 using WebApi.Configuration;
 
@@ -46,12 +45,12 @@ public sealed class CatalogEmailIntegrationConsumer(
 
         var masterInbox = services.GetRequiredService<MasterIntegrationInboxStore>();
         var dispatcher = new IntegrationConsumerDispatcher(
-            services.GetRequiredService<ISender>(),
+            services.GetRequiredService<ICommandBus>(),
             masterInbox,
             services.GetRequiredService<BuildingBlocks.Application.MultiTenancy.ITenantContextAccessor>(),
             ConsumerName);
 
-        Func<IntegrationEventEnvelope, IRequest<Result>> factory = messageType switch
+        Func<IntegrationEventEnvelope, ICommand> factory = messageType switch
         {
             CatalogIntegrationMessageTypes.TenantWelcomeEmail => env =>
                 new SendTenantWelcomeEmailCommand(

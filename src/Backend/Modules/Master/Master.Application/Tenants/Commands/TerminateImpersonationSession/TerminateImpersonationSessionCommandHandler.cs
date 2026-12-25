@@ -4,14 +4,14 @@ using Master.Application.Auditing;
 using Master.Application.Repositories;
 using Master.Domain.Auditing;
 using Master.Domain.Tenants;
-using MediatR;
+using BuildingBlocks.Application.Messaging;
 
 namespace Master.Application.Tenants.Commands.TerminateImpersonationSession;
 
 /// <summary>
 /// Manipulador responsável por revogar e registrar o encerramento de sessões ativas de Shadow Mode.
 /// </summary>
-public sealed class TerminateImpersonationSessionCommandHandler : IRequestHandler<TerminateImpersonationSessionCommand, Result>
+public sealed class TerminateImpersonationSessionCommandHandler : ICommandHandler<TerminateImpersonationSessionCommand>
 {
     private readonly ITenantRepository _tenantRepository;
     private readonly IImpersonationSessionRepository _sessionRepository;

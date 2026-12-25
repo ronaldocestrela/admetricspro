@@ -35,8 +35,8 @@ public sealed class ApiHealthEndpointTests : IClassFixture<WebApplicationFactory
         {
             builder.ConfigureServices(services =>
             {
-                services.AddScoped<IDunningEngineService, FakeDunningEngineService>();
-                services.AddScoped<IApiQuotaRepository, FakeApiQuotaRepository>();
+                services.AddScoped<IDunningEngineService>(sp => ActivatorUtilities.CreateInstance<FakeDunningEngineService>(sp));
+                services.AddScoped<IApiQuotaRepository>(sp => ActivatorUtilities.CreateInstance<FakeApiQuotaRepository>(sp));
                 services.AddScoped<ITenantApiConnectionRepository>(_ => new FakeTenantApiConnectionRepository(connections ?? new List<TenantApiConnection>()));
             });
         }).CreateClient();

@@ -8,7 +8,6 @@ using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using Integrations.Domain.Meta;
 using Integrations.Domain.OAuth;
-using MediatR;
 
 namespace Integrations.Application.Meta;
 
@@ -36,7 +35,7 @@ public sealed record GetMetaVideoStatusQuery(Guid WorkspaceId, Guid AccountId, G
 /// <param name="api">Adaptador da operação oficial da Meta.</param>
 /// <param name="operations">Diário idempotente das operações.</param>
 /// <param name="unitOfWork">Unidade de trabalho do módulo.</param>
-public sealed class UploadMetaMediaCommandHandler(ISender sender, ICurrentUserContext user, ICampaignHierarchyRepository accounts,
+public sealed class UploadMetaMediaCommandHandler(ICommandBus sender, ICurrentUserContext user, ICampaignHierarchyRepository accounts,
     IOAuthTokenVaultRepository vaults, IOAuthEncryptionService encryption, IMetaMediaApi api,
     IMetaOperationRepository operations, IIntegrationsUnitOfWork unitOfWork) : ICommandHandler<UploadMetaMediaCommand, MetaMediaResult>
 {
@@ -76,7 +75,7 @@ public sealed class UploadMetaMediaCommandHandler(ISender sender, ICurrentUserCo
 /// <param name="encryption">Proteção criptográfica das credenciais.</param>
 /// <param name="api">Adaptador da operação oficial da Meta.</param>
 /// <param name="operations">Diário idempotente das operações.</param>
-public sealed class GetMetaVideoStatusQueryHandler(ISender sender, ICampaignHierarchyRepository accounts, IOAuthTokenVaultRepository vaults,
+public sealed class GetMetaVideoStatusQueryHandler(ICommandBus sender, ICampaignHierarchyRepository accounts, IOAuthTokenVaultRepository vaults,
     IOAuthEncryptionService encryption, IMetaMediaApi api, IMetaOperationRepository operations) : IQueryHandler<GetMetaVideoStatusQuery, MetaMediaResult>
 {
     /// <inheritdoc />

@@ -2,7 +2,6 @@ using System.Text.Json;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Messaging.Contracts;
 using MassTransit;
-using MediatR;
 using SocialPublishing.Application.Jobs;
 using SocialPublishing.Application.Posts.Commands.GeneratePostImage;
 using SocialPublishing.Application.Posts.DTOs;
@@ -29,8 +28,8 @@ public sealed class SocialPostImageJobConsumer(IServiceScopeFactory scopeFactory
             async (services, job, ct) =>
             {
                 var parameters = JsonSerializer.Deserialize<PostImageJobParameters>(job.ParametersJson)!;
-                var sender = services.GetRequiredService<ISender>();
-                var result = await sender.Send(
+                var sender = services.GetRequiredService<ICommandBus>();
+                var result = await sender.SendAsync(
                     new GeneratePostImageCommand(
                         parameters.WorkspaceId,
                         parameters.PostId,

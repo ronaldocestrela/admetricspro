@@ -1,7 +1,7 @@
 # ADR 0009: Mensageria In-Memory Desacoplada (MediatR) e Pipeline de Validação com FluentValidation e Result Pattern
 
 ## Status
-Aceito
+Substituído pelo [ADR 0056](0056-wolverine-in-process-mediator.md) em 2026-12-23. O pipeline `Result<T>` e os contratos `ICommand` / `IQuery` permanecem; o motor in-process deixa de ser o MediatR.
 
 ## Contexto
 O AdMetricsPro é projetado como um **Monólito Modular** em .NET 10. Para manter o isolamento arquitetural e o baixo acoplamento entre os módulos funcionais (ex.: `Master`, `Tenants`, `Integrations`, `Analytics`, `Automations`), é terminantemente proibido o compartilhamento direto de instâncias de `DbContext` ou a referência direta a repositórios de outros módulos. Toda interação inter-módulos para execução de comandos, consultas e propagação de eventos de domínio deve ocorrer através de contratos tipados e mediador em memória.

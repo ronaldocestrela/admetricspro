@@ -48,7 +48,13 @@ public sealed class CreatePlanCommandHandlerTests
         // Assert
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().NotBeNull();
-        await _planRepository.Received(1).AddAsync(Arg.Any<SubscriptionPlan>(), Arg.Any<CancellationToken>());
+        await _planRepository.Received(1).AddAsync(
+            Arg.Is<SubscriptionPlan>(plan =>
+                plan.AgentUsageLimits.MonthlyLanguageTokens == 200_000
+                && plan.AgentUsageLimits.MonthlyImages == 50
+                && plan.AgentUsageLimits.MonthlyVideoSeconds == 300
+                && plan.AgentUsageLimits.MonthlySiteCrawls == 20),
+            Arg.Any<CancellationToken>());
         await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
 

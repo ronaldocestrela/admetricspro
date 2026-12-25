@@ -8,7 +8,6 @@ using Master.Application.Messaging;
 using Master.Application.Repositories;
 using Master.Domain.Tenants;
 using Master.Domain.Tenants.Events;
-using MediatR;
 using Microsoft.Extensions.Logging;
 
 namespace Master.Application.Billing.Trial;
@@ -23,7 +22,7 @@ public sealed class TrialNotificationEngineService : ITrialNotificationEngineSer
     private readonly IEmailSender _emailSender;
     private readonly ITransactionalEmailTemplateRenderer _templateRenderer;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IPublisher _publisher;
+    private readonly IEventPublisher _publisher;
     private readonly ILogger<TrialNotificationEngineService> _logger;
     private readonly IMessagingFeatureGate _messagingFeatureGate;
     private readonly ICatalogIntegrationOutboxWriter _catalogOutboxWriter;
@@ -46,7 +45,7 @@ public sealed class TrialNotificationEngineService : ITrialNotificationEngineSer
         IEmailSender emailSender,
         ITransactionalEmailTemplateRenderer templateRenderer,
         IUnitOfWork unitOfWork,
-        IPublisher publisher,
+        IEventPublisher publisher,
         ILogger<TrialNotificationEngineService> logger,
         IMessagingFeatureGate messagingFeatureGate,
         ICatalogIntegrationOutboxWriter catalogOutboxWriter)
@@ -200,7 +199,7 @@ public sealed class TrialNotificationEngineService : ITrialNotificationEngineSer
         {
             foreach (var domainEvent in eventsToDispatch)
             {
-                await _publisher.Publish(new DomainEventNotification<TenantTrialNoticeSentEvent>(domainEvent), cancellationToken);
+                await _publisher.PublishAsync(new DomainEventNotification<TenantTrialNoticeSentEvent>(domainEvent), cancellationToken);
             }
         }
 

@@ -4,8 +4,8 @@ using BuildingBlocks.Domain.Automations.SafetyGuards;
 using BuildingBlocks.Domain.Campaigns;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Infrastructure.Persistence;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
+using BuildingBlocks.Application.Messaging;
 
 namespace Automations.Infrastructure.SafetyGuards;
 
@@ -16,7 +16,7 @@ namespace Automations.Infrastructure.SafetyGuards;
 public sealed class LandingPageHealthChecker : ILandingPageHealthChecker
 {
     private readonly ITenantDbContextAccessor _contextAccessor;
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly ISecurityAlertNotifier _alertNotifier;
     private readonly IHttpLandingPageVerifier _httpVerifier;
 
@@ -25,7 +25,7 @@ public sealed class LandingPageHealthChecker : ILandingPageHealthChecker
     /// </summary>
     public LandingPageHealthChecker(
         ITenantDbContextAccessor contextAccessor,
-        ISender sender,
+        ICommandBus sender,
         ISecurityAlertNotifier alertNotifier,
         IHttpLandingPageVerifier httpVerifier)
     {
@@ -98,9 +98,9 @@ public sealed class LandingPageHealthChecker : ILandingPageHealthChecker
                     ? $"Trava de Segurança: Landing Page retornou erro HTTP {probeResult.StatusCode.Value} ({probeResult.ErrorMessage}) na URL '{ad.DestinationUrl}'."
                     : $"Trava de Segurança: Landing Page inacessível ({probeResult.ErrorMessage}) na URL '{ad.DestinationUrl}'.";
 
-                // 2. Despachar comando in-memory PauseAdCommand via MediatR
+                // 2. Despachar comando in-memory PauseAdCommand via ICommandBus
                 var pauseCommand = new PauseAdCommand(workspaceId, ad.Id, reason);
-                var pauseResult = await _sender.Send(pauseCommand, cancellationToken);
+                var pauseResult = await _sender.SendAsync(pauseCommand, cancellationToken);
                 if (pauseResult.IsSuccess)
                 {
                     pausedCount++;

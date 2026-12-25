@@ -5,7 +5,6 @@ using Analytics.Application.Reports.Commands.GenerateReport;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Messaging.Contracts;
 using MassTransit;
-using MediatR;
 
 namespace WebApi.Messaging;
 
@@ -52,8 +51,8 @@ public sealed class AnalyticsReportJobConsumer(IServiceScopeFactory scopeFactory
         CancellationToken cancellationToken)
     {
         var parameters = JsonSerializer.Deserialize<ReportGenerateJobParameters>(job.ParametersJson)!;
-        var sender = services.GetRequiredService<ISender>();
-        var result = await sender.Send(
+        var sender = services.GetRequiredService<ICommandBus>();
+        var result = await sender.SendAsync(
             new GenerateReportCommand(
                 parameters.WorkspaceId,
                 parameters.Title,
@@ -81,8 +80,8 @@ public sealed class AnalyticsReportJobConsumer(IServiceScopeFactory scopeFactory
         CancellationToken cancellationToken)
     {
         var scheduleId = JsonDocument.Parse(job.ParametersJson).RootElement.GetProperty("scheduleId").GetGuid();
-        var sender = services.GetRequiredService<ISender>();
-        var result = await sender.Send(new DispatchReportScheduleCommand(scheduleId), cancellationToken);
+        var sender = services.GetRequiredService<ICommandBus>();
+        var result = await sender.SendAsync(new DispatchReportScheduleCommand(scheduleId), cancellationToken);
 
         if (result.IsFailure)
         {

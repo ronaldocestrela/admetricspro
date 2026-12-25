@@ -6,6 +6,7 @@ using Integrations.Application.Persistence;
 using Integrations.Domain.Campaigns;
 using NSubstitute;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Integrations;
 
@@ -47,7 +48,7 @@ public sealed class IntegrationsMutationCommandHandlersTests
         _hierarchyRepository.GetCampaignByIdAsync(campaignId, Arg.Any<CancellationToken>())
             .Returns(campaign);
 
-        var handler = new PauseCampaignCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<MediatR.ISender>());
+        var handler = new PauseCampaignCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<ICommandBus>());
         var command = new PauseCampaignCommand(_workspaceId, campaignId, "Alarme de CPA");
 
         var result = await handler.Handle(command, CancellationToken.None);
@@ -67,7 +68,7 @@ public sealed class IntegrationsMutationCommandHandlersTests
         _hierarchyRepository.GetCampaignByIdAsync(campaignId, Arg.Any<CancellationToken>())
             .Returns((Campaign?)null);
 
-        var handler = new PauseCampaignCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<MediatR.ISender>());
+        var handler = new PauseCampaignCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<ICommandBus>());
         var command = new PauseCampaignCommand(_workspaceId, campaignId);
 
         var result = await handler.Handle(command, CancellationToken.None);
@@ -97,7 +98,7 @@ public sealed class IntegrationsMutationCommandHandlersTests
         _hierarchyRepository.GetCampaignByIdAsync(campaignId, Arg.Any<CancellationToken>())
             .Returns(campaign);
 
-        var handler = new AdjustCampaignBudgetCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<MediatR.ISender>());
+        var handler = new AdjustCampaignBudgetCommandHandler(_hierarchyRepository, _unitOfWork, NSubstitute.Substitute.For<ICommandBus>());
         // Reduz em 20% (-20%)
         var command = new AdjustCampaignBudgetCommand(_workspaceId, campaignId, PercentageChange: -20m);
 

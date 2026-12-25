@@ -1,8 +1,8 @@
 using BuildingBlocks.Domain.Primitives;
 using Integrations.Application.Meta;
 using Integrations.Domain.Meta;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -11,7 +11,7 @@ namespace WebApi.Controllers.v1;
 [Microsoft.AspNetCore.Authorization.Authorize(AuthenticationSchemes = "Tenant")]
 [ApiController]
 [Route("api/v1/integrations/meta/insights")]
-public sealed class MetaInsightsController(ISender sender) : ControllerBase
+public sealed class MetaInsightsController(ICommandBus sender) : ControllerBase
 {
     /// <summary>Consulta métricas diárias em nível de conta, campanha, conjunto ou anúncio.</summary>
     /// <param name="workspaceId">Workspace autorizado.</param>
@@ -30,7 +30,7 @@ public sealed class MetaInsightsController(ISender sender) : ControllerBase
     public async Task<IActionResult> Get([FromQuery] Guid workspaceId, [FromQuery] Guid accountId,
         [FromQuery] MetaInsightsFilter filter, CancellationToken cancellationToken)
     {
-        var result = await sender.Send(new GetMetaInsightsQuery(workspaceId, accountId, filter), cancellationToken);
+        var result = await sender.SendAsync(new GetMetaInsightsQuery(workspaceId, accountId, filter), cancellationToken);
         return result.IsSuccess ? Ok(result) : StatusCode(result.Error.Type switch
         { ErrorType.Unauthorized => 401, ErrorType.Forbidden => 403, ErrorType.NotFound => 404, ErrorType.Validation => 422, _ => 502 }, result);
     }

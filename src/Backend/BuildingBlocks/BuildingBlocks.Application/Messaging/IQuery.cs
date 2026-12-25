@@ -1,5 +1,4 @@
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 
 namespace BuildingBlocks.Application.Messaging;
 
@@ -7,4 +6,4 @@ namespace BuildingBlocks.Application.Messaging;
 /// Represents a query that returns a typed <see cref="Result{TResponse}"/>.
 /// </summary>
 /// <typeparam name="TResponse">The payload type returned on success.</typeparam>
-public interface IQuery<TResponse> : IRequest<Result<TResponse>>;
+public interface IQuery<TResponse>;

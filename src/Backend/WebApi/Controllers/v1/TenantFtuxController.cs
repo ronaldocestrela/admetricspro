@@ -1,9 +1,9 @@
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Tenants.Application.Ftux.DTOs;
 using Tenants.Application.Ftux.Queries.GetTenantFtuxStatus;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -14,13 +14,13 @@ namespace WebApi.Controllers.v1;
 [Route("api/v1/tenants/ftux-status")]
 public sealed class TenantFtuxController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="TenantFtuxController"/>.
     /// </summary>
     /// <param name="sender">Mediador in-memory para envio de consultas.</param>
-    public TenantFtuxController(ISender sender)
+    public TenantFtuxController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -38,7 +38,7 @@ public sealed class TenantFtuxController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var query = new GetTenantFtuxStatusQuery();
-        var result = await _sender.Send(query, cancellationToken);
+        var result = await _sender.SendAsync(query, cancellationToken);
         return Ok(result);
     }
 }

@@ -36,10 +36,10 @@ public sealed class ImpersonationEndpointTests : IClassFixture<WebApplicationFac
         {
             builder.ConfigureServices(services =>
             {
-                services.AddScoped<IDunningEngineService, FakeDunningEngineService>();
+                services.AddScoped<IDunningEngineService>(sp => ActivatorUtilities.CreateInstance<FakeDunningEngineService>(sp));
                 services.AddScoped<ITenantRepository>(_ => new FakeTenantRepository(tenant));
                 services.AddScoped<IImpersonationSessionRepository>(_ => new FakeImpersonationSessionRepository(session));
-                services.AddScoped<Master.Application.Auditing.IMasterAuditService, FakeMasterAuditService>();
+                services.AddScoped<Master.Application.Auditing.IMasterAuditService>(sp => ActivatorUtilities.CreateInstance<FakeMasterAuditService>(sp));
                 services.AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork());
             });
         }).CreateClient();

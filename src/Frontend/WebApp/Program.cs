@@ -88,6 +88,11 @@ builder.Services.AddHttpClient<WebApp.Services.Social.ISocialPublishingClient, W
     client.Timeout = TimeSpan.FromMinutes(3);
 })
     .ConfigureDevelopmentCertificateBypass(builder.Environment.IsDevelopment());
+builder.Services.AddHttpClient<WebApp.Services.Agents.IAgentsClient, WebApp.Services.Agents.AgentsClient>(client =>
+{
+    client.BaseAddress = apiUri;
+})
+    .ConfigureDevelopmentCertificateBypass(builder.Environment.IsDevelopment());
 builder.Services.AddHttpClient<WebApp.Services.Social.IPublicSocialApprovalClient, WebApp.Services.Social.PublicSocialApprovalClient>(client => client.BaseAddress = apiUri)
     .ConfigureDevelopmentCertificateBypass(builder.Environment.IsDevelopment());
 

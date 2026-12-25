@@ -3,8 +3,8 @@ using BuildingBlocks.Application.Integrations;
 using BuildingBlocks.Domain.Primitives;
 using Integrations.Application.Meta;
 using Integrations.Domain.Meta;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -14,7 +14,7 @@ namespace WebApi.Controllers.v1;
 [Microsoft.AspNetCore.Authorization.Authorize(AuthenticationSchemes = "Tenant")]
 [ApiController]
 [Route("api/v1/integrations/meta")]
-public sealed class MetaResourcesController(ISender sender, IMetaOperationRepository operations) : ControllerBase
+public sealed class MetaResourcesController(ICommandBus sender, IMetaOperationRepository operations) : ControllerBase
 {
     /// <summary>Obtém o catálogo versionado de configurações para a conta selecionada.</summary>
     /// <param name="workspaceId">Workspace autorizado.</param>
@@ -27,7 +27,7 @@ public sealed class MetaResourcesController(ISender sender, IMetaOperationReposi
     [ProducesResponseType(typeof(Result<MetaResourceDefinition>), 200)]
     [ProducesResponseType(400)] [ProducesResponseType(401)] [ProducesResponseType(403)] [ProducesResponseType(404)] [ProducesResponseType(422)]
     public async Task<IActionResult> Options([FromQuery] Guid workspaceId, [FromQuery] Guid accountId, [FromQuery] string resource, CancellationToken cancellationToken) =>
-        Respond(await sender.Send(new GetMetaResourceOptionsQuery(workspaceId, accountId, resource), cancellationToken));
+        Respond(await sender.SendAsync(new GetMetaResourceOptionsQuery(workspaceId, accountId, resource), cancellationToken));
 
     /// <summary>Lê os valores atuais das configurações sem preencher padrões em campos indisponíveis.</summary>
     /// <param name="resource">Recurso oficial.</param>
@@ -43,7 +43,7 @@ public sealed class MetaResourcesController(ISender sender, IMetaOperationReposi
     [ProducesResponseType(400)] [ProducesResponseType(401)] [ProducesResponseType(403)] [ProducesResponseType(404)] [ProducesResponseType(422)]
     public async Task<IActionResult> Configuration(string resource, string externalId, [FromQuery] Guid workspaceId, [FromQuery] Guid accountId,
         [FromQuery] string? fields, CancellationToken cancellationToken) =>
-        Respond(await sender.Send(new GetMetaResourceConfigurationQuery(workspaceId, accountId, resource, externalId,
+        Respond(await sender.SendAsync(new GetMetaResourceConfigurationQuery(workspaceId, accountId, resource, externalId,
             fields is null ? null : fields.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)), cancellationToken));
 
     /// <summary>Pesquisa opções oficiais de targeting para a conta autorizada.</summary>
@@ -58,7 +58,7 @@ public sealed class MetaResourcesController(ISender sender, IMetaOperationReposi
     [ProducesResponseType(typeof(Result<IReadOnlyList<JsonElement>>), 200)]
     [ProducesResponseType(400)] [ProducesResponseType(401)] [ProducesResponseType(403)] [ProducesResponseType(404)] [ProducesResponseType(422)]
     public async Task<IActionResult> Search([FromQuery] Guid workspaceId, [FromQuery] Guid accountId, [FromQuery] string type, [FromQuery] string query, CancellationToken cancellationToken) =>
-        Respond(await sender.Send(new SearchMetaTargetingQuery(workspaceId, accountId, type, query), cancellationToken));
+        Respond(await sender.SendAsync(new SearchMetaTargetingQuery(workspaceId, accountId, type, query), cancellationToken));
     /// <summary>Consulta detalhes remotos após confirmar a conta proprietária.</summary>
     /// <param name="resource">Recurso permitido.</param>
     /// <param name="externalId">ID externo do objeto.</param>
@@ -71,7 +71,7 @@ public sealed class MetaResourcesController(ISender sender, IMetaOperationReposi
     [ProducesResponseType(typeof(Result<JsonElement>), 200)]
     [ProducesResponseType(400)] [ProducesResponseType(401)] [ProducesResponseType(403)] [ProducesResponseType(404)] [ProducesResponseType(422)]
     public async Task<IActionResult> Get(string resource, string externalId, [FromQuery] Guid workspaceId, [FromQuery] Guid accountId, CancellationToken cancellationToken) =>
-        Respond(await sender.Send(new GetMetaResourceQuery(workspaceId, accountId, resource, externalId), cancellationToken));
+        Respond(await sender.SendAsync(new GetMetaResourceQuery(workspaceId, accountId, resource, externalId), cancellationToken));
 
     /// <summary>Cria recurso pausado ou edita campos oficialmente suportados.</summary>
     /// <param name="request">Pedido com chave de idempotência, conta e campos.</param>
@@ -82,7 +82,7 @@ public sealed class MetaResourcesController(ISender sender, IMetaOperationReposi
     [ProducesResponseType(typeof(Result<MetaWriteResult>), 200)]
     [ProducesResponseType(400)] [ProducesResponseType(401)] [ProducesResponseType(403)] [ProducesResponseType(404)] [ProducesResponseType(409)] [ProducesResponseType(422)]
     public async Task<IActionResult> Write([FromBody] WriteMetaResourceCommand request, CancellationToken cancellationToken) =>
-        Respond(await sender.Send(request, cancellationToken));
+        Respond(await sender.SendAsync(request, cancellationToken));
 
     /// <summary>Lista ativos autorizados, sem enviar dados pessoais de públicos.</summary>
     /// <param name="asset">promote_pages, instagram_accounts, adspixels ou customaudiences.</param>
@@ -95,7 +95,7 @@ public sealed class MetaResourcesController(ISender sender, IMetaOperationReposi
     [ProducesResponseType(typeof(Result<IReadOnlyList<JsonElement>>), 200)]
     [ProducesResponseType(400)] [ProducesResponseType(401)] [ProducesResponseType(403)] [ProducesResponseType(404)] [ProducesResponseType(422)]
     public async Task<IActionResult> Assets(string asset, [FromQuery] Guid workspaceId, [FromQuery] Guid accountId, CancellationToken cancellationToken) =>
-        Respond(await sender.Send(new GetMetaAssetsQuery(workspaceId, accountId, asset), cancellationToken));
+        Respond(await sender.SendAsync(new GetMetaAssetsQuery(workspaceId, accountId, asset), cancellationToken));
 
     /// <summary>Consulta o diário da operação sem reexecutar a escrita.</summary>
     /// <param name="operationId">Chave idempotente.</param>
@@ -108,7 +108,7 @@ public sealed class MetaResourcesController(ISender sender, IMetaOperationReposi
     [ProducesResponseType(200)] [ProducesResponseType(401)] [ProducesResponseType(403)] [ProducesResponseType(404)]
     public async Task<IActionResult> Operation(Guid operationId, [FromQuery] Guid workspaceId, [FromQuery] Guid accountId, CancellationToken cancellationToken)
     {
-        var access = await sender.Send(new ValidateIntegrationWorkspaceQuery(workspaceId, false), cancellationToken);
+        var access = await sender.SendAsync(new ValidateIntegrationWorkspaceQuery(workspaceId, false), cancellationToken);
         if (access.IsFailure || !access.Value) return StatusCode(403, Result.Failure(Error.Forbidden("Meta.Forbidden", "Sem permissão para esta operação.")));
         var operation = await operations.GetAsync(operationId, workspaceId, accountId, cancellationToken);
         return operation is null ? NotFound(Result.Failure(Error.NotFound("Meta.OperationNotFound", "Operação não encontrada."))) :

@@ -155,10 +155,10 @@ public sealed class SocialStatusEndpointTests : IClassFixture<WebApplicationFact
             {
                 services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(_ =>
                     new TestPermissionEvaluator(allowAllPermissions));
-                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService, TestPortfolio>();
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp => ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddScoped<IWorkspaceRepository>(_ => workspaceRepo);
-                services.AddScoped<IOrganicConnectionRepository, FakeOrganicConnectionRepository>();
-                services.AddScoped<IOrganicPostRepository, FakeOrganicPostRepository>();
+                services.AddScoped<IOrganicConnectionRepository>(sp => ActivatorUtilities.CreateInstance<FakeOrganicConnectionRepository>(sp));
+                services.AddScoped<IOrganicPostRepository>(sp => ActivatorUtilities.CreateInstance<FakeOrganicPostRepository>(sp));
             });
         }).CreateClient();
 

@@ -1,11 +1,11 @@
 using BuildingBlocks.Application.Storage;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Tenants.Application.Branding;
 using Tenants.Application.Branding.Queries.GetPublicTenantBrandAsset;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -17,13 +17,13 @@ namespace WebApi.Controllers.v1;
 [AllowAnonymous]
 public sealed class PublicBrandingController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa o controller de branding público.
     /// </summary>
     /// <param name="sender">Mediador in-memory.</param>
-    public PublicBrandingController(ISender sender)
+    public PublicBrandingController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -50,7 +50,7 @@ public sealed class PublicBrandingController : ControllerBase
             return UnprocessableEntity(Result.Failure(TenantBrandAssetSlotParser.InvalidSlot));
         }
 
-        var result = await _sender.Send(new GetPublicTenantBrandAssetQuery(tenantId, parsedSlot), cancellationToken);
+        var result = await _sender.SendAsync(new GetPublicTenantBrandAssetQuery(tenantId, parsedSlot), cancellationToken);
         if (result.IsFailure)
         {
             if (result.Error.Code == StorageErrors.KeyInvalid.Code)

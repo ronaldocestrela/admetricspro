@@ -7,7 +7,6 @@ using Master.Application.FeatureFlags.Services;
 using Master.Application.Tenants.Queries.GetTenantDetails;
 using Master.Application.Tenants.Queries.GetTenants;
 using Master.Domain.FeatureFlags;
-using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -32,7 +31,7 @@ public sealed class SocialPublishingDispatchWorkerTests
     [Fact]
     public async Task RunCycleAsync_KillSwitchArmado_NaoDespachaComando()
     {
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
         var featureFlags = Substitute.For<IFeatureFlagService>();
         featureFlags.IsFeatureEnabledAsync(MasterCatalogFeatureFlagKeys.SocialPublishingDispatch, null, Arg.Any<CancellationToken>())
             .Returns(true);
@@ -40,8 +39,8 @@ public sealed class SocialPublishingDispatchWorkerTests
         var worker = CreateWorker(sender, featureFlags, null);
         await worker.RunCycleAsync(CancellationToken.None);
 
-        await sender.DidNotReceive().Send(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>());
-        await sender.DidNotReceive().Send(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -54,8 +53,8 @@ public sealed class SocialPublishingDispatchWorkerTests
         var tenantTrial = Guid.NewGuid();
         var tenantSuspended = Guid.NewGuid();
 
-        var catalogSender = Substitute.For<ISender>();
-        catalogSender.Send(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>())
+        var catalogSender = Substitute.For<ICommandBus>();
+        catalogSender.SendAsync(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<IReadOnlyList<TenantDetailsResponse>>.Success(
             [
                 CreateTenant(tenantActive, "Active"),
@@ -85,7 +84,7 @@ public sealed class SocialPublishingDispatchWorkerTests
         forwarder.ForwardAllDueAsync(Arg.Any<CancellationToken>()).Returns(1);
         var reclaimer = Substitute.For<IOrganicPublicationClaimReclaimer>();
         reclaimer.ReclaimStaleClaimsAsync(Arg.Any<CancellationToken>()).Returns(0);
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
 
         var services = new ServiceCollection();
         services.AddScoped<ITenantContextAccessor, TenantContextAccessor>();
@@ -104,27 +103,27 @@ public sealed class SocialPublishingDispatchWorkerTests
 
         await forwarder.Received(1).ForwardAllDueAsync(Arg.Any<CancellationToken>());
         await reclaimer.Received(1).ReclaimStaleClaimsAsync(Arg.Any<CancellationToken>());
-        await sender.DidNotReceive().Send(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>());
-        await sender.Received(1).Send(Arg.Any<ScanOrganicTractionCommand>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>());
+        await sender.Received(1).SendAsync(Arg.Any<ScanOrganicTractionCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
-    /// Contexto de tenant é definido antes do comando MediatR.
+    /// Contexto de tenant é definido antes do comando ICommandBus.
     /// </summary>
     [Fact]
     public async Task RunTenantAsync_DefineTenantContextAntesDoComando()
     {
         var tenantId = Guid.NewGuid();
         ITenantContextAccessor? captured = null;
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>())
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<DispatchDuePublicationsSummary>.Success(new(0, 0, 0, 0)));
 
         var services = new ServiceCollection();
         services.AddScoped<ITenantContextAccessor, TenantContextAccessor>();
         services.AddSingleton<IMessagingFeatureGate>(new AlwaysDisabledMessagingFeatureGate());
         services.AddScoped<IOrganicPublicationClaimReclaimer>(_ => Substitute.For<IOrganicPublicationClaimReclaimer>());
-        services.AddScoped<ISender>(_ =>
+        services.AddScoped<ICommandBus>(_ =>
         {
             captured = _.GetRequiredService<ITenantContextAccessor>();
             return sender;
@@ -140,8 +139,8 @@ public sealed class SocialPublishingDispatchWorkerTests
 
         captured.Should().NotBeNull();
         captured!.TenantContext.TenantId.Should().Be(tenantId);
-        await sender.Received(1).Send(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>());
-        await sender.Received(1).Send(Arg.Any<ScanOrganicTractionCommand>(), Arg.Any<CancellationToken>());
+        await sender.Received(1).SendAsync(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>());
+        await sender.Received(1).SendAsync(Arg.Any<ScanOrganicTractionCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -150,7 +149,7 @@ public sealed class SocialPublishingDispatchWorkerTests
     [Fact]
     public async Task RunCycleAsync_KillSwitchArmado_NaoEnviaScanDeTraction()
     {
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
         var featureFlags = Substitute.For<IFeatureFlagService>();
         featureFlags.IsFeatureEnabledAsync(MasterCatalogFeatureFlagKeys.SocialPublishingDispatch, null, Arg.Any<CancellationToken>())
             .Returns(true);
@@ -158,7 +157,7 @@ public sealed class SocialPublishingDispatchWorkerTests
         var worker = CreateWorker(sender, featureFlags, null);
         await worker.RunCycleAsync(CancellationToken.None);
 
-        await sender.DidNotReceive().Send(Arg.Any<ScanOrganicTractionCommand>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<ScanOrganicTractionCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -169,8 +168,8 @@ public sealed class SocialPublishingDispatchWorkerTests
     {
         var tenantA = Guid.NewGuid();
         var tenantB = Guid.NewGuid();
-        var catalogSender = Substitute.For<ISender>();
-        catalogSender.Send(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>())
+        var catalogSender = Substitute.For<ICommandBus>();
+        catalogSender.SendAsync(Arg.Any<GetTenantsQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<IReadOnlyList<TenantDetailsResponse>>.Success(
             [
                 CreateTenant(tenantA, "Active"),
@@ -190,7 +189,7 @@ public sealed class SocialPublishingDispatchWorkerTests
             r.ReclaimStaleClaimsAsync(Arg.Any<CancellationToken>()).Returns(0);
             return r;
         });
-        tenantServices.AddScoped<ISender>(sp =>
+        tenantServices.AddScoped<ICommandBus>(sp =>
         {
             var accessor = sp.GetRequiredService<ITenantContextAccessor>();
             var tenantId = accessor.TenantContext.TenantId!.Value;
@@ -200,7 +199,7 @@ public sealed class SocialPublishingDispatchWorkerTests
                 throw new InvalidOperationException("infra");
             }
 
-            return Substitute.For<ISender>();
+            return Substitute.For<ICommandBus>();
         });
         using var tenantProvider = tenantServices.BuildServiceProvider();
 
@@ -221,14 +220,14 @@ public sealed class SocialPublishingDispatchWorkerTests
             r.ReclaimStaleClaimsAsync(Arg.Any<CancellationToken>()).Returns(0);
             return r;
         });
-        tenantServices.AddScoped<ISender>(sp =>
+        tenantServices.AddScoped<ICommandBus>(sp =>
         {
             var accessor = sp.GetRequiredService<ITenantContextAccessor>();
             dispatchedTenants.Add(accessor.TenantContext.TenantId!.Value);
-            var inner = Substitute.For<ISender>();
-            inner.Send(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>())
+            var inner = Substitute.For<ICommandBus>();
+            inner.SendAsync(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>())
                 .Returns(Result<DispatchDuePublicationsSummary>.Success(new(0, 0, 0, 0)));
-            inner.Send(Arg.Any<ScanOrganicTractionCommand>(), Arg.Any<CancellationToken>())
+            inner.SendAsync(Arg.Any<ScanOrganicTractionCommand>(), Arg.Any<CancellationToken>())
                 .Returns(Result<ScanOrganicTractionSummary>.Success(new(0, 0)));
             return inner;
         });
@@ -236,7 +235,7 @@ public sealed class SocialPublishingDispatchWorkerTests
     }
 
     private static SocialPublishingDispatchWorker CreateWorker(
-        ISender catalogSender,
+        ICommandBus catalogSender,
         IFeatureFlagService featureFlags,
         ServiceProvider? tenantProvider)
     {
@@ -264,12 +263,12 @@ public sealed class SocialPublishingDispatchWorkerTests
 
     private sealed class WorkerTestScopeFactory : IServiceScopeFactory
     {
-        private readonly ISender _catalogSender;
+        private readonly ICommandBus _catalogSender;
         private readonly IFeatureFlagService _featureFlags;
         private readonly ServiceProvider? _tenantProvider;
         private int _scopeCount;
 
-        public WorkerTestScopeFactory(ISender catalogSender, IFeatureFlagService featureFlags, ServiceProvider? tenantProvider)
+        public WorkerTestScopeFactory(ICommandBus catalogSender, IFeatureFlagService featureFlags, ServiceProvider? tenantProvider)
         {
             _catalogSender = catalogSender;
             _featureFlags = featureFlags;

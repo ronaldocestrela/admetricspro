@@ -6,7 +6,7 @@ using Tenants.Application.Auth.Services;
 namespace Tenants.Application.Auth.Commands.AuthenticateTenantUser;
 
 /// <summary>
-/// Manipulador MediatR para o comando de autenticação de usuários de inquilino.
+/// Manipulador para o comando de autenticação de usuários de inquilino.
 /// </summary>
 public sealed class AuthenticateTenantUserCommandHandler : ICommandHandler<AuthenticateTenantUserCommand, AuthenticatedTenantUserDto>
 {

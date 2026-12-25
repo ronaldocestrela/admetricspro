@@ -27,10 +27,10 @@ public sealed class GetPlansQueryHandlerTests
         {
             new(
                 Guid.NewGuid(), "Starter", "Desc", "Starter", 99m, 10,
-                5, 2, 10_000m, false, false, false, false, true, DateTime.UtcNow, null),
+                5, 2, 10_000m, false, false, false, false, 200_000, 50, 300, 20, true, DateTime.UtcNow, null),
             new(
                 Guid.NewGuid(), "Pro", "Desc", "Pro", 299m, 15,
-                15, 10, 50_000m, true, true, true, true, true, DateTime.UtcNow, null)
+                15, 10, 50_000m, true, true, true, true, 1_000_000, 200, 1_800, 100, true, DateTime.UtcNow, null)
         };
 
         _readOnlyRepository.ListAllAsync(false, Arg.Any<CancellationToken>())
@@ -56,7 +56,7 @@ public sealed class GetPlansQueryHandlerTests
         var planId = Guid.NewGuid();
         var expectedPlan = new PlanDto(
             planId, "Pro", "Desc", "Pro", 299m, 15,
-            15, 10, 50_000m, true, true, true, true, true, DateTime.UtcNow, null);
+            15, 10, 50_000m, true, true, true, true, 1_000_000, 200, 1_800, 100, true, DateTime.UtcNow, null);
 
         _readOnlyRepository.GetByIdAsync(Arg.Is<PlanId>(id => id.Value == planId), Arg.Any<CancellationToken>())
             .Returns(expectedPlan);

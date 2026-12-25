@@ -4,7 +4,6 @@ using FluentAssertions;
 using Integrations.Application.Campaigns.Commands.SyncCampaignHierarchy;
 using Integrations.Application.Campaigns.DTOs;
 using Integrations.Application.Campaigns.Queries.GetCampaignHierarchy;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using WebApi.Controllers.v1;
@@ -17,7 +16,7 @@ namespace UnitTests.Backend.Integrations.Campaigns;
 /// </summary>
 public sealed class CampaignsControllerTests
 {
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly IMessagingFeatureGate _messagingFeatureGate = Substitute.For<IMessagingFeatureGate>();
     private readonly CampaignsController _controller;
 
@@ -53,7 +52,7 @@ public sealed class CampaignsControllerTests
         var request = new SyncCampaignHierarchyApiRequest(Guid.NewGuid());
         var summary = new SyncCampaignHierarchySummaryDto(1, 3, 4, 8, DateTime.UtcNow, new[] { "MetaAds" });
 
-        _sender.Send(Arg.Any<SyncCampaignHierarchyCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<SyncCampaignHierarchyCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<SyncCampaignHierarchySummaryDto>.Success(summary)));
 
         // Act
@@ -74,7 +73,7 @@ public sealed class CampaignsControllerTests
     {
         // Arrange
         var request = new SyncCampaignHierarchyApiRequest(Guid.NewGuid(), Guid.NewGuid());
-        _sender.Send(Arg.Any<SyncCampaignHierarchyCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<SyncCampaignHierarchyCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<SyncCampaignHierarchySummaryDto>.Failure(
                 Error.NotFound("SyncCampaignHierarchy.AccountNotFound", "Conta não encontrada"))));
 
@@ -93,7 +92,7 @@ public sealed class CampaignsControllerTests
     {
         // Arrange
         var workspaceId = Guid.NewGuid();
-        _sender.Send(Arg.Any<GetCampaignHierarchyQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetCampaignHierarchyQuery>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<IReadOnlyList<CampaignHierarchyDto>>.Success(
                 Array.Empty<CampaignHierarchyDto>())));
 
@@ -143,7 +142,7 @@ public sealed class CampaignsControllerTests
             TotalFailed = 0
         };
 
-        _sender.Send(Arg.Any<BuildingBlocks.Application.Campaigns.Commands.BulkCampaignOperationCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<BuildingBlocks.Application.Campaigns.Commands.BulkCampaignOperationCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<BuildingBlocks.Application.Campaigns.Commands.BulkCampaignOperationResultDto>.Success(resultDto)));
 
         // Act
@@ -168,7 +167,7 @@ public sealed class CampaignsControllerTests
             Guid.NewGuid(),
             Array.Empty<BulkCampaignOperationItemApiDto>());
 
-        _sender.Send(Arg.Any<BuildingBlocks.Application.Campaigns.Commands.BulkCampaignOperationCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<BuildingBlocks.Application.Campaigns.Commands.BulkCampaignOperationCommand>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<BuildingBlocks.Application.Campaigns.Commands.BulkCampaignOperationResultDto>.Failure(
                 Error.Validation("BulkCampaign.EmptyList", "A lista de operações não pode ser vazia."))));
 

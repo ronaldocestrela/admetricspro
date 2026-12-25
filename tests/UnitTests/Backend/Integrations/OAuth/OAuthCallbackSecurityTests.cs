@@ -5,8 +5,8 @@ using FluentAssertions;
 using Integrations.Application.OAuth.Commands.HandleOAuthCallback;
 using Integrations.Application.Persistence;
 using Integrations.Domain.OAuth;
-using MediatR;
 using NSubstitute;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Integrations.OAuth;
 
@@ -37,8 +37,8 @@ public sealed class OAuthCallbackSecurityTests
             mismatch == "user" ? Guid.NewGuid() : userId, "nonce")));
         var vaults = Substitute.For<IOAuthTokenVaultRepository>();
         vaults.ConsumeStateAsync("state", Arg.Any<CancellationToken>()).Returns(mismatch != "replay");
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<BuildingBlocks.Application.Integrations.ValidateIntegrationWorkspaceQuery>(), Arg.Any<CancellationToken>())
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<BuildingBlocks.Application.Integrations.ValidateIntegrationWorkspaceQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<bool>.Success(true));
         var auth = Substitute.For<IAdNetworkAuthService>();
         var handler = new HandleOAuthCallbackCommandHandler(state, auth, vaults,

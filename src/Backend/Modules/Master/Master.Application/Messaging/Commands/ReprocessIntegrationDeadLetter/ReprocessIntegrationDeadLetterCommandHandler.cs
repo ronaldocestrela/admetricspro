@@ -1,7 +1,6 @@
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.Messaging.Persistence;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 
 namespace Master.Application.Messaging.Commands.ReprocessIntegrationDeadLetter;
 
@@ -11,7 +10,7 @@ namespace Master.Application.Messaging.Commands.ReprocessIntegrationDeadLetter;
 public sealed class ReprocessIntegrationDeadLetterCommandHandler(
     ICatalogIntegrationOutboxStore catalogStore,
     ICatalogIntegrationOutboxWriter catalogWriter,
-    ITenantIntegrationOutboxAdministration tenantAdministration) : IRequestHandler<ReprocessIntegrationDeadLetterCommand, Result<Guid>>
+    ITenantIntegrationOutboxAdministration tenantAdministration) : ICommandHandler<ReprocessIntegrationDeadLetterCommand, Guid>
 {
     /// <inheritdoc />
     public async Task<Result<Guid>> Handle(

@@ -9,7 +9,6 @@ using Master.Application.Messaging;
 using Master.Application.Repositories;
 using Master.Domain.Tenants;
 using Master.Domain.Tenants.Events;
-using MediatR;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 
@@ -22,7 +21,7 @@ public sealed class DunningEngineServiceTests
 {
     private readonly ITenantRepository _tenantRepository = Substitute.For<ITenantRepository>();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
-    private readonly IPublisher _publisher = Substitute.For<IPublisher>();
+    private readonly IEventPublisher _publisher = Substitute.For<IEventPublisher>();
     private readonly ILogger<DunningEngineService> _logger = Substitute.For<ILogger<DunningEngineService>>();
     private readonly IMessagingFeatureGate _messagingGate = Substitute.For<IMessagingFeatureGate>();
     private readonly ICatalogIntegrationOutboxWriter _catalogOutbox = Substitute.For<ICatalogIntegrationOutboxWriter>();
@@ -56,7 +55,7 @@ public sealed class DunningEngineServiceTests
         summary.UnchangedCount.Should().Be(0);
 
         await _unitOfWork.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
-        await _publisher.DidNotReceive().Publish(Arg.Any<INotification>(), Arg.Any<CancellationToken>());
+        await _publisher.DidNotReceive().PublishAsync(Arg.Any<object>(), Arg.Any<CancellationToken>());
         await _catalogOutbox.DidNotReceive().AddAsync(Arg.Any<IntegrationOutboxMessage>(), Arg.Any<CancellationToken>());
     }
 
@@ -95,7 +94,7 @@ public sealed class DunningEngineServiceTests
         tenant3.DunningStage.Should().Be(DunningStage.None);
 
         await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
-        await _publisher.Received(2).Publish(
+        await _publisher.Received(2).PublishAsync(
             Arg.Any<DomainEventNotification<TenantGracePeriodExceededEvent>>(),
             Arg.Any<CancellationToken>());
         await _catalogOutbox.DidNotReceive().AddAsync(Arg.Any<IntegrationOutboxMessage>(), Arg.Any<CancellationToken>());

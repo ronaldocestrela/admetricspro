@@ -10,7 +10,6 @@ using Master.Application.Emails;
 using Master.Application.Messaging;
 using Master.Application.Repositories;
 using Master.Domain.Tenants;
-using MediatR;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Xunit;
@@ -27,7 +26,7 @@ public sealed class TrialNotificationEngineServiceTests
     private readonly IEmailSender _emailSender = Substitute.For<IEmailSender>();
     private readonly ITransactionalEmailTemplateRenderer _templateRenderer = Substitute.For<ITransactionalEmailTemplateRenderer>();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
-    private readonly IPublisher _publisher = Substitute.For<IPublisher>();
+    private readonly IEventPublisher _publisher = Substitute.For<IEventPublisher>();
     private readonly ILogger<TrialNotificationEngineService> _logger = Substitute.For<ILogger<TrialNotificationEngineService>>();
     private readonly IMessagingFeatureGate _messagingGate = Substitute.For<IMessagingFeatureGate>();
     private readonly ICatalogIntegrationOutboxWriter _catalogOutbox = Substitute.For<ICatalogIntegrationOutboxWriter>();

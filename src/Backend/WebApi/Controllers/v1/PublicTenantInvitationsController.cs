@@ -1,5 +1,4 @@
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -7,6 +6,7 @@ using Tenants.Application.Users.Commands.AcceptTenantUserInvitation;
 using Tenants.Application.Users.DTOs;
 using Tenants.Application.Users.Queries.GetTenantInvitationByToken;
 using WebApi.Models;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -18,13 +18,13 @@ namespace WebApi.Controllers.v1;
 [AllowAnonymous]
 public sealed class PublicTenantInvitationsController : ControllerBase
 {
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="PublicTenantInvitationsController"/>.
     /// </summary>
     /// <param name="sender">Mediador in-memory.</param>
-    public PublicTenantInvitationsController(ISender sender)
+    public PublicTenantInvitationsController(ICommandBus sender)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
     }
@@ -45,7 +45,7 @@ public sealed class PublicTenantInvitationsController : ControllerBase
         [FromQuery] string subdomain,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new GetTenantInvitationByTokenQuery(token, subdomain), cancellationToken);
+        var result = await _sender.SendAsync(new GetTenantInvitationByTokenQuery(token, subdomain), cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch
@@ -86,7 +86,7 @@ public sealed class PublicTenantInvitationsController : ControllerBase
             request.Password,
             request.ConfirmPassword);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure)
         {
             return result.Error.Type switch

@@ -1,8 +1,12 @@
+using BuildingBlocks.Application.DependencyInjection;
+using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.Messaging.Persistence;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Messaging;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Infrastructure.DependencyInjection;
+using BuildingBlocks.Infrastructure.Emails;
+using BuildingBlocks.Infrastructure.Messaging;
 using BuildingBlocks.Infrastructure.MultiTenancy;
 using BuildingBlocks.Infrastructure.Persistence;
 using Master.Application.DependencyInjection;
@@ -16,7 +20,6 @@ using IntegrationTests.Messaging.Laboratory;
 using Master.Domain.Tenants;
 using Master.Infrastructure.Extensions;
 using Master.Infrastructure.Persistence;
-using MediatR;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -25,6 +28,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using WebApi.Background;
 using WebApi.Configuration;
+using Wolverine;
 
 namespace IntegrationTests.Messaging;
 
@@ -86,22 +90,34 @@ public sealed class PingIntegrationCircuitTests(SqlServerFixture sqlFixture, Rab
                 ["RabbitMQ:VirtualHost"] = "/",
                 ["RabbitMQ:Username"] = rabbitFixture.Username,
                 ["RabbitMQ:Password"] = rabbitFixture.Password,
+                ["Email:Provider"] = "InMemory",
             })
             .Build();
 
         var host = Host.CreateDefaultBuilder()
+            .UseEnvironment(Environments.Development)
+            .UseWolverine(opts =>
+            {
+                WolverineInProcessDiscovery.Configure(
+                    opts,
+                    typeof(PingIntegrationCommand).Assembly,
+                    typeof(MasterApplicationServiceCollectionExtensions).Assembly);
+            })
             .ConfigureServices(services =>
             {
                 services.AddSingleton<IConfiguration>(configuration);
                 services.AddLogging();
                 services.AddMultiTenancy();
+                services.AddSingleton<IMessagingFeatureGate, ConfigurationMessagingFeatureGate>();
+                services.AddEmailInfrastructure(configuration);
                 services.AddMasterCatalog(masterConnection);
-                services.AddSingleton<ITenantConnectionResolver>(sp =>
+                services.AddScoped<ITenantConnectionResolver>(sp =>
                     new AccessorBackedTenantConnectionResolver(
                         sp.GetRequiredService<ITenantContextAccessor>(),
                         connectionMap));
                 services.AddMasterApplication();
-                services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(PingIntegrationCommand).Assembly));
+                services.AddMessaging(typeof(PingIntegrationCommand).Assembly);
+                services.AddInProcessMessagingAdapters();
                 services.AddTenantPersistence<BuildingBlocks.Infrastructure.Persistence.TenantDbContext>();
                 services.AddTenantMessagingStores();
                 services.AddMessagingSchedulerLeadership(configuration);
@@ -156,7 +172,8 @@ public sealed class PingIntegrationCircuitTests(SqlServerFixture sqlFixture, Rab
             var outboxLine = await tenantVerify.IntegrationOutboxMessages.AsNoTracking().SingleAsync(m => m.EventId == eventId);
             outboxLine.Status.Should().Be(IntegrationOutboxMessageStatus.Published);
 
-            var publishEndpoint = host.Services.GetRequiredService<IPublishEndpoint>();
+            await using var publishScope = host.Services.CreateAsyncScope();
+            var publishEndpoint = publishScope.ServiceProvider.GetRequiredService<IPublishEndpoint>();
             var redelivery = new IntegrationEventTransportMessage
             {
                 Json = outboxLine.PayloadJson,

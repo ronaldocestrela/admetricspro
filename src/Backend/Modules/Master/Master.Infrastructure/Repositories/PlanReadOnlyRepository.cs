@@ -48,6 +48,10 @@ public sealed class PlanReadOnlyRepository : IPlanReadOnlyRepository
                 p.Features.HasCustomCname,
                 p.Features.HasAiCopilot,
                 p.Features.HasCrossNetworkAutomations,
+                p.AgentUsageLimits.MonthlyLanguageTokens,
+                p.AgentUsageLimits.MonthlyImages,
+                p.AgentUsageLimits.MonthlyVideoSeconds,
+                p.AgentUsageLimits.MonthlySiteCrawls,
                 p.IsActive,
                 p.CreatedAtUtc,
                 p.UpdatedAtUtc))
@@ -76,6 +80,10 @@ public sealed class PlanReadOnlyRepository : IPlanReadOnlyRepository
                 p.Features.HasCustomCname,
                 p.Features.HasAiCopilot,
                 p.Features.HasCrossNetworkAutomations,
+                p.AgentUsageLimits.MonthlyLanguageTokens,
+                p.AgentUsageLimits.MonthlyImages,
+                p.AgentUsageLimits.MonthlyVideoSeconds,
+                p.AgentUsageLimits.MonthlySiteCrawls,
                 p.IsActive,
                 p.CreatedAtUtc,
                 p.UpdatedAtUtc))

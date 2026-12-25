@@ -9,7 +9,6 @@ using FluentAssertions;
 using Master.Application.FeatureFlags.Services;
 using Master.Domain.FeatureFlags;
 using MassTransit;
-using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using SocialPublishing.Application.Messaging;
@@ -31,7 +30,7 @@ public sealed class PublishOrganicSlotIntegrationConsumerTests
     [Fact]
     public async Task Consume_EventIdJaNaInbox_NaoDespachaComando()
     {
-        var sender = Substitute.For<ISender>();
+        var sender = Substitute.For<ICommandBus>();
         var inbox = Substitute.For<IIntegrationInboxStore>();
         var (context, envelopeEventId) = CreateContext();
         inbox.ExistsAsync(envelopeEventId, PublishOrganicSlotIntegrationConsumer.ConsumerName, Arg.Any<CancellationToken>())
@@ -40,7 +39,7 @@ public sealed class PublishOrganicSlotIntegrationConsumerTests
         var consumer = CreateConsumer(sender, inbox, killSwitchArmed: false);
         await consumer.Consume(context);
 
-        await sender.DidNotReceive().Send(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -49,8 +48,8 @@ public sealed class PublishOrganicSlotIntegrationConsumerTests
     [Fact]
     public async Task Consume_KillSwitchArmado_LiberaClaimEAck()
     {
-        var sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<ReleasePublicationClaimCommand>(), Arg.Any<CancellationToken>())
+        var sender = Substitute.For<ICommandBus>();
+        sender.SendAsync(Arg.Any<ReleasePublicationClaimCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
         var inbox = Substitute.For<IIntegrationInboxStore>();
@@ -61,13 +60,13 @@ public sealed class PublishOrganicSlotIntegrationConsumerTests
         var consumer = CreateConsumer(sender, inbox, killSwitchArmed: true);
         await consumer.Consume(context);
 
-        await sender.Received(1).Send(Arg.Any<ReleasePublicationClaimCommand>(), Arg.Any<CancellationToken>());
+        await sender.Received(1).SendAsync(Arg.Any<ReleasePublicationClaimCommand>(), Arg.Any<CancellationToken>());
         await inbox.Received(1).TryRecordAsync(envelopeEventId, PublishOrganicSlotIntegrationConsumer.ConsumerName, Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
-        await sender.DidNotReceive().Send(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>());
+        await sender.DidNotReceive().SendAsync(Arg.Any<DispatchDuePublicationsCommand>(), Arg.Any<CancellationToken>());
     }
 
     private static PublishOrganicSlotIntegrationConsumer CreateConsumer(
-        ISender sender,
+        ICommandBus sender,
         IIntegrationInboxStore inbox,
         bool killSwitchArmed)
     {

@@ -1,0 +1,165 @@
+@using global::Agents.Application.Runs.DTOs
+@using global::Agents.Domain.Runs
+@using BuildingBlocks.Domain.Primitives
+@using WebApp.Services.Agents
+@inject IAgentsClient AgentsClient
+@inject TimeProvider Clock
+@implements IDisposable
+
+<div class="agent-run-status" data-testid="agent-run-status">
+    @if (_snapshot is not null)
+    {
+        <span>@_snapshot.AgentKind</span>
+        <span> · </span>
+        <span data-testid="agent-run-status-value">@_snapshot.Status</span>
+        <span> · tentativa @_snapshot.Attempt</span>
+        @if (!string.IsNullOrWhiteSpace(_snapshot.FailureCode))
+        {
+            <span data-testid="agent-run-status-failure"> · @_snapshot.FailureCode</span>
+            @if (!string.IsNullOrWhiteSpace(_snapshot.FailureDescription))
+            {
+                <span> · @_snapshot.FailureDescription</span>
+            }
+        }
+        @if (_snapshot.ProposalId is Guid proposalId)
+        {
+            <span> · proposta @proposalId</span>
+        }
+    }
+    else
+    {
+        <span class="text-muted">Consultando corrida…</span>
+    }
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="text-danger small" data-testid="agent-run-status-error">@_error</div>
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Intervalo entre consultas enquanto a corrida está <c>Queued</c> ou <c>Running</c>.
+    /// </summary>
+    public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
+
+    private readonly CancellationTokenSource _cts = new();
+    private AgentRunDto? _snapshot;
+    private string? _error;
+    private bool _disposed;
+    private bool _started;
+
+    /// <summary>
+    /// Identificador da execução acompanhada.
+    /// </summary>
+    [Parameter]
+    public Guid RunId { get; set; }
+
+    /// <summary>
+    /// Workspace dono da execução.
+    /// </summary>
+    [Parameter]
+    public Guid WorkspaceId { get; set; }
+
+    /// <summary>
+    /// Snapshot já listado pela página, usado até a primeira consulta.
+    /// </summary>
+    [Parameter]
+    public AgentRunDto? InitialSnapshot { get; set; }
+
+    /// <summary>
+    /// Disparado quando a corrida sai de <c>Queued</c> ou <c>Running</c> para um estado terminal.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnTerminal { get; set; }
+
+    /// <inheritdoc />
+    protected override Task OnInitializedAsync()
+    {
+        _snapshot = InitialSnapshot;
+        if (_started)
+        {
+            return Task.CompletedTask;
+        }
+
+        _started = true;
+        _ = PollAsync(_cts.Token);
+        return Task.CompletedTask;
+    }
+
+    private async Task PollAsync(CancellationToken cancellationToken)
+    {
+        var sawActive = InitialSnapshot is null
+            || InitialSnapshot.Status is AgentRunStatus.Queued or AgentRunStatus.Running;
+
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                var result = await AgentsClient.GetAgentRunAsync(RunId, WorkspaceId, cancellationToken);
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (result.IsFailure)
+                {
+                    _error = FormatError(result.Error);
+                    await InvokeAsync(StateHasChanged);
+                    if (ShouldStop(result.Error.Code))
+                    {
+                        return;
+                    }
+                }
+                else
+                {
+                    _error = null;
+                    var previous = _snapshot?.Status;
+                    _snapshot = result.Value;
+                    await InvokeAsync(StateHasChanged);
+
+                    if (IsTerminal(result.Value.Status))
+                    {
+                        if (sawActive || previous is AgentRunStatus.Queued or AgentRunStatus.Running)
+                        {
+                            await OnTerminal.InvokeAsync();
+                        }
+
+                        return;
+                    }
+
+                    sawActive = true;
+                }
+
+                await Task.Delay(PollInterval, Clock, cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private static bool IsTerminal(AgentRunStatus status) =>
+        status is AgentRunStatus.Succeeded or AgentRunStatus.Failed;
+
+    private static bool ShouldStop(string code) =>
+        code is "Agents.RunNotFound" or "Agents.WorkspaceRequired" or "Auth.Forbidden";
+
+    private static string FormatError(Error error) => $"{error.Code}: {error.Description}";
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+}

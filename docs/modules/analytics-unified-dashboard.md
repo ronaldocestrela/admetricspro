@@ -234,7 +234,7 @@ Sem JWT válido, a API retorna HTTP 401 com `Result.Failure`, código `Auth.Unau
 
 ## Dados reais e atualização do painel
 
-Conforme ADR 0041, o dashboard consulta métricas persistidas Daily via contratos MediatR com Integrations e Tenants. Não gera números a partir do ID do workspace. Sem registros importados no período, retorna vazio. No consolidado, consulta apenas workspaces ativos da carteira autorizada no tenant atual. Falhas são propagadas como Result, sem fallback demonstrativo.
+Conforme ADR 0041, o dashboard consulta métricas persistidas Daily via contratos ICommandBus com Integrations e Tenants. Não gera números a partir do ID do workspace. Sem registros importados no período, retorna vazio. No consolidado, consulta apenas workspaces ativos da carteira autorizada no tenant atual. Falhas são propagadas como Result, sem fallback demonstrativo.
 
 MetaAds/GoogleAds/TikTokAds/BingAds são normalizados para os filtros Meta/Google/TikTok/Bing. Hourly não é somado a Daily. Registros sem dispositivo são Unknown, sem divisão artificial entre Mobile/Desktop/Tablet. Moeda diferente do filtro produz Dashboard.CurrencyMismatch, evitando apresentar moeda incorreta ou conversão por cotação fixa.
 

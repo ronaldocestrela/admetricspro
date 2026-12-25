@@ -1,6 +1,5 @@
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
@@ -9,6 +8,7 @@ using Tenants.Application.Auth.DTOs;
 using WebApi.Controllers.v1;
 using WebApi.Models;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Tenants;
 
@@ -18,7 +18,7 @@ namespace UnitTests.Backend.Tenants;
 /// </summary>
 public sealed class TenantAuthControllerTests
 {
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly TenantAuthController _controller;
 
     /// <summary>
@@ -55,7 +55,7 @@ public sealed class TenantAuthControllerTests
             Subdomain: "vanguarda",
             Branding: null);
 
-        _sender.Send(Arg.Any<AuthenticateTenantUserCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<AuthenticateTenantUserCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<AuthenticatedTenantUserDto>.Success(expectedDto));
 
         // Act
@@ -80,7 +80,7 @@ public sealed class TenantAuthControllerTests
     {
         // Arrange
         var request = new TenantLoginApiRequest("gestor@vanguarda.com.br", "SenhaErrada", "vanguarda");
-        _sender.Send(Arg.Any<AuthenticateTenantUserCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<AuthenticateTenantUserCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<AuthenticatedTenantUserDto>.Failure(
                 Error.Unauthorized("Auth.InvalidCredentials", "E-mail ou senha incorretos.")));
 
@@ -101,7 +101,7 @@ public sealed class TenantAuthControllerTests
     {
         // Arrange
         var request = new TenantLoginApiRequest("email-invalido", "", "vanguarda");
-        _sender.Send(Arg.Any<AuthenticateTenantUserCommand>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<AuthenticateTenantUserCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<AuthenticatedTenantUserDto>.Failure(
                 Error.Validation("Validation.Error", "E-mail inválido.")));
 
@@ -146,7 +146,7 @@ public sealed class TenantAuthControllerTests
             LogoUrl: null,
             IsActive: true);
 
-        _sender.Send(Arg.Any<global::Tenants.Application.Auth.Queries.GetTenantPublicBranding.GetTenantPublicBrandingQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<global::Tenants.Application.Auth.Queries.GetTenantPublicBranding.GetTenantPublicBrandingQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<TenantPublicBrandingDto>.Success(expectedDto));
 
         // Act
@@ -170,7 +170,7 @@ public sealed class TenantAuthControllerTests
     public async Task GetPublicBranding_WhenNotFound_ShouldReturnNotFound()
     {
         // Arrange
-        _sender.Send(Arg.Any<global::Tenants.Application.Auth.Queries.GetTenantPublicBranding.GetTenantPublicBrandingQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<global::Tenants.Application.Auth.Queries.GetTenantPublicBranding.GetTenantPublicBrandingQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<TenantPublicBrandingDto>.Failure(
                 Error.NotFound("Tenant.NotFound", "Inquilino não localizado.")));
 

@@ -1,6 +1,5 @@
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -11,6 +10,7 @@ using SocialPublishing.Application.Approvals.Queries.GetPublicApprovalBoard;
 using SocialPublishing.Domain;
 using Tenants.Application.Auth.Queries.GetTenantPublicBranding;
 using Tenants.Application.Branding.Queries.GetTenantBranding;
+using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Controllers.v1;
 
@@ -25,7 +25,7 @@ public sealed class PublicSocialApprovalsController : ControllerBase
     private const string DefaultPrimaryColor = "#2563EB";
     private const string DefaultAgencyName = "Agência";
 
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
     private readonly ITenantContextAccessor _tenantContextAccessor;
 
     /// <summary>
@@ -33,7 +33,7 @@ public sealed class PublicSocialApprovalsController : ControllerBase
     /// </summary>
     /// <param name="sender">Mediador in-memory.</param>
     /// <param name="tenantContextAccessor">Contexto de tenant resolvido pelo pipeline HTTP.</param>
-    public PublicSocialApprovalsController(ISender sender, ITenantContextAccessor tenantContextAccessor)
+    public PublicSocialApprovalsController(ICommandBus sender, ITenantContextAccessor tenantContextAccessor)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         _tenantContextAccessor = tenantContextAccessor ?? throw new ArgumentNullException(nameof(tenantContextAccessor));
@@ -53,13 +53,13 @@ public sealed class PublicSocialApprovalsController : ControllerBase
         [FromRoute] string token,
         CancellationToken cancellationToken = default)
     {
-        var boardResult = await _sender.Send(new GetPublicApprovalBoardQuery(token), cancellationToken);
+        var boardResult = await _sender.SendAsync(new GetPublicApprovalBoardQuery(token), cancellationToken);
         if (boardResult.IsFailure)
         {
             return NotFound(NormalizePublicFailure(boardResult.Error));
         }
 
-        var brandingResult = await _sender.Send(new GetTenantBrandingQuery(), cancellationToken);
+        var brandingResult = await _sender.SendAsync(new GetTenantBrandingQuery(), cancellationToken);
         if (brandingResult.IsFailure)
         {
             return NotFound(NormalizePublicFailure(SocialErrors.ApprovalTokenInvalid));
@@ -69,7 +69,7 @@ public sealed class PublicSocialApprovalsController : ControllerBase
         var subdomain = _tenantContextAccessor.TenantContext?.Subdomain;
         if (!string.IsNullOrWhiteSpace(subdomain))
         {
-            var publicBranding = await _sender.Send(new GetTenantPublicBrandingQuery(subdomain), cancellationToken);
+            var publicBranding = await _sender.SendAsync(new GetTenantPublicBrandingQuery(subdomain), cancellationToken);
             if (publicBranding.IsSuccess && !string.IsNullOrWhiteSpace(publicBranding.Value.CompanyName))
             {
                 agencyName = publicBranding.Value.CompanyName;
@@ -112,7 +112,7 @@ public sealed class PublicSocialApprovalsController : ControllerBase
             request.Decision,
             request.Comment);
 
-        var result = await _sender.Send(command, cancellationToken);
+        var result = await _sender.SendAsync(command, cancellationToken);
         if (result.IsFailure &&
             (result.Error.Code == SocialErrors.ApprovalTokenInvalid.Code ||
              result.Error.Code == SocialErrors.TenantRequired.Code))

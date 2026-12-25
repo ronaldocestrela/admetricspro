@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);NU1608</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,6 +16,8 @@
     <PackageReference Include="Testcontainers.Minio" Version="4.14.0" />
     <PackageReference Include="Testcontainers.MsSql" Version="4.14.0" />
     <PackageReference Include="Testcontainers.RabbitMq" Version="4.14.0" />
+    <PackageReference Include="WolverineFx" Version="7.4.2" />
+    <PackageReference Include="WolverineFx.RuntimeCompilation" Version="7.4.2" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.0">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -39,6 +42,10 @@
     <ProjectReference Include="..\..\src\Backend\Modules\SocialPublishing\SocialPublishing.Contracts\SocialPublishing.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Backend\Modules\SocialPublishing\SocialPublishing.Application\SocialPublishing.Application.csproj" />
     <ProjectReference Include="..\..\src\Backend\Modules\SocialPublishing\SocialPublishing.Infrastructure\SocialPublishing.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Backend\Modules\Agents\Agents.Domain\Agents.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Backend\Modules\Agents\Agents.Contracts\Agents.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Backend\Modules\Agents\Agents.Application\Agents.Application.csproj" />
+    <ProjectReference Include="..\..\src\Backend\Modules\Agents\Agents.Infrastructure\Agents.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

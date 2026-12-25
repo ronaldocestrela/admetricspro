@@ -3,7 +3,6 @@ using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Application.Tenants.Queries.GetTenantPlanLimits;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Tenants;
-using MediatR;
 using Tenants.Application.Persistence;
 using Tenants.Application.Workspaces.Repositories;
 
@@ -17,7 +16,7 @@ public sealed class CreateWorkspaceCommandHandler : ICommandHandler<CreateWorksp
     private readonly IWorkspaceRepository _workspaceRepository;
     private readonly ITenantUnitOfWork _unitOfWork;
     private readonly ITenantContextAccessor _tenantContextAccessor;
-    private readonly ISender _sender;
+    private readonly ICommandBus _sender;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="CreateWorkspaceCommandHandler"/>.
@@ -30,7 +29,7 @@ public sealed class CreateWorkspaceCommandHandler : ICommandHandler<CreateWorksp
         IWorkspaceRepository workspaceRepository,
         ITenantUnitOfWork unitOfWork,
         ITenantContextAccessor tenantContextAccessor,
-        ISender sender)
+        ICommandBus sender)
     {
         _workspaceRepository = workspaceRepository ?? throw new ArgumentNullException(nameof(workspaceRepository));
         _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
@@ -50,8 +49,8 @@ public sealed class CreateWorkspaceCommandHandler : ICommandHandler<CreateWorksp
 
         var tenantId = tenantContext.TenantId.Value;
 
-        // 1. Validação de Cotas por Plano via MediatR in-memory
-        var planLimitsResult = await _sender.Send(new GetTenantPlanLimitsQuery(tenantId), cancellationToken);
+        // 1. Validação de Cotas por Plano via ICommandBus in-memory
+        var planLimitsResult = await _sender.SendAsync(new GetTenantPlanLimitsQuery(tenantId), cancellationToken);
         if (planLimitsResult.IsFailure)
         {
             return Result<Guid>.Failure(planLimitsResult.Error);

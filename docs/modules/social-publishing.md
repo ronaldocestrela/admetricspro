@@ -4,14 +4,14 @@
 
 O bounded context **SocialPublishing** cobre gestão e publicação orgânica na plataforma AdMetricsPro: conexão com Meta (Instagram Professional/Business e Facebook Pages) e TikTok Content Posting API, geração de cronograma e criativos com IA, calendário com aprovação white-label e sugestão de impulsionamento quando um post orgânico ganha tração.
 
-Até a **Subfase 6.4** o módulo inclui scan de tração, sugestões `PaidBoostSuggestion`, aceite/dispensa, handoff `CreatePaidBoostDraftCommand` para rascunho pausado em Integrations e **superfície Blazor** (`BoostSuggestionBanner` na grade do calendário, métodos de boost em `ISocialPublishingClient`). Até a **Subfase 5.4** já incluía o **modelo de domínio puro**, **persistência EF no schema `social`**, `GET /api/v1/social/status`, permissões RBAC `SocialRead` (`social.read`), **`SocialConnectionsManage`** (`social.connections.manage`), **`SocialMediaManage`** (`social.media.manage`) e **`SocialCopilotGenerate`** (`social.copilot.generate`), **state OAuth HMAC-SHA256**, adaptadores com **`ExchangeCodeAsync`** e **`PublishAsync`**, **`OrganicTokenProtector`**, rotas OAuth **`authorize`** / **`callback`**, porta **`IOrganicMediaStore`** (local ou S3-compatível), **`POST /api/v1/social/media`**, **ingestão de Brand Voice**, **planner editorial** e **geração de cópia** (`GenerateSlotCopyCommand` / `GenerateEditorialPlanCommand`), **aprovação interna e agendamento** (`:submit`, `:approve`, `:schedule`, `:reject`, `:reschedule`), **outbox `PublicationJob`**, **`DispatchDuePublicationsCommand`** (somente worker) e **`SocialPublishingDispatchWorker`** com kill switch `killswitch.social-publishing.dispatch` (desligado por padrão), **listagem/revogação local de conexões** (`GET`/`DELETE /api/v1/social/connections`), **UI Blazor** `/social/connections`, **grade de calendário** `/social/calendar` com drag-and-drop de reagendamento, **portal público de aprovação** (`/approve/{token}`), **formulário de voz de marca** `/social/brand-voice` e **geração de cronograma** no calendário — tudo via **`ISocialPublishingClient`** (sem `DbContext`, repositório ou MediatR no frontend). Sinergia orgânica + mídia paga concluída na Fase 6 (ADR 0048).
+Até a **Subfase 6.4** o módulo inclui scan de tração, sugestões `PaidBoostSuggestion`, aceite/dispensa, handoff `CreatePaidBoostDraftCommand` para rascunho pausado em Integrations e **superfície Blazor** (`BoostSuggestionBanner` na grade do calendário, métodos de boost em `ISocialPublishingClient`). Até a **Subfase 5.4** já incluía o **modelo de domínio puro**, **persistência EF no schema `social`**, `GET /api/v1/social/status`, permissões RBAC `SocialRead` (`social.read`), **`SocialConnectionsManage`** (`social.connections.manage`), **`SocialMediaManage`** (`social.media.manage`) e **`SocialCopilotGenerate`** (`social.copilot.generate`), **state OAuth HMAC-SHA256**, adaptadores com **`ExchangeCodeAsync`** e **`PublishAsync`**, **`OrganicTokenProtector`**, rotas OAuth **`authorize`** / **`callback`**, porta **`IOrganicMediaStore`** (local ou S3-compatível), **`POST /api/v1/social/media`**, **ingestão de Brand Voice**, **planner editorial** e **geração de cópia** (`GenerateSlotCopyCommand` / `GenerateEditorialPlanCommand`), **aprovação interna e agendamento** (`:submit`, `:approve`, `:schedule`, `:reject`, `:reschedule`), **outbox `PublicationJob`**, **`DispatchDuePublicationsCommand`** (somente worker) e **`SocialPublishingDispatchWorker`** com kill switch `killswitch.social-publishing.dispatch` (desligado por padrão), **listagem/revogação local de conexões** (`GET`/`DELETE /api/v1/social/connections`), **UI Blazor** `/social/connections`, **grade de calendário** `/social/calendar` com drag-and-drop de reagendamento, **portal público de aprovação** (`/approve/{token}`), **formulário de voz de marca** `/social/brand-voice` e **geração de cronograma** no calendário — tudo via **`ISocialPublishingClient`** (sem `DbContext`, repositório ou ICommandBus no frontend). Sinergia orgânica + mídia paga concluída na Fase 6 (ADR 0048).
 
 Stack e limites (detalhados no ADR 0043):
 
 - .NET 10: `SocialPublishing.Domain`, `SocialPublishing.Contracts`, `SocialPublishing.Application`, `SocialPublishing.Infrastructure`, controllers em `WebApi` e consumo via `HttpClient` tipado no `WebApp` (referência apenas a `SocialPublishing.Application`).
 - Dados do módulo no SQL Server dedicado do tenant, com `SocialPublishingDbContext` e histórico `social.__EFMigrationsHistory` (implementação na Subfase 1.3).
 - Cofre orgânico separado do cofre de mídia paga (ADR 0026); o módulo não referencia `Integrations.*`, `Analytics.*` nem `Tenants.Infrastructure`.
-- Comunicação entre módulos via MediatR e tipos em `SocialPublishing.Contracts`.
+- Comunicação entre módulos via ICommandBus e tipos em `SocialPublishing.Contracts`.
 
 ---
 
@@ -171,7 +171,7 @@ Carrossel (`FeedCarousel`): entre **2** e **10** itens de mídia.
 
 ## 5. Persistência no banco do tenant (Subfase 1.3)
 
-Contexto: `SocialPublishingDbContext` (não herda `TenantDbContext`). Histórico EF: `social.__EFMigrationsHistory`. Repositórios: `IOrganicConnectionRepository`, `IOrganicPostRepository`, `IBrandVoiceRepository`; commit transacional: `ISocialPublishingUnitOfWork` (publica eventos de domínio via MediatR após `SaveChanges`).
+Contexto: `SocialPublishingDbContext` (não herda `TenantDbContext`). Histórico EF: `social.__EFMigrationsHistory`. Repositórios: `IOrganicConnectionRepository`, `IOrganicPostRepository`, `IBrandVoiceRepository`; commit transacional: `ISocialPublishingUnitOfWork` (publica eventos de domínio via ICommandBus após `SaveChanges`).
 
 ### Diagrama lógico (schema `social`)
 
@@ -227,7 +227,7 @@ Exemplo de valor persistido para token (nunca plaintext):
 
 ## 6.1 OAuth orgânico — início do fluxo (Subfase 2.1 / rota 2.2)
 
-Consulta MediatR **`StartOrganicAuthorizationQuery`** (Application), exposta via **`POST /api/v1/social/connections/authorize`** com permissão **`social.connections.manage`**.
+Consulta ICommandBus **`StartOrganicAuthorizationQuery`** (Application), exposta via **`POST /api/v1/social/connections/authorize`** com permissão **`social.connections.manage`**.
 
 ### Entrada (query)
 
@@ -281,7 +281,7 @@ Consulta MediatR **`StartOrganicAuthorizationQuery`** (Application), exposta via
 
 ## 6.2 OAuth orgânico — callback e cofre (Subfase 2.2)
 
-Comando MediatR **`CompleteOrganicAuthorizationCommand`**, rota **`POST /api/v1/social/connections/callback`**, mesma permissão **`social.connections.manage`**.
+Comando ICommandBus **`CompleteOrganicAuthorizationCommand`**, rota **`POST /api/v1/social/connections/callback`**, mesma permissão **`social.connections.manage`**.
 
 ### Entrada (`CompleteOrganicAuthorizationRequest`)
 
@@ -443,7 +443,7 @@ Implementação: com `ObjectStorage:Provider=Local` (padrão), **`LocalOrganicMe
 | `Social.MediaTooLarge` | 413 | Arquivo acima do teto |
 | `Auth.Forbidden` | 403 | Sem `social.media.manage` |
 
-Comando MediatR: **`RegisterOrganicMediaCommand`** (stream não é persistido; apenas metadados e chave).
+Comando ICommandBus: **`RegisterOrganicMediaCommand`** (stream não é persistido; apenas metadados e chave).
 
 ---
 
@@ -451,7 +451,7 @@ Comando MediatR: **`RegisterOrganicMediaCommand`** (stream não é persistido; a
 
 Um perfil por workspace (`social.BrandVoiceProfiles`, índice único em `WorkspaceId`). Segunda gravação **atualiza** o mesmo registro (`Id` e `CreatedAtUtc` preservados).
 
-Comandos MediatR: **`UpsertBrandVoiceCommand`**, consulta **`GetBrandVoiceQuery`**.
+Comandos ICommandBus: **`UpsertBrandVoiceCommand`**, consulta **`GetBrandVoiceQuery`**.
 
 | Rota | Permissão | Descrição |
 | :--- | :--- | :--- |
@@ -619,7 +619,7 @@ Cada item contém `localDate`, `utcInstant`, `pillar`, `platform`, `format`. Sem
 
 ## 7.3 Legendas, copys e hashtags por rede (Subfase 3.3)
 
-Comando MediatR **`GenerateSlotCopyCommand`** (permissão `social.copilot.generate`). Consumido internamente pelo **`POST /api/v1/social/plans:generate`** (Subfase 3.4).
+Comando ICommandBus **`GenerateSlotCopyCommand`** (permissão `social.copilot.generate`). Consumido internamente pelo **`POST /api/v1/social/plans:generate`** (Subfase 3.4).
 
 ### Fluxo
 
@@ -1034,7 +1034,7 @@ Backoff puro no domínio: `OrganicPublishRateLimitPolicy.CalculateDelayMs(attemp
 
 ## 11. Frontend Blazor — conexões orgânicas (Subfase 5.1)
 
-O **`WebApp`** consome **somente** a Web API via **`ISocialPublishingClient`** / **`SocialPublishingClient`** (`AddHttpClient` em `Program.cs`). É **proibido** injetar `DbContext`, repositórios, MediatR ou referenciar `SocialPublishing.Infrastructure`.
+O **`WebApp`** consome **somente** a Web API via **`ISocialPublishingClient`** / **`SocialPublishingClient`** (`AddHttpClient` em `Program.cs`). É **proibido** injetar `DbContext`, repositórios, ICommandBus ou referenciar `SocialPublishing.Infrastructure`.
 
 ### Rotas e componentes
 
@@ -1232,7 +1232,7 @@ ADR: [0047](../adr/0047-white-label-organic-approval-portal.md).
 
 ## 11.4 Frontend Blazor — copilot (Subfase 5.4)
 
-Formulário de **Brand Voice** e diálogo **Gerar cronograma** no calendário. Toda leitura e mutação passa por **`ISocialPublishingClient`**; é **proibido** injetar `DbContext`, repositórios ou MediatR no `WebApp`.
+Formulário de **Brand Voice** e diálogo **Gerar cronograma** no calendário. Toda leitura e mutação passa por **`ISocialPublishingClient`**; é **proibido** injetar `DbContext`, repositórios ou ICommandBus no `WebApp`.
 
 ### Fluxo ponta a ponta (gestor)
 
@@ -1303,7 +1303,7 @@ Testes: **`BrandVoiceFormTests`**, **`GeneratePlanDialogTests`**, extensões em 
 
 ## 12. Detecção de tração orgânica (Subfase 6.1)
 
-Objetivo: identificar posts publicados com engajamento anômalo em relação à mediana do **mesmo workspace** na **mesma rede**, sem persistir sugestão, sem MediatR para outros módulos e sem rota HTTP nesta subfase.
+Objetivo: identificar posts publicados com engajamento anômalo em relação à mediana do **mesmo workspace** na **mesma rede**, sem persistir sugestão, sem ICommandBus para outros módulos e sem rota HTTP nesta subfase.
 
 ### Fórmula e limiares
 
@@ -1518,7 +1518,7 @@ builder.Services.AddSocialPublishingModule(builder.Configuration);
 builder.Services.AddSocialPublishingTenantPersistenceComposition();
 ```
 
-`AddSocialPublishingModule` registra MediatR, repositórios, fábrica de `SocialPublishingDbContext` e `ISocialPublishingSchemaMigrator`. `AddSocialPublishingTenantPersistenceComposition` decora `ITenantProvisioningService` (migrações **social** e **analytics**) e registra o hosted service de migração para tenants existentes.
+`AddSocialPublishingModule` registra o pipeline ICommandBus, repositórios, fábrica de `SocialPublishingDbContext` e `ISocialPublishingSchemaMigrator`. `AddSocialPublishingTenantPersistenceComposition` decora `ITenantProvisioningService` (migrações **social** e **analytics**) e registra o hosted service de migração para tenants existentes.
 
 Worker de disparo (mesmo `Program.cs`):
 

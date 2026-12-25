@@ -3,7 +3,7 @@ using Automations.Application.Pacing.Services;
 using Automations.Domain.Pacing;
 using BuildingBlocks.Domain.Automations.Pacing;
 using BuildingBlocks.Domain.Primitives;
-using MediatR;
+using BuildingBlocks.Application.Messaging;
 
 namespace Automations.Application.Pacing.Queries.ListPortfolioBudgetPacing;
 
@@ -18,12 +18,12 @@ public sealed record ListPortfolioBudgetPacingQuery(
     Guid? SquadId = null,
     int? Year = null,
     int? Month = null,
-    DateTime? AsOfDateUtc = null) : IRequest<Result<PortfolioPacingSummaryDto>>;
+    DateTime? AsOfDateUtc = null) : IQuery<PortfolioPacingSummaryDto>;
 
 /// <summary>
 /// Manipulador da consulta <see cref="ListPortfolioBudgetPacingQuery"/>.
 /// </summary>
-public sealed class ListPortfolioBudgetPacingQueryHandler : IRequestHandler<ListPortfolioBudgetPacingQuery, Result<PortfolioPacingSummaryDto>>
+public sealed class ListPortfolioBudgetPacingQueryHandler : IQueryHandler<ListPortfolioBudgetPacingQuery, PortfolioPacingSummaryDto>
 {
     private readonly IBudgetPacingDataProvider _dataProvider;
     private readonly IBudgetPacingCalculator _calculator;

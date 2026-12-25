@@ -4,11 +4,11 @@ using Analytics.Application.Creatives.Queries.GetCreativeHubOverview;
 using Analytics.Application.Creatives.Queries.GetCrossPlatformComparison;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using WebApi.Controllers.v1;
 using Xunit;
+using BuildingBlocks.Application.Messaging;
 
 namespace UnitTests.Backend.Analytics.Creatives;
 
@@ -17,7 +17,7 @@ namespace UnitTests.Backend.Analytics.Creatives;
 /// </summary>
 public sealed class CreativeHubControllerTests
 {
-    private readonly ISender _sender = Substitute.For<ISender>();
+    private readonly ICommandBus _sender = Substitute.For<ICommandBus>();
     private readonly CreativeHubController _controller;
 
     /// <summary>
@@ -45,7 +45,7 @@ public sealed class CreativeHubControllerTests
             ReplacementsSuggestedCount: 2,
             Creatives: Array.Empty<CreativeFatigueDto>());
 
-        _sender.Send(Arg.Any<GetCreativeHubOverviewQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetCreativeHubOverviewQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<CreativeHubOverviewDto>.Success(overviewDto));
 
         // Act
@@ -66,7 +66,7 @@ public sealed class CreativeHubControllerTests
     public async Task GetFatigueAnalysis_ShouldReturnBadRequest_WhenValidationFails()
     {
         // Arrange
-        _sender.Send(Arg.Any<GetCreativeFatigueAnalysisQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetCreativeFatigueAnalysisQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<CreativeFatigueDto>.Failure(Error.Validation("Workspace.InvalidId", "ID inválido.")));
 
         // Act
@@ -99,7 +99,7 @@ public sealed class CreativeHubControllerTests
             50m,
             "MetaAds foi mais eficiente");
 
-        _sender.Send(Arg.Any<GetCrossPlatformComparisonQuery>(), Arg.Any<CancellationToken>())
+        _sender.SendAsync(Arg.Any<GetCrossPlatformComparisonQuery>(), Arg.Any<CancellationToken>())
             .Returns(Result<CrossPlatformComparisonDto>.Success(comparisonDto));
 
         // Act

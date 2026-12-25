@@ -39,9 +39,9 @@ public sealed class CheckoutEndpointTests : IClassFixture<WebApplicationFactory<
             builder.ConfigureServices(services =>
             {
                 services.AddScoped<ITenantRepository>(_ => new FakeTenantRepo(tenantId));
-                services.AddScoped<IPlanRepository, FakePlanRepo>();
+                services.AddScoped<IPlanRepository>(sp => ActivatorUtilities.CreateInstance<FakePlanRepo>(sp));
                 services.AddScoped<ITenantPaymentTransactionRepository>(_ => new FakeTxRepo(txId ?? Guid.NewGuid()));
-                services.AddScoped<BuildingBlocks.Application.Persistence.IUnitOfWork, FakeUnitOfWork>();
+                services.AddScoped<BuildingBlocks.Application.Persistence.IUnitOfWork>(sp => ActivatorUtilities.CreateInstance<FakeUnitOfWork>(sp));
             });
         }).CreateClient();
     }
