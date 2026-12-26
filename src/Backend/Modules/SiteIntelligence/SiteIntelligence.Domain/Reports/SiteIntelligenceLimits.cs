@@ -59,4 +59,34 @@ public static class SiteIntelligenceLimits
     /// User-agent identificável enviado em todo request do coletor.
     /// </summary>
     public const string CrawlUserAgent = "AdMetricsProSiteAudit";
+
+    /// <summary>
+    /// Teto recomendado de caracteres do title.
+    /// </summary>
+    public const int MaxTitleLength = 60;
+
+    /// <summary>
+    /// Teto recomendado de caracteres da meta description.
+    /// </summary>
+    public const int MaxMetaDescriptionLength = 160;
+
+    /// <summary>
+    /// Mínimo padrão de caracteres visíveis na página de oferta.
+    /// </summary>
+    public const int DefaultMinVisibleTextChars = 300;
+
+    /// <summary>
+    /// Limiar de LCP, em milissegundos, acima do qual a métrica é pobre.
+    /// </summary>
+    public const double PoorLcpMilliseconds = 4000;
+
+    /// <summary>
+    /// Limiar de INP, em milissegundos, acima do qual a métrica é pobre.
+    /// </summary>
+    public const double PoorInpMilliseconds = 500;
+
+    /// <summary>
+    /// Limiar de CLS acima do qual a métrica é pobre.
+    /// </summary>
+    public const double PoorCls = 0.25;
 }

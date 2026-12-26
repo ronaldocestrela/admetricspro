@@ -72,4 +72,10 @@ public static class SiteIntelligenceErrors
     /// </summary>
     public static Error SeedUrlInvalid { get; } =
         Error.Validation("Site.SeedUrlInvalid", "A URL semente do crawl deve ser absoluta e https.");
+
+    /// <summary>
+    /// Falha estável quando o PageSpeed não está configurado ou o provedor não devolve métricas.
+    /// </summary>
+    public static Error PageSpeedUnavailable { get; } =
+        Error.Failure("Site.PageSpeedUnavailable", "A medição de velocidade não está disponível.");
 }

@@ -1,5 +1,5 @@
 using FluentAssertions;
-using SiteIntelligence.Infrastructure.Crawl;
+using SiteIntelligence.Application.Crawl;
 
 namespace UnitTests.Backend.SiteIntelligence.Infrastructure;
 

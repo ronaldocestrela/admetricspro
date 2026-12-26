@@ -6,7 +6,7 @@ O bounded context **SiteIntelligence** é o dono dos relatórios de SEO e de GEO
 
 Os agentes deste módulo produzem relatório e estratégia de correção. Eles não alteram o site, não publicam post e não criam campanha. A aprovação é da agência.
 
-A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. Regras `Seo.*`, síntese, PDF e tela entram nas subfases seguintes. A corrida `Seo` continua no stub da 1.3 até a 2.3.
+A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. A subfase 2.2 entrega as regras determinísticas `Seo.*` e o avaliador sobre o snapshot. Síntese, PDF e tela entram nas subfases seguintes. A corrida `Seo` continua no stub da 1.3 até a 2.3.
 
 Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md)):
 
@@ -16,11 +16,11 @@ Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-
 - `SiteIntelligence.Infrastructure` referencia `SiteIntelligence.Application` e `BuildingBlocks.Infrastructure`.
 - `WebApi` referencia Application e Infrastructure e chama `AddSiteIntelligenceModule` uma vez. `WebApp` e `BackofficeApp` não referenciam `SiteIntelligence.Infrastructure`. Nesta subfase o `WebApp` ainda não referencia Application.
 
-`AddSiteIntelligenceModule` registra o pipeline in-process (`AddMessaging`) do assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteReportStore`, o `ISiteIntelligenceUnitOfWork`, o `ISiteIntelligenceSchemaMigrator` e o cliente HTTP `ISiteCrawler` (`HttpSiteCrawler`). Não registra hosted service nem cliente de modelo. O host inclui o assembly de Application na descoberta Wolverine. O host aplica a migração `siteintel` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. `SiteIntelligence.*` não referencia `Agents.*`.
+`AddSiteIntelligenceModule` registra o pipeline in-process (`AddMessaging`) do assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteReportStore`, o `ISiteIntelligenceUnitOfWork`, o `ISiteIntelligenceSchemaMigrator`, o cliente HTTP `ISiteCrawler` (`HttpSiteCrawler`), o extrator `IHtmlPageExtractor` (`AngleSharpHtmlPageExtractor`), o avaliador `ISeoFindingEvaluator` e o cliente `IPageSpeedClient` (`HttpPageSpeedClient`, seção `PageSpeed`). Não registra hosted service nem cliente de modelo. O host inclui o assembly de Application na descoberta Wolverine. O host aplica a migração `siteintel` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. `SiteIntelligence.*` não referencia `Agents.*`.
 
 ## 2. Catálogo de erros de negócio
 
-Códigos estáveis do módulo. As fábricas da subfase 1.2 emitem `Site.WorkspaceRequired`, `Site.FindingInvalid` e `Site.ReportInvalid`. A subfase 1.3 também emite `Site.ReportInvalid` para `RunId` vazio ou transição de status inválida, e `Site.ReportNotFound` quando o descarte não encontra o relatório da corrida. O migrador emite `Site.ConnectionStringRequired` e `Site.MigrationFailed`. A subfase 2.1 emite `Site.UrlUnreachable`, `Site.SeedUrlInvalid`, `Site.RobotsDisallow`, `Site.HttpError` e o aviso `Site.CrawlLimitExceeded`. `Site.SummaryUnavailable` entra na Fase 3.
+Códigos estáveis do módulo. As fábricas da subfase 1.2 emitem `Site.WorkspaceRequired`, `Site.FindingInvalid` e `Site.ReportInvalid`. A subfase 1.3 também emite `Site.ReportInvalid` para `RunId` vazio ou transição de status inválida, e `Site.ReportNotFound` quando o descarte não encontra o relatório da corrida. O migrador emite `Site.ConnectionStringRequired` e `Site.MigrationFailed`. A subfase 2.1 emite `Site.UrlUnreachable`, `Site.SeedUrlInvalid`, `Site.RobotsDisallow`, `Site.HttpError` e o aviso `Site.CrawlLimitExceeded`. A subfase 2.2 emite `Site.PageSpeedUnavailable` quando o adaptador PageSpeed falha; o avaliador converte essa falha em seção `NotMeasured`. `Site.SummaryUnavailable` entra na Fase 3.
 
 | Código | Quando |
 | :--- | :--- |
@@ -32,6 +32,7 @@ Códigos estáveis do módulo. As fábricas da subfase 1.2 emitem `Site.Workspac
 | `Site.CrawlLimitExceeded` | Aviso no snapshot. O coletor para no teto de 25 páginas HTML e segue, sem falhar a corrida. |
 | `Site.RobotsDisallow` | `robots.txt` proíbe o user-agent do coletor na URL. A URL é pulada e vira achado. |
 | `Site.HttpError` | URL coletada devolveu 4xx ou 5xx, ou uma URL do sitemap não respondeu. Vira achado; não lança. |
+| `Site.PageSpeedUnavailable` | PageSpeed sem chave, HTTP de erro ou JSON sem métricas. O avaliador marca a seção de velocidade `NotMeasured` e segue. |
 | `Site.SummaryUnavailable` | Aviso. Achados determinísticos permanecem quando a síntese falha. |
 | `Site.ReportNotFound` | Relatório inexistente no workspace, ou corrida sem relatório no descarte. |
 | `Site.ConnectionStringRequired` | Migrador chamado sem connection string. |
@@ -222,7 +223,7 @@ Defaults em `SiteIntelligenceLimits` e sobrescrevíveis pela seção `SiteCrawl`
 | Campo | Conteúdo |
 | :--- | :--- |
 | `SeedUrl` | URL semente. |
-| `Pages` | Páginas HTML: URL final, status, Content-Type, corpo truncado. |
+| `Pages` | Páginas HTML: URL final, status, Content-Type, corpo truncado e `X-Robots-Tag` quando o header veio na resposta. |
 | `RobotsTxt` | Corpo de robots.txt quando HTTP 2xx. |
 | `SitemapXml` | Corpo de sitemap.xml quando HTTP 2xx. |
 | `Findings` | Achados de coleta (`Site.RobotsDisallow`, `Site.HttpError`, `Site.CrawlLimitExceeded`). |
@@ -244,6 +245,7 @@ Exemplo de snapshot após crawl da home e de uma URL do sitemap:
       "statusCode": 200,
       "contentType": "text/html",
       "isHtml": true,
+      "xRobotsTag": null,
       "body": "<html><body>oferta</body></html>"
     },
     {
@@ -251,6 +253,7 @@ Exemplo de snapshot após crawl da home e de uma URL do sitemap:
       "statusCode": 200,
       "contentType": "text/html",
       "isHtml": true,
+      "xRobotsTag": null,
       "body": "<html><body>sobre</body></html>"
     }
   ],
@@ -258,11 +261,90 @@ Exemplo de snapshot após crawl da home e de uma URL do sitemap:
 }
 ```
 
-O snapshot permanece em memória nesta subfase. Persistência para reuso GEO entra na Fase 4. As regras `Seo.*` (title, canonical, schema) entram na 2.2.
+O snapshot permanece em memória nesta subfase. Persistência para reuso GEO entra na Fase 4.
 
-## 7. Fora de escopo desta subfase
+## 7. Regras de achado SEO (Subfase 2.2)
 
-- Regras de achado `Seo.*`, PageSpeed, síntese, PDF, rotas HTTP e tela Blazor: subfases 2.2 a 4.
+`ISeoFindingEvaluator.EvaluateAsync` recebe o snapshot da 2.1 e um `SeoRuleContext`. Extrai cada página HTML com `IHtmlPageExtractor`, aplica as regras puras e, se houver chave PageSpeed, mede a home. Devolve `Result<SeoEvaluationResult>` com os achados de coleta já presentes no snapshot mais os achados `Seo.*`, e a seção `Speed`.
+
+A página de oferta é a URL semente: o dossiê só declara `SiteUrl`. O nome do workspace é opcional; sem ele a regra de JSON-LD `Organization`/`LocalBusiness` não dispara. O host injeta `Workspace.Name` na 2.3. SiteIntelligence continua sem ler Agents nem Tenants.
+
+O parser HTML (`AngleSharpHtmlPageExtractor`) fica só na Infrastructure. Os parsers puros de `robots.txt` e `sitemap.xml` vivem na Application para as regras lerem o snapshot sem referenciar Infrastructure. Evidência cita o observado e respeita o teto de 500 caracteres. HTML bruto não entra no achado.
+
+Páginas com status fora de 2xx ou Content-Type que não é HTML não passam pelas regras de title, h1, canonical, schema e mídia. Link interno quebrado só é acusado quando o status 4xx/5xx daquele href já foi coletado (página do snapshot ou `Site.HttpError`). Href fora da amostra não gera fetch novo.
+
+### 7.1 Contexto e tetos
+
+| Campo / teto | Padrão |
+| :--- | :--- |
+| `OfferPageUrl` | URL semente |
+| `WorkspaceName` | nulo |
+| `MinVisibleTextChars` | 300 |
+| Title | 60 caracteres |
+| Meta description | 160 caracteres |
+| LCP pobre | acima de 4000 ms |
+| INP pobre | acima de 500 ms |
+| CLS pobre | acima de 0,25 |
+
+### 7.2 Catálogo `Seo.*`
+
+| Código | Severidade | Quando |
+| :--- | :--- | :--- |
+| `Seo.OfferNoIndex` | High | `noindex` em meta robots, googlebot ou `X-Robots-Tag` na página de oferta. |
+| `Seo.CanonicalMissing` | Medium | Página HTML 2xx sem `link rel=canonical`. |
+| `Seo.CanonicalOffHost` | High | Canonical aponta para outro host. |
+| `Seo.RobotsBlocksRoot` | Critical | `robots.txt` bloqueia `/` para `*` ou para `AdMetricsProSiteAudit`. |
+| `Seo.TitleMissing` | High | Title ausente. |
+| `Seo.TitleDuplicate` | Medium | O mesmo title aparece em duas ou mais páginas da amostra. |
+| `Seo.TitleTooLong` | Low | Title acima de 60 caracteres. |
+| `Seo.MetaDescriptionMissing` | Medium | Meta description ausente. |
+| `Seo.MetaDescriptionDuplicate` | Medium | A mesma description aparece em duas ou mais páginas. |
+| `Seo.MetaDescriptionTooLong` | Low | Description acima de 160 caracteres. |
+| `Seo.H1Missing` | High | Página sem h1. |
+| `Seo.H1Multiple` | Medium | Mais de um h1. |
+| `Seo.ImageAltMissing` | Medium | `<img>` sem atributo `alt`. `alt=""` conta como presente. |
+| `Seo.InternalLinkBroken` | High | Href do mesmo host cujo status coletado é 4xx/5xx. |
+| `Seo.OfferTextTooShort` | High | Página de oferta com menos caracteres visíveis que o mínimo. |
+| `Seo.JsonLdMissingOnHome` | Medium | Home sem JSON-LD. |
+| `Seo.OrganizationNameMismatch` | Medium | `Organization` ou `LocalBusiness` com `name` diferente do workspace, quando o nome foi informado. |
+| `Seo.FaqWithoutSchema` | Medium | FAQ visível (texto “FAQ” / “perguntas frequentes” ou bloco com id/class `faq`) sem `@type` `FAQPage`. |
+| `Seo.SitemapMissing` | Medium | `SitemapXml` nulo no snapshot. |
+| `Seo.SitemapOffHost` | Medium | `<loc>` de outro host. A URL estrangeira não é baixada. |
+| `Seo.SitemapUrlHttpError` | High | URL do sitemap na amostra com 4xx/5xx coletado. |
+| `Seo.LcpPoor` | High | LCP acima de 4 s. |
+| `Seo.InpPoor` | High | INP acima de 500 ms. |
+| `Seo.ClsPoor` | High | CLS acima de 0,25. |
+
+### 7.3 Velocidade
+
+Seção `PageSpeed`. Sem `PageSpeed:ApiKey`, `Speed.Status` é `NotMeasured` com motivo `MissingApiKey` e o cliente não abre rede. Com chave, o adaptador chama PageSpeed Insights v5 (`strategy=mobile`, `category=performance`) e mapeia `LARGEST_CONTENTFUL_PAINT_MS`, `INTERACTION_TO_NEXT_PAINT` e `CUMULATIVE_LAYOUT_SHIFT_SCORE`. Percentil de CLS acima de 1 é tratado como centésimos (30 → 0,30). Falha do provedor marca `NotMeasured` / `ProviderFailed` e não falha a avaliação. A chave não entra em evidência, log nem payload.
+
+### 7.4 JSON de exemplo
+
+```json
+{
+  "findings": [
+    {
+      "code": "Seo.TitleMissing",
+      "severity": "High",
+      "url": "https://cliente.example/",
+      "evidence": "A página não declara a tag title.",
+      "recommendation": "Incluir um title único com até 60 caracteres."
+    }
+  ],
+  "speed": {
+    "status": "NotMeasured",
+    "reason": "MissingApiKey",
+    "metrics": null
+  }
+}
+```
+
+A corrida `Seo` ainda não chama este avaliador. Isso entra na 2.3 com `BuildSeoReportCommand`.
+
+## 8. Fora de escopo desta subfase
+
 - `BuildSeoReportCommand` e crawl dentro da corrida: subfase 2.3.
+- Síntese, PDF, rotas HTTP e tela Blazor: fases 3 e 4.
 - Estrategista digital, vigência e handoff: fases 5 e 6, no módulo Agents.
 - Correção do HTML do cliente, injeção de `llms.txt`, crawl autenticado e raspagem de buscador.

@@ -1,5 +1,5 @@
 using FluentAssertions;
-using SiteIntelligence.Infrastructure.Crawl;
+using SiteIntelligence.Application.Crawl;
 
 namespace UnitTests.Backend.SiteIntelligence.Infrastructure;
 
@@ -61,6 +61,25 @@ public sealed class SitemapXmlParserTests
         var urls = SitemapXmlParser.ParseSameHost("<not-xml", "cliente.example", 25);
 
         urls.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// loc de outro host é listado sem entrar na amostra do mesmo host.
+    /// </summary>
+    [Fact]
+    public void ParseOffHost_QuandoHaOutroHost_DeveDevolverUrlEstrangeira()
+    {
+        const string xml = """
+            <urlset>
+              <url><loc>https://cliente.example/oferta</loc></url>
+              <url><loc>https://outro.example/externo</loc></url>
+            </urlset>
+            """;
+
+        var urls = SitemapXmlParser.ParseOffHost(xml, "cliente.example");
+
+        urls.Should().ContainSingle();
+        urls[0].Host.Should().Be("outro.example");
     }
 
     /// <summary>

@@ -372,6 +372,12 @@ public sealed class HttpSiteCrawler : ISiteCrawler
                 body = await ReadBodyAsync(response, timeoutCts.Token);
             }
 
+            string? xRobotsTag = null;
+            if (response.Headers.TryGetValues("X-Robots-Tag", out var robotsValues))
+            {
+                xRobotsTag = string.Join(", ", robotsValues);
+            }
+
             return new FetchOutcome(
                 Succeeded: true,
                 FinalUri: uri,
@@ -379,7 +385,8 @@ public sealed class HttpSiteCrawler : ISiteCrawler
                 ContentType: contentType,
                 Body: body,
                 IsHtml: isHtml,
-                RedirectLocation: redirect);
+                RedirectLocation: redirect,
+                XRobotsTag: xRobotsTag);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -475,7 +482,8 @@ public sealed class HttpSiteCrawler : ISiteCrawler
             fetch.StatusCode,
             fetch.ContentType,
             fetch.Body,
-            fetch.IsHtml));
+            fetch.IsHtml,
+            fetch.XRobotsTag));
     }
 
     private static bool IsHtmlContentType(string? contentType) =>
@@ -521,7 +529,8 @@ public sealed class HttpSiteCrawler : ISiteCrawler
         string? ContentType,
         string? Body,
         bool IsHtml,
-        Uri? RedirectLocation)
+        Uri? RedirectLocation,
+        string? XRobotsTag = null)
     {
         public static FetchOutcome Failed() => new(false, null, 0, null, null, false, null);
     }

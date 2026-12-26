@@ -1,4 +1,4 @@
-namespace SiteIntelligence.Infrastructure.Crawl;
+namespace SiteIntelligence.Application.Crawl;
 
 /// <summary>
 /// Parser puro de robots.txt. Sem rede. Grupo do user-agent prevalece sobre o asterisco.
