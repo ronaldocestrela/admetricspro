@@ -1,7 +1,11 @@
 using System.Reflection;
 using BuildingBlocks.Application.DependencyInjection;
+using BuildingBlocks.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using SiteIntelligence.Application.Abstractions;
+using SiteIntelligence.Infrastructure.Persistence;
+using SiteIntelligence.Infrastructure.Persistence.Repositories;
 
 namespace SiteIntelligence.Infrastructure.DependencyInjection;
 
@@ -11,8 +15,7 @@ namespace SiteIntelligence.Infrastructure.DependencyInjection;
 public static class SiteIntelligenceModuleServiceExtensions
 {
     /// <summary>
-    /// Registra o pipeline in-process do assembly SiteIntelligence.Application.
-    /// Persistência, crawl e síntese entram nas subfases seguintes.
+    /// Registra o pipeline in-process, a persistência do schema siteintel e o migrador do módulo.
     /// </summary>
     /// <param name="services">Coleção de serviços da aplicação.</param>
     /// <param name="configuration">Configuração da aplicação, reservada para opções futuras do módulo.</param>
@@ -23,6 +26,14 @@ public static class SiteIntelligenceModuleServiceExtensions
         ArgumentNullException.ThrowIfNull(configuration);
 
         services.AddMessaging(Assembly.Load(new AssemblyName("SiteIntelligence.Application")));
+
+        services.AddScoped<SiteIntelligenceDbContextFactory>();
+        services.AddScoped<ITenantDbContextFactory<SiteIntelligenceDbContext>>(sp =>
+            sp.GetRequiredService<SiteIntelligenceDbContextFactory>());
+        services.AddScoped<SiteIntelligenceDbContextAccessor>();
+        services.AddScoped<ISiteReportRepository, SiteReportRepository>();
+        services.AddScoped<ISiteIntelligenceUnitOfWork, SiteIntelligenceUnitOfWork>();
+        services.AddScoped<ISiteIntelligenceSchemaMigrator, SiteIntelligenceSchemaMigrator>();
 
         return services;
     }

@@ -4,12 +4,13 @@ using BuildingBlocks.Domain.Primitives;
 using Master.Application.Services;
 using Master.Domain.Tenants;
 using Master.Infrastructure.Services;
+using SiteIntelligence.Application.Abstractions;
 using SocialPublishing.Application.Abstractions;
 
 namespace WebApi.Infrastructure;
 
 /// <summary>
-/// Decorator de provisionamento que aplica migrações dos schemas social, analytics e agents após o pipeline operacional do Master.
+/// Decorator de provisionamento que aplica migrações dos schemas social, analytics, agents e siteintel após o pipeline operacional do Master.
 /// </summary>
 public sealed class SocialPublishingTenantProvisioningDecorator : ITenantProvisioningService
 {
@@ -17,6 +18,7 @@ public sealed class SocialPublishingTenantProvisioningDecorator : ITenantProvisi
     private readonly ISocialPublishingSchemaMigrator _schemaMigrator;
     private readonly IAnalyticsSchemaMigrator _analyticsSchemaMigrator;
     private readonly IAgentsSchemaMigrator _agentsSchemaMigrator;
+    private readonly ISiteIntelligenceSchemaMigrator _siteIntelligenceSchemaMigrator;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="SocialPublishingTenantProvisioningDecorator"/>.
@@ -25,16 +27,20 @@ public sealed class SocialPublishingTenantProvisioningDecorator : ITenantProvisi
     /// <param name="schemaMigrator">Migrador do schema social.</param>
     /// <param name="analyticsSchemaMigrator">Migrador do schema analytics.</param>
     /// <param name="agentsSchemaMigrator">Migrador do schema agents.</param>
+    /// <param name="siteIntelligenceSchemaMigrator">Migrador do schema siteintel.</param>
     public SocialPublishingTenantProvisioningDecorator(
         TenantProvisioningService inner,
         ISocialPublishingSchemaMigrator schemaMigrator,
         IAnalyticsSchemaMigrator analyticsSchemaMigrator,
-        IAgentsSchemaMigrator agentsSchemaMigrator)
+        IAgentsSchemaMigrator agentsSchemaMigrator,
+        ISiteIntelligenceSchemaMigrator siteIntelligenceSchemaMigrator)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _schemaMigrator = schemaMigrator ?? throw new ArgumentNullException(nameof(schemaMigrator));
         _analyticsSchemaMigrator = analyticsSchemaMigrator ?? throw new ArgumentNullException(nameof(analyticsSchemaMigrator));
         _agentsSchemaMigrator = agentsSchemaMigrator ?? throw new ArgumentNullException(nameof(agentsSchemaMigrator));
+        _siteIntelligenceSchemaMigrator = siteIntelligenceSchemaMigrator
+            ?? throw new ArgumentNullException(nameof(siteIntelligenceSchemaMigrator));
     }
 
     /// <inheritdoc />
@@ -64,6 +70,14 @@ public sealed class SocialPublishingTenantProvisioningDecorator : ITenantProvisi
         if (agentsMigrationResult.IsFailure)
         {
             return Result<TenantId>.Failure(agentsMigrationResult.Error);
+        }
+
+        var siteIntelligenceMigrationResult = await _siteIntelligenceSchemaMigrator.ApplyForTenantAsync(
+            result.Value.Value,
+            cancellationToken);
+        if (siteIntelligenceMigrationResult.IsFailure)
+        {
+            return Result<TenantId>.Failure(siteIntelligenceMigrationResult.Error);
         }
 
         return result;

@@ -12,7 +12,7 @@ namespace WebApi.Extensions;
 public static class SocialPublishingCompositionExtensions
 {
 /// <summary>
-/// Substitui o registro de <see cref="ITenantProvisioningService"/> por um decorator que aplica migrações sociais, de analytics e de agents.
+/// Substitui o registro de <see cref="ITenantProvisioningService"/> por um decorator que aplica migrações sociais, de analytics, de agents e de siteintel.
 /// </summary>
     /// <param name="services">Coleção de serviços.</param>
     /// <param name="registerTenantMigrationWorker">Quando <see langword="true"/>, registra o hosted service de migração.</param>

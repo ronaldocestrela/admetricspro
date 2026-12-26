@@ -22,9 +22,9 @@ O número 0056 já registra o mediador Wolverine. Este ADR usa o próximo númer
    - `Application`: `Domain`, `Contracts` e `BuildingBlocks.Application`; sem `SiteIntelligence.Infrastructure`, `WebApi`, `Agents.*`, `SocialPublishing.*`, `Integrations.*`, `Analytics.*`, `Tenants.*` ou qualquer `*.Infrastructure`. Dossiê, Brand Voice e status da corrida entram depois, montados na raiz `WebApi`.
    - `Infrastructure`: `Application` e `BuildingBlocks.Infrastructure`. Sem AWSSDK; PDF futuro usa `IReportPdfStore` / `IObjectStore`.
 
-3. **Composição:** `AddSiteIntelligenceModule(IServiceCollection, IConfiguration)` registra `AddMessaging` no assembly `SiteIntelligence.Application`. Uma única chamada em `Program.cs`. Nesta subfase não há DbContext, repositório, crawler nem cliente de modelo. O handler HTTP futuro não publica no broker antes de `CommitAsync`.
+3. **Composição:** `AddSiteIntelligenceModule(IServiceCollection, IConfiguration)` registra `AddMessaging` no assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteIntelligenceUnitOfWork` e o `ISiteIntelligenceSchemaMigrator`. Uma única chamada em `Program.cs`. Ainda não há crawler nem cliente de modelo. O handler HTTP futuro não publica no broker antes de `CommitAsync`.
 
-4. **Persistência (reservada à subfase 1.2):** dados do módulo no SQL Server do tenant, com histórico exclusivo `siteintel.__EFMigrationsHistory` e schema `siteintel`. O host aplicará a migração; Master não referenciará repositório de SiteIntelligence.
+4. **Persistência:** dados do módulo no SQL Server do tenant, schema `siteintel`, tabelas `SiteReports` e `SiteFindings`, histórico exclusivo `siteintel.__EFMigrationsHistory`. O host aplica `MigrateAsync` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. Isolamento por database-per-tenant.
 
 5. **Orquestração com Agents:** SiteIntelligence não referencia Agents. Completar uma corrida `Seo` ou `Geo` será coordenado pelo host: comando de SiteIntelligence e, com `Result` de sucesso, comando de Agents na mesma operação de aplicação. Relatório e proposta não compartilham `DbContext`.
 
@@ -42,6 +42,6 @@ O número 0056 já registra o mediador Wolverine. Este ADR usa o próximo númer
 ### Negativas / mitigações
 
 - Mais um contexto no banco do tenant a partir da subfase 1.2.
-  - *Mitigação:* o host aplicará `MigrateAsync` no provisionamento e no startup, no mesmo desenho de Agents e SocialPublishing.
+  - *Mitigação:* o host aplica `MigrateAsync` no provisionamento e no startup, no mesmo desenho de Agents e SocialPublishing.
 - O host precisa montar o dossiê e coordenar relatório com proposta.
   - *Mitigação:* a orquestração fica na raiz de composição; SiteIntelligence não abre o `DbContext` alheio.

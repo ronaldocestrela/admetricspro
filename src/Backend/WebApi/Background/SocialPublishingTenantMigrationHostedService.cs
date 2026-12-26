@@ -2,13 +2,14 @@ using Agents.Application.Abstractions;
 using Analytics.Application.Abstractions;
 using Master.Application.Abstractions;
 using Master.Application.Tenants.Queries.GetTenants;
+using SiteIntelligence.Application.Abstractions;
 using SocialPublishing.Application.Abstractions;
 using BuildingBlocks.Application.Messaging;
 
 namespace WebApi.Background;
 
 /// <summary>
-/// Aplica migrações pendentes dos schemas social, analytics e agents em todos os tenants ativos no startup do host.
+/// Aplica migrações pendentes dos schemas social, analytics, agents e siteintel em todos os tenants ativos no startup do host.
 /// </summary>
 public sealed class SocialPublishingTenantMigrationHostedService : IHostedService
 {
@@ -49,7 +50,7 @@ public sealed class SocialPublishingTenantMigrationHostedService : IHostedServic
             return;
         }
 
-        _logger.LogInformation("Iniciando migrações operacionais, sociais, analytics e agents para tenants ativos...");
+        _logger.LogInformation("Iniciando migrações operacionais, sociais, analytics, agents e siteintel para tenants ativos...");
 
         using var scope = _serviceProvider.CreateScope();
         var sender = scope.ServiceProvider.GetRequiredService<ICommandBus>();
@@ -57,6 +58,7 @@ public sealed class SocialPublishingTenantMigrationHostedService : IHostedServic
         var migrator = scope.ServiceProvider.GetRequiredService<ISocialPublishingSchemaMigrator>();
         var analyticsMigrator = scope.ServiceProvider.GetRequiredService<IAnalyticsSchemaMigrator>();
         var agentsMigrator = scope.ServiceProvider.GetRequiredService<IAgentsSchemaMigrator>();
+        var siteIntelligenceMigrator = scope.ServiceProvider.GetRequiredService<ISiteIntelligenceSchemaMigrator>();
 
         var tenantsResult = await sender.SendAsync(new GetTenantsQuery(), cancellationToken);
         if (tenantsResult.IsFailure)
@@ -117,9 +119,23 @@ public sealed class SocialPublishingTenantMigrationHostedService : IHostedServic
                 throw new InvalidOperationException(
                     $"Migração agents falhou para tenant {tenant.Id}: {agentsMigrationResult.Error.Description}");
             }
+
+            var siteIntelligenceMigrationResult = await siteIntelligenceMigrator.ApplyForTenantAsync(
+                tenant.Id,
+                cancellationToken);
+            if (siteIntelligenceMigrationResult.IsFailure)
+            {
+                _logger.LogError(
+                    "Migração siteintel falhou para tenant {TenantId}: {Code} - {Message}",
+                    tenant.Id,
+                    siteIntelligenceMigrationResult.Error.Code,
+                    siteIntelligenceMigrationResult.Error.Description);
+                throw new InvalidOperationException(
+                    $"Migração siteintel falhou para tenant {tenant.Id}: {siteIntelligenceMigrationResult.Error.Description}");
+            }
         }
 
-        _logger.LogInformation("Migrações dos schemas social, analytics e agents concluídas para tenants elegíveis.");
+        _logger.LogInformation("Migrações dos schemas social, analytics, agents e siteintel concluídas para tenants elegíveis.");
     }
 
     /// <inheritdoc />

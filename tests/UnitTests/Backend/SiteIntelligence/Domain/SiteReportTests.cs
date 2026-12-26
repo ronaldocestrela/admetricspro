@@ -1,0 +1,120 @@
+using BuildingBlocks.Domain.Primitives;
+using FluentAssertions;
+using SiteIntelligence.Domain;
+using SiteIntelligence.Domain.Reports;
+
+namespace UnitTests.Backend.SiteIntelligence.Domain;
+
+/// <summary>
+/// Testes unitários da fábrica de <see cref="SiteReport"/>.
+/// </summary>
+public sealed class SiteReportTests
+{
+    private static readonly Guid WorkspaceId = Guid.Parse("7c9e6679-7425-40de-944b-e07fc1f90ae7");
+
+    /// <summary>
+    /// Valida que um relatório limpo, sem achado, é válido quando o crawl rodou em pelo menos uma página.
+    /// </summary>
+    [Theory]
+    [InlineData(SiteReportKind.Seo)]
+    [InlineData(SiteReportKind.Geo)]
+    public void Create_SemAchadoAposCrawl_DeveSerValido(SiteReportKind kind)
+    {
+        var result = SiteReport.Create(WorkspaceId, kind, pagesCrawled: 1, crawlRan: true, findings: []);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Id.Should().NotBe(Guid.Empty);
+        result.Value.WorkspaceId.Should().Be(WorkspaceId);
+        result.Value.Kind.Should().Be(kind);
+        result.Value.PagesCrawled.Should().Be(1);
+        result.Value.CrawlRan.Should().BeTrue();
+        result.Value.Findings.Should().BeEmpty();
+        result.Value.CreatedAtUtc.Kind.Should().Be(DateTimeKind.Utc);
+    }
+
+    /// <summary>
+    /// Valida que um relatório ainda sem coleta aceita zero páginas e lista vazia.
+    /// </summary>
+    [Fact]
+    public void Create_SemCrawl_DeveAceitarZeroPaginas()
+    {
+        var result = SiteReport.Create(WorkspaceId, SiteReportKind.Seo, pagesCrawled: 0, crawlRan: false, findings: []);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.CrawlRan.Should().BeFalse();
+        result.Value.PagesCrawled.Should().Be(0);
+        result.Value.Findings.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Valida que o relatório guarda os achados informados.
+    /// </summary>
+    [Fact]
+    public void Create_ComAchado_DeveGuardarColecao()
+    {
+        var finding = SiteFinding.Create(
+            "Seo.TitleMissing",
+            SiteFindingSeverity.High,
+            "https://cliente.example/",
+            "A home não declara a tag title.",
+            "Incluir um title único com até 60 caracteres.").Value;
+
+        var result = SiteReport.Create(WorkspaceId, SiteReportKind.Seo, pagesCrawled: 3, crawlRan: true, findings: [finding]);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Findings.Should().ContainSingle(item => item.Id == finding.Id);
+        result.Value.Findings[0].Code.Should().Be("Seo.TitleMissing");
+    }
+
+    /// <summary>
+    /// Valida que workspace vazio falha na fábrica.
+    /// </summary>
+    [Fact]
+    public void Create_ComWorkspaceVazio_DeveRetornarWorkspaceRequired()
+    {
+        var result = SiteReport.Create(Guid.Empty, SiteReportKind.Seo, pagesCrawled: 1, crawlRan: true, findings: []);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SiteIntelligenceErrors.WorkspaceRequired.Code);
+        result.Error.Type.Should().Be(ErrorType.Validation);
+    }
+
+    /// <summary>
+    /// Valida que kind fora de Seo e Geo falha na fábrica.
+    /// </summary>
+    [Fact]
+    public void Create_ComKindDesconhecido_DeveRetornarReportInvalid()
+    {
+        var result = SiteReport.Create(WorkspaceId, (SiteReportKind)99, pagesCrawled: 1, crawlRan: true, findings: []);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SiteIntelligenceErrors.ReportInvalid.Code);
+        result.Error.Type.Should().Be(ErrorType.Validation);
+    }
+
+    /// <summary>
+    /// Valida que crawl concluído exige pelo menos uma página.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Create_ComCrawlEPaginasInsuficientes_DeveRetornarReportInvalid(int pagesCrawled)
+    {
+        var result = SiteReport.Create(WorkspaceId, SiteReportKind.Geo, pagesCrawled, crawlRan: true, findings: []);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SiteIntelligenceErrors.ReportInvalid.Code);
+    }
+
+    /// <summary>
+    /// Valida que páginas negativas falham mesmo sem crawl.
+    /// </summary>
+    [Fact]
+    public void Create_ComPaginasNegativasSemCrawl_DeveRetornarReportInvalid()
+    {
+        var result = SiteReport.Create(WorkspaceId, SiteReportKind.Seo, pagesCrawled: -1, crawlRan: false, findings: []);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SiteIntelligenceErrors.ReportInvalid.Code);
+    }
+}
