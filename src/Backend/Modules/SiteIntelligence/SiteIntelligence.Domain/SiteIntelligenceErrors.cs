@@ -42,4 +42,34 @@ public static class SiteIntelligenceErrors
     /// </summary>
     public static Error MigrationFailed { get; } =
         Error.Failure("Site.MigrationFailed", "Falha ao aplicar migrações do schema siteintel no banco do tenant.");
+
+    /// <summary>
+    /// Erro quando o host da semente não respondeu dentro do teto.
+    /// </summary>
+    public static Error UrlUnreachable { get; } =
+        Error.Failure("Site.UrlUnreachable", "O host do site não respondeu dentro do teto.");
+
+    /// <summary>
+    /// Aviso quando o coletor atingiu o teto interno de páginas e seguiu com a amostra.
+    /// </summary>
+    public static Error CrawlLimitExceeded { get; } =
+        Error.Validation("Site.CrawlLimitExceeded", "O coletor atingiu o teto de páginas e interrompeu a amostra.");
+
+    /// <summary>
+    /// Achado quando robots.txt proíbe o user-agent do coletor na URL.
+    /// </summary>
+    public static Error RobotsDisallow { get; } =
+        Error.Validation("Site.RobotsDisallow", "O robots.txt proíbe o coletor nesta URL.");
+
+    /// <summary>
+    /// Achado quando uma URL coletada devolveu status 4xx ou 5xx.
+    /// </summary>
+    public static Error HttpError { get; } =
+        Error.Failure("Site.HttpError", "A URL coletada devolveu status de erro HTTP.");
+
+    /// <summary>
+    /// Erro quando a URL semente não é absoluta https, salvo loopback liberado em teste.
+    /// </summary>
+    public static Error SeedUrlInvalid { get; } =
+        Error.Validation("Site.SeedUrlInvalid", "A URL semente do crawl deve ser absoluta e https.");
 }

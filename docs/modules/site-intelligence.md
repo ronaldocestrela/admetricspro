@@ -6,7 +6,7 @@ O bounded context **SiteIntelligence** é o dono dos relatórios de SEO e de GEO
 
 Os agentes deste módulo produzem relatório e estratégia de correção. Eles não alteram o site, não publicam post e não criam campanha. A aprovação é da agência.
 
-A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. Crawl, síntese, PDF e tela entram nas subfases seguintes.
+A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. Regras `Seo.*`, síntese, PDF e tela entram nas subfases seguintes. A corrida `Seo` continua no stub da 1.3 até a 2.3.
 
 Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md)):
 
@@ -16,20 +16,22 @@ Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-
 - `SiteIntelligence.Infrastructure` referencia `SiteIntelligence.Application` e `BuildingBlocks.Infrastructure`.
 - `WebApi` referencia Application e Infrastructure e chama `AddSiteIntelligenceModule` uma vez. `WebApp` e `BackofficeApp` não referenciam `SiteIntelligence.Infrastructure`. Nesta subfase o `WebApp` ainda não referencia Application.
 
-`AddSiteIntelligenceModule` registra o pipeline in-process (`AddMessaging`) do assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteReportStore`, o `ISiteIntelligenceUnitOfWork` e o `ISiteIntelligenceSchemaMigrator`. Não registra hosted service, crawler nem cliente de modelo. O host inclui o assembly de Application na descoberta Wolverine. O host aplica a migração `siteintel` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. `SiteIntelligence.*` não referencia `Agents.*`.
+`AddSiteIntelligenceModule` registra o pipeline in-process (`AddMessaging`) do assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteReportStore`, o `ISiteIntelligenceUnitOfWork`, o `ISiteIntelligenceSchemaMigrator` e o cliente HTTP `ISiteCrawler` (`HttpSiteCrawler`). Não registra hosted service nem cliente de modelo. O host inclui o assembly de Application na descoberta Wolverine. O host aplica a migração `siteintel` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. `SiteIntelligence.*` não referencia `Agents.*`.
 
 ## 2. Catálogo de erros de negócio
 
-Códigos estáveis do módulo. As fábricas da subfase 1.2 emitem `Site.WorkspaceRequired`, `Site.FindingInvalid` e `Site.ReportInvalid`. A subfase 1.3 também emite `Site.ReportInvalid` para `RunId` vazio ou transição de status inválida, e `Site.ReportNotFound` quando o descarte não encontra o relatório da corrida. O migrador emite `Site.ConnectionStringRequired` e `Site.MigrationFailed`. Os demais entram nas fases seguintes.
+Códigos estáveis do módulo. As fábricas da subfase 1.2 emitem `Site.WorkspaceRequired`, `Site.FindingInvalid` e `Site.ReportInvalid`. A subfase 1.3 também emite `Site.ReportInvalid` para `RunId` vazio ou transição de status inválida, e `Site.ReportNotFound` quando o descarte não encontra o relatório da corrida. O migrador emite `Site.ConnectionStringRequired` e `Site.MigrationFailed`. A subfase 2.1 emite `Site.UrlUnreachable`, `Site.SeedUrlInvalid`, `Site.RobotsDisallow`, `Site.HttpError` e o aviso `Site.CrawlLimitExceeded`. `Site.SummaryUnavailable` entra na Fase 3.
 
 | Código | Quando |
 | :--- | :--- |
 | `Site.WorkspaceRequired` | `WorkspaceId` vazio na fábrica do relatório. |
 | `Site.FindingInvalid` | Código vazio ou acima de 64 caracteres, severidade desconhecida, evidência ou recomendação vazia ou acima do teto, ou URL acima de 2048 caracteres. |
 | `Site.ReportInvalid` | Kind fora de `Seo`/`Geo`, `pagesCrawled` negativo, crawl concluído com `pagesCrawled < 1`, `RunId` vazio na fábrica de corrida, ou transição de `Status` fora de `Recorded`. |
-| `Site.UrlUnreachable` | Host não respondeu dentro do teto. A corrida falha e pode ser repetida. |
-| `Site.CrawlLimitExceeded` | Reservado ao teto interno; o coletor para no teto e segue, sem falhar a corrida. |
+| `Site.UrlUnreachable` | Host da home não respondeu dentro do teto (DNS, conexão ou timeout). A corrida falha e pode ser repetida. |
+| `Site.SeedUrlInvalid` | URL semente ausente, relativa, ou `http` fora do loopback de teste. Host cujo DNS aponta para rede privada, link-local ou metadata também falha. |
+| `Site.CrawlLimitExceeded` | Aviso no snapshot. O coletor para no teto de 25 páginas HTML e segue, sem falhar a corrida. |
 | `Site.RobotsDisallow` | `robots.txt` proíbe o user-agent do coletor na URL. A URL é pulada e vira achado. |
+| `Site.HttpError` | URL coletada devolveu 4xx ou 5xx, ou uma URL do sitemap não respondeu. Vira achado; não lança. |
 | `Site.SummaryUnavailable` | Aviso. Achados determinísticos permanecem quando a síntese falha. |
 | `Site.ReportNotFound` | Relatório inexistente no workspace, ou corrida sem relatório no descarte. |
 | `Site.ConnectionStringRequired` | Migrador chamado sem connection string. |
@@ -189,8 +191,78 @@ O stub da 1.3 não chama crawl nem modelo: `providerCalled: false`, uso zero. A 
 
 `SiteIntelligence.Application` continua sem `Agents.*`. `Agents.Application` continua sem `SiteIntelligence.*`. Só `WebApi` referencia os dois Application. Sem HTTP novo, sem outbox nova, sem RabbitMQ no handler, sem `varbinary`.
 
-## 6. Fora de escopo desta subfase
+## 6. Coleta limitada (Subfase 2.1)
 
-- Crawl, regras de achado, PageSpeed, síntese, PDF, rotas HTTP e tela Blazor: fases 2 a 4.
+`ISiteCrawler.CrawlAsync` recebe a URL semente e devolve `Result<SiteCrawlSnapshot>`. A porta fica em `SiteIntelligence.Application`. `HttpSiteCrawler` fica em Infrastructure e usa `HttpClient` tipado com redirect automático desligado. SiteIntelligence não lê o dossiê: o host passa a URI `https` na subfase 2.3. Nesta subfase a corrida `Seo` ainda grava o relatório stub da 1.3.
+
+O coletor busca `/robots.txt`, a home, `/sitemap.xml` e no máximo 25 URLs do sitemap do mesmo host. Não segue `<a href>` do HTML, não autentica e não envia POST. Redirect só no mesmo host, até 5 saltos. `http` só entra como destino de redirect de semente `https`, ou como semente de loopback no teste de integração com `SiteCrawl:AllowLoopback=true`. `www` e apex são hosts distintos. User-agent de todo request: `AdMetricsProSiteAudit`. No máximo 2 requests simultâneos.
+
+`robots.txt` ausente ou 404 libera tudo. Grupo do user-agent prevalece sobre `*`. `Disallow` pula o HTML e gera `Site.RobotsDisallow`. `Content-Type` diferente de `text/html` e `application/xhtml+xml` é ignorado e não conta como página. Corpo acima do teto é truncado. Home 404 ou 500 ainda é resposta do host: snapshot com `Site.HttpError`. Home sem resposta: `Site.UrlUnreachable`.
+
+Com `SiteCrawl:EnforcePublicHosts=true` (padrão), o coletor resolve o DNS e recusa loopback, link-local, rede privada e metadata, salvo `AllowLoopback`. Testes unitários usam `TestHttpMessageHandler` e desligam a checagem para não abrir DNS. O teste de integração sobe `HttpListener` em `127.0.0.1` e não acessa a internet.
+
+### 6.1 Limites numéricos
+
+Defaults em `SiteIntelligenceLimits` e sobrescrevíveis pela seção `SiteCrawl`:
+
+| Opção | Padrão |
+| :--- | :--- |
+| `MaxHtmlPages` | 25 |
+| `MaxSitemapUrls` | 25 |
+| `MaxConcurrentRequests` | 2 |
+| `RequestTimeoutSeconds` | 10 |
+| `MaxBodyBytes` | 1048576 (1 MiB) |
+| `MaxRedirects` | 5 |
+| `UserAgent` | `AdMetricsProSiteAudit` |
+| `AllowLoopback` | `false` |
+| `EnforcePublicHosts` | `true` |
+
+### 6.2 Snapshot
+
+| Campo | Conteúdo |
+| :--- | :--- |
+| `SeedUrl` | URL semente. |
+| `Pages` | Páginas HTML: URL final, status, Content-Type, corpo truncado. |
+| `RobotsTxt` | Corpo de robots.txt quando HTTP 2xx. |
+| `SitemapXml` | Corpo de sitemap.xml quando HTTP 2xx. |
+| `Findings` | Achados de coleta (`Site.RobotsDisallow`, `Site.HttpError`, `Site.CrawlLimitExceeded`). |
+| `PagesCrawled` | Quantidade de páginas HTML contabilizadas. |
+| `LimitReached` | `true` quando o teto interrompeu a amostra. |
+
+Exemplo de snapshot após crawl da home e de uma URL do sitemap:
+
+```json
+{
+  "seedUrl": "https://cliente.example/",
+  "pagesCrawled": 2,
+  "limitReached": false,
+  "robotsTxt": "User-agent: *\nDisallow:",
+  "sitemapXml": "<urlset><url><loc>https://cliente.example/sobre</loc></url></urlset>",
+  "pages": [
+    {
+      "url": "https://cliente.example/",
+      "statusCode": 200,
+      "contentType": "text/html",
+      "isHtml": true,
+      "body": "<html><body>oferta</body></html>"
+    },
+    {
+      "url": "https://cliente.example/sobre",
+      "statusCode": 200,
+      "contentType": "text/html",
+      "isHtml": true,
+      "body": "<html><body>sobre</body></html>"
+    }
+  ],
+  "findings": []
+}
+```
+
+O snapshot permanece em memória nesta subfase. Persistência para reuso GEO entra na Fase 4. As regras `Seo.*` (title, canonical, schema) entram na 2.2.
+
+## 7. Fora de escopo desta subfase
+
+- Regras de achado `Seo.*`, PageSpeed, síntese, PDF, rotas HTTP e tela Blazor: subfases 2.2 a 4.
+- `BuildSeoReportCommand` e crawl dentro da corrida: subfase 2.3.
 - Estrategista digital, vigência e handoff: fases 5 e 6, no módulo Agents.
 - Correção do HTML do cliente, injeção de `llms.txt`, crawl autenticado e raspagem de buscador.
