@@ -1,17 +1,22 @@
 using System.Text.Json;
 using Agents.Application.Abstractions;
 using Agents.Application.Runs;
+using Agents.Domain;
 using Agents.Domain.Runs;
 using Agents.Domain.Usage;
 using BuildingBlocks.Application.Messaging;
+using BuildingBlocks.Domain.Primitives;
+using SiteIntelligence.Application.Reports.Commands.BuildSeoReport;
 using SiteIntelligence.Application.Reports.Commands.DiscardSiteReport;
 using SiteIntelligence.Application.Reports.Commands.RecordSiteReport;
+using SiteIntelligence.Domain;
 using SiteIntelligence.Domain.Reports;
+using Tenants.Application.Workspaces.Queries.GetWorkspaceById;
 
 namespace WebApi.AgentsRuns;
 
 /// <summary>
-/// Executor do host: corridas Seo e Geo gravam relatório em SiteIntelligence; os demais kinds usam o agente falso.
+/// Executor do host: Seo monta o relatório determinístico; Geo permanece no stub; os demais kinds usam o agente falso.
 /// </summary>
 public sealed class HostAgentRunExecutor : IAgentRunExecutor
 {
@@ -22,16 +27,22 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
 
     private readonly ICommandBus _bus;
     private readonly FakeAgentRunExecutor _fallback;
+    private readonly IClientDossierRepository _dossiers;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="HostAgentRunExecutor"/>.
     /// </summary>
-    /// <param name="bus">Barramento in-process para os comandos de SiteIntelligence.</param>
+    /// <param name="bus">Barramento in-process para comandos de SiteIntelligence e consulta de workspace.</param>
     /// <param name="fallback">Agente falso dos kinds ainda sem relatório.</param>
-    public HostAgentRunExecutor(ICommandBus bus, FakeAgentRunExecutor fallback)
+    /// <param name="dossiers">Repositório do dossiê vigente. A leitura não passa pela consulta HTTP com RBAC, porque o consumidor restaura só o tenant.</param>
+    public HostAgentRunExecutor(
+        ICommandBus bus,
+        FakeAgentRunExecutor fallback,
+        IClientDossierRepository dossiers)
     {
         _bus = bus ?? throw new ArgumentNullException(nameof(bus));
         _fallback = fallback ?? throw new ArgumentNullException(nameof(fallback));
+        _dossiers = dossiers ?? throw new ArgumentNullException(nameof(dossiers));
     }
 
     /// <inheritdoc />
@@ -40,27 +51,17 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
         ArgumentNullException.ThrowIfNull(run);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!TryMapKind(run.Kind, out var reportKind))
+        if (run.Kind == AgentKind.Seo)
         {
-            return await _fallback.ExecuteAsync(run, cancellationToken);
+            return await ExecuteSeoAsync(run, cancellationToken);
         }
 
-        var recorded = await _bus.SendAsync(
-            new RecordSiteReportCommand(run.WorkspaceId, reportKind, run.Id),
-            cancellationToken);
-        if (recorded.IsFailure)
+        if (run.Kind == AgentKind.Geo)
         {
-            return AgentRunExecutionOutcome.Failure(recorded.Error, providerCalled: false, AgentUsageReport.Zero);
+            return await RecordStubAsync(run, SiteReportKind.Geo, cancellationToken);
         }
 
-        var payload = JsonSerializer.Serialize(new Dictionary<string, string>
-        {
-            ["schema"] = ReportSchema,
-            ["reportId"] = recorded.Value.ToString("D"),
-            ["kind"] = reportKind.ToString(),
-        });
-
-        return AgentRunExecutionOutcome.Success(payload, providerCalled: false, AgentUsageReport.Zero);
+        return await _fallback.ExecuteAsync(run, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -69,7 +70,7 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
         ArgumentNullException.ThrowIfNull(run);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!TryMapKind(run.Kind, out _))
+        if (run.Kind is not (AgentKind.Seo or AgentKind.Geo))
         {
             await _fallback.CompensateAsync(run, cancellationToken);
             return;
@@ -78,19 +79,62 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
         await _bus.SendAsync(new DiscardSiteReportCommand(run.Id), cancellationToken);
     }
 
-    private static bool TryMapKind(AgentKind kind, out SiteReportKind reportKind)
+    private async Task<AgentRunExecutionOutcome> ExecuteSeoAsync(AgentRun run, CancellationToken cancellationToken)
     {
-        switch (kind)
+        var dossier = await _dossiers.GetCurrentByWorkspaceAsync(run.WorkspaceId, cancellationToken);
+        if (dossier is null)
         {
-            case AgentKind.Seo:
-                reportKind = SiteReportKind.Seo;
-                return true;
-            case AgentKind.Geo:
-                reportKind = SiteReportKind.Geo;
-                return true;
-            default:
-                reportKind = default;
-                return false;
+            return AgentRunExecutionOutcome.Failure(AgentsErrors.DossierNotFound, providerCalled: false, AgentUsageReport.Zero);
         }
+
+        var workspace = await _bus.QueryAsync(new GetWorkspaceByIdQuery(run.WorkspaceId), cancellationToken);
+        var workspaceName = workspace.IsSuccess ? workspace.Value.Name : null;
+
+        var built = await _bus.SendAsync(
+            new BuildSeoReportCommand(run.WorkspaceId, run.Id, dossier.SiteUrl, workspaceName),
+            cancellationToken);
+        if (built.IsFailure)
+        {
+            var crawled = CrawlWasAttempted(built.Error);
+            return AgentRunExecutionOutcome.Failure(
+                built.Error,
+                crawled,
+                crawled ? new AgentUsageReport(0, 0, 0, 1) : AgentUsageReport.Zero);
+        }
+
+        return AgentRunExecutionOutcome.Success(
+            SerializeReport(built.Value.Id, SiteReportKind.Seo),
+            providerCalled: true,
+            new AgentUsageReport(0, 0, 0, 1));
     }
+
+    private async Task<AgentRunExecutionOutcome> RecordStubAsync(
+        AgentRun run,
+        SiteReportKind reportKind,
+        CancellationToken cancellationToken)
+    {
+        var recorded = await _bus.SendAsync(
+            new RecordSiteReportCommand(run.WorkspaceId, reportKind, run.Id),
+            cancellationToken);
+        if (recorded.IsFailure)
+        {
+            return AgentRunExecutionOutcome.Failure(recorded.Error, providerCalled: false, AgentUsageReport.Zero);
+        }
+
+        return AgentRunExecutionOutcome.Success(
+            SerializeReport(recorded.Value, reportKind),
+            providerCalled: false,
+            AgentUsageReport.Zero);
+    }
+
+    private static bool CrawlWasAttempted(Error error) =>
+        error.Code is "Site.UrlUnreachable" or "Site.ReportInvalid";
+
+    private static string SerializeReport(Guid reportId, SiteReportKind kind) =>
+        JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["schema"] = ReportSchema,
+            ["reportId"] = reportId.ToString("D"),
+            ["kind"] = kind.ToString(),
+        });
 }

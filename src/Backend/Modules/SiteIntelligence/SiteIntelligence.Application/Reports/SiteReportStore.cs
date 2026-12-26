@@ -55,6 +55,47 @@ public sealed class SiteReportStore : ISiteReportStore
     }
 
     /// <inheritdoc />
+    public async Task<Result<SiteReport>> RecordCrawledSeoAsync(
+        Guid workspaceId,
+        Guid runId,
+        int pagesCrawled,
+        IReadOnlyList<SiteFinding> findings,
+        SiteSpeedStatus speedStatus,
+        SiteSpeedNotMeasuredReason speedReason,
+        double? lcpMilliseconds,
+        double? inpMilliseconds,
+        double? cls,
+        CancellationToken cancellationToken = default)
+    {
+        var existing = await _reports.GetByRunIdAsync(runId, cancellationToken);
+        if (existing is not null)
+        {
+            return Result<SiteReport>.Success(existing);
+        }
+
+        var created = SiteReport.Create(
+            workspaceId,
+            SiteReportKind.Seo,
+            runId,
+            pagesCrawled,
+            crawlRan: true,
+            findings,
+            speedStatus,
+            speedReason,
+            lcpMilliseconds,
+            inpMilliseconds,
+            cls);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        await _reports.AddAsync(created.Value, cancellationToken);
+        await _unitOfWork.CommitAsync(cancellationToken);
+        return created;
+    }
+
+    /// <inheritdoc />
     public Task<SiteReport?> GetByRunIdAsync(Guid runId, CancellationToken cancellationToken = default) =>
         _reports.GetByRunIdAsync(runId, cancellationToken);
 

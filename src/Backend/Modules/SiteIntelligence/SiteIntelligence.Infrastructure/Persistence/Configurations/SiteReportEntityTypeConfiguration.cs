@@ -29,6 +29,17 @@ public sealed class SiteReportEntityTypeConfiguration : IEntityTypeConfiguration
         builder.Property(report => report.PagesCrawled).IsRequired();
         builder.Property(report => report.CrawlRan).IsRequired();
         builder.Property(report => report.CreatedAtUtc).IsRequired();
+        builder.Property(report => report.SpeedStatus)
+            .HasConversion<string>()
+            .HasMaxLength(16)
+            .IsRequired();
+        builder.Property(report => report.SpeedReason)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .IsRequired();
+        builder.Property(report => report.LcpMilliseconds);
+        builder.Property(report => report.InpMilliseconds);
+        builder.Property(report => report.Cls);
 
         builder.HasIndex(report => new { report.WorkspaceId, report.Kind });
         builder.HasIndex(report => report.RunId)

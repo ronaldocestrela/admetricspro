@@ -3,6 +3,7 @@ using Agents.Application.Proposals;
 using Agents.Application.Runs;
 using Agents.Application.Runs.Commands.ExecuteAgentRun;
 using Agents.Domain;
+using Agents.Domain.Dossiers;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
 using Agents.Domain.Usage;
@@ -14,24 +15,31 @@ using BuildingBlocks.Infrastructure.MultiTenancy;
 using FluentAssertions;
 using NSubstitute;
 using SiteIntelligence.Application.Abstractions;
+using SiteIntelligence.Application.Crawl;
 using SiteIntelligence.Application.Reports;
+using SiteIntelligence.Application.Reports.Commands.BuildSeoReport;
 using SiteIntelligence.Application.Reports.Commands.DiscardSiteReport;
 using SiteIntelligence.Application.Reports.Commands.RecordSiteReport;
+using SiteIntelligence.Application.Seo;
+using SiteIntelligence.Domain;
 using SiteIntelligence.Domain.Reports;
+using SiteIntelligence.Infrastructure.Seo;
+using Tenants.Application.Workspaces.DTOs;
+using Tenants.Application.Workspaces.Queries.GetWorkspaceById;
 using WebApi.AgentsRuns;
 
 namespace UnitTests.Backend.SiteIntelligence.Application;
 
 /// <summary>
-/// Caso de uso coordenado: corrida Seo grava relatório e proposta com o mesmo reportId (Subfase 1.3).
+/// Caso de uso coordenado: corrida Seo crawleia, grava relatório com achados e proposta com o mesmo reportId (Subfase 2.3).
 /// </summary>
 public sealed class SeoRunSiteReportProposalTests
 {
     /// <summary>
-    /// Completar uma corrida Seo deixa SiteReport Recorded e AgentProposal cujo JSON cita o reportId.
+    /// Completar uma corrida Seo deixa SiteReport com achados e AgentProposal cujo JSON cita o reportId.
     /// </summary>
     [Fact]
-    public async Task Execute_QuandoSeo_DeveGravarRelatorioEPropostaComReportId()
+    public async Task Execute_QuandoSeo_DeveGravarRelatorioComAchadosEPropostaComReportId()
     {
         var harness = Harness.Create();
         var run = harness.SeedQueuedSeo();
@@ -46,11 +54,16 @@ public sealed class SeoRunSiteReportProposalTests
         report.WorkspaceId.Should().Be(run.WorkspaceId);
         report.Kind.Should().Be(SiteReportKind.Seo);
         report.Status.Should().Be(SiteReportStatus.Recorded);
+        report.CrawlRan.Should().BeTrue();
+        report.PagesCrawled.Should().BeGreaterThanOrEqualTo(1);
+        report.Findings.Should().Contain(finding => finding.Code == SeoFindingCodes.TitleMissing);
+        report.SpeedStatus.Should().Be(SiteSpeedStatus.NotMeasured);
         harness.Proposals.Items.Should().ContainSingle();
         var proposal = harness.Proposals.Items[0];
         proposal.Status.Should().Be(ProposalStatus.PendingApproval);
         proposal.PayloadJson.Should().Contain(report.Id.ToString("D"));
         proposal.RunId.Should().Be(run.Id);
+        harness.CrawlerCalls.Should().Be(1);
     }
 
     /// <summary>
@@ -72,13 +85,56 @@ public sealed class SeoRunSiteReportProposalTests
         harness.Reports.Items[0].Status.Should().Be(SiteReportStatus.Discarded);
     }
 
+    /// <summary>
+    /// Host sem dossiê falha a corrida com Agents.DossierNotFound e não crawleia.
+    /// </summary>
+    [Fact]
+    public async Task Execute_QuandoSemDossie_DeveFalharSemRelatorio()
+    {
+        var harness = Harness.Create(seedDossier: false);
+        var run = harness.SeedQueuedSeo();
+
+        var result = await harness.Execute.Handle(new ExecuteAgentRunCommand(run.Id), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.DossierNotFound.Code);
+        run.Status.Should().Be(AgentRunStatus.Failed);
+        harness.Reports.Items.Should().BeEmpty();
+        harness.Proposals.Items.Should().BeEmpty();
+        harness.CrawlerCalls.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Site.UrlUnreachable falha a corrida e não deixa proposta nem relatório.
+    /// </summary>
+    [Fact]
+    public async Task Execute_QuandoUrlUnreachable_DeveFalharSemProposta()
+    {
+        var harness = Harness.Create(crawlUnreachable: true);
+        var run = harness.SeedQueuedSeo();
+
+        var result = await harness.Execute.Handle(new ExecuteAgentRunCommand(run.Id), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SiteIntelligenceErrors.UrlUnreachable.Code);
+        run.Status.Should().Be(AgentRunStatus.Failed);
+        harness.Reports.Items.Should().BeEmpty();
+        harness.Proposals.Items.Should().BeEmpty();
+    }
+
     private sealed class Harness
     {
         public InMemorySiteReportRepository Reports { get; private init; } = null!;
         public InMemoryProposalBag Proposals { get; private init; } = null!;
         public ExecuteAgentRunCommandHandler Execute { get; private init; } = null!;
+        public int CrawlerCalls => _crawlerCalls.Value;
 
-        public static Harness Create(bool gateAccepts = true)
+        private StrongBox _crawlerCalls = null!;
+
+        public static Harness Create(
+            bool gateAccepts = true,
+            bool seedDossier = true,
+            bool crawlUnreachable = false)
         {
             var reports = new InMemorySiteReportRepository();
             var unitOfWork = Substitute.For<ISiteIntelligenceUnitOfWork>();
@@ -86,8 +142,25 @@ public sealed class SeoRunSiteReportProposalTests
             var store = new SiteReportStore(reports, unitOfWork);
             var record = new RecordSiteReportCommandHandler(store);
             var discard = new DiscardSiteReportCommandHandler(store);
-            var bus = new DispatchingCommandBus(record, discard);
-            var executor = new HostAgentRunExecutor(bus, new FakeAgentRunExecutor());
+
+            var crawlerCalls = new StrongBox();
+            var crawler = Substitute.For<ISiteCrawler>();
+            crawler.CrawlAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
+                .Returns(_ =>
+                {
+                    crawlerCalls.Value++;
+                    return crawlUnreachable
+                        ? Result<SiteCrawlSnapshot>.Failure(SiteIntelligenceErrors.UrlUnreachable)
+                        : Result<SiteCrawlSnapshot>.Success(SnapshotWithoutTitle());
+                });
+            var pageSpeed = Substitute.For<IPageSpeedClient>();
+            pageSpeed.IsConfigured.Returns(false);
+            var evaluator = new SeoFindingEvaluator(new AngleSharpHtmlPageExtractor(), pageSpeed);
+            var build = new BuildSeoReportCommandHandler(crawler, evaluator, store);
+
+            var dossiers = new InMemoryDossierBag();
+            var bus = new DispatchingCommandBus(record, discard, build);
+            var executor = new HostAgentRunExecutor(bus, new FakeAgentRunExecutor(), dossiers);
 
             var runs = new InMemoryRunBag();
             var proposals = new InMemoryProposalBag();
@@ -121,22 +194,78 @@ public sealed class SeoRunSiteReportProposalTests
                 Proposals = proposals,
                 Execute = execute,
                 Runs = runs,
+                Dossiers = dossiers,
+                SeedDossierOnCreate = seedDossier,
+                _crawlerCalls = crawlerCalls,
             };
         }
 
         public InMemoryRunBag Runs { get; private init; } = null!;
+        public InMemoryDossierBag Dossiers { get; private init; } = null!;
+        public bool SeedDossierOnCreate { get; private init; }
 
         public AgentRun SeedQueuedSeo()
         {
             var run = AgentRun.Queue(Guid.NewGuid(), AgentKind.Seo, "coord-key", Guid.NewGuid()).Value;
             Runs.Add(run);
+            if (SeedDossierOnCreate)
+            {
+                Dossiers.Add(ClientDossier.Create(
+                    run.WorkspaceId,
+                    "https://cliente.example/",
+                    "Consulta inicial",
+                    "Adultos 30-50",
+                    1500m,
+                    [AcquisitionChannel.MetaAds],
+                    "BR",
+                    "Sao Paulo",
+                    null,
+                    null,
+                    null).Value);
+            }
+
             return run;
         }
+
+        private static SiteCrawlSnapshot SnapshotWithoutTitle() =>
+            new(
+                "https://cliente.example/",
+                [
+                    new SiteCrawledPage(
+                        "https://cliente.example/",
+                        200,
+                        "text/html",
+                        """
+                        <html>
+                          <head>
+                            <meta name="description" content="Descricao unica da pagina de oferta com tamanho adequado." />
+                            <link rel="canonical" href="https://cliente.example/" />
+                            <script type="application/ld+json">{"@type":"Organization","name":"Clinica"}</script>
+                          </head>
+                          <body>
+                            <h1>Oferta principal</h1>
+                            <p>Texto visivel da pagina de oferta com mais de trezentos caracteres para cumprir o minimo configurado da regra de conteudo. O paragrafo segue com detalhes da oferta, publico e chamada para contato da clinica, sem repetir o title e sem deixar a pagina rasa demais para a auditoria deterministica de SEO.</p>
+                          </body>
+                        </html>
+                        """,
+                        true),
+                ],
+                "User-agent: *\nDisallow:",
+                "<urlset><url><loc>https://cliente.example/</loc></url></urlset>",
+                [],
+                1,
+                false);
+    }
+
+    private sealed class StrongBox
+    {
+        public int Value { get; set; }
     }
 
     private sealed class DispatchingCommandBus(
         RecordSiteReportCommandHandler record,
-        DiscardSiteReportCommandHandler discard) : ICommandBus
+        DiscardSiteReportCommandHandler discard,
+        BuildSeoReportCommandHandler build) : ICommandBus
     {
         public Task<Result> SendAsync(ICommand command, CancellationToken cancellationToken = default) =>
             command switch
@@ -150,21 +279,40 @@ public sealed class SeoRunSiteReportProposalTests
             CancellationToken cancellationToken = default) =>
             command switch
             {
-                RecordSiteReportCommand recordCommand => Cast<TResponse>(record.Handle(recordCommand, cancellationToken)),
+                RecordSiteReportCommand recordCommand => CastGuid<TResponse>(record.Handle(recordCommand, cancellationToken)),
+                BuildSeoReportCommand buildCommand => CastReport<TResponse>(build.Handle(buildCommand, cancellationToken)),
                 _ => Task.FromResult(Result<TResponse>.Failure(Error.Failure("Test.UnknownCommand", "Comando não mapeado."))),
             };
 
         public Task<Result<TResponse>> QueryAsync<TResponse>(
             IQuery<TResponse> query,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<TResponse>.Failure(Error.Failure("Test.UnknownQuery", "Consulta não mapeada.")));
+            query switch
+            {
+                GetWorkspaceByIdQuery workspaceQuery => CastWorkspace<TResponse>(workspaceQuery),
+                _ => Task.FromResult(Result<TResponse>.Failure(Error.Failure("Test.UnknownQuery", "Consulta não mapeada."))),
+            };
 
         public Task<Result<TResponse>> SendAsync<TResponse>(
             IQuery<TResponse> query,
             CancellationToken cancellationToken = default) =>
             QueryAsync(query, cancellationToken);
 
-        private static async Task<Result<TResponse>> Cast<TResponse>(Task<Result<Guid>> task)
+        private static Task<Result<TResponse>> CastWorkspace<TResponse>(GetWorkspaceByIdQuery query)
+        {
+            var dto = new WorkspaceDto(
+                query.Id,
+                "Clinica",
+                "00000000000",
+                0,
+                null,
+                true,
+                DateTime.UtcNow,
+                null);
+            return Task.FromResult(Result<TResponse>.Success((TResponse)(object)dto));
+        }
+
+        private static async Task<Result<TResponse>> CastGuid<TResponse>(Task<Result<Guid>> task)
         {
             var result = await task;
             if (result.IsFailure)
@@ -174,6 +322,39 @@ public sealed class SeoRunSiteReportProposalTests
 
             return Result<TResponse>.Success((TResponse)(object)result.Value);
         }
+
+        private static async Task<Result<TResponse>> CastReport<TResponse>(Task<Result<SiteReport>> task)
+        {
+            var result = await task;
+            if (result.IsFailure)
+            {
+                return Result<TResponse>.Failure(result.Error);
+            }
+
+            return Result<TResponse>.Success((TResponse)(object)result.Value);
+        }
+    }
+
+    private sealed class InMemoryDossierBag : IClientDossierRepository
+    {
+        private readonly List<ClientDossier> _items = [];
+
+        public void Add(ClientDossier dossier) => _items.Add(dossier);
+
+        public Task<ClientDossier?> GetCurrentByWorkspaceAsync(
+            Guid workspaceId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(_items.FirstOrDefault(item =>
+                item.WorkspaceId == workspaceId && item.Status == DossierStatus.Current));
+
+        public Task AddAsync(ClientDossier dossier, CancellationToken cancellationToken = default)
+        {
+            _items.Add(dossier);
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateAsync(ClientDossier dossier, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private sealed class RejectingGate : IProposalGate

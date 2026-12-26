@@ -19,7 +19,12 @@ public sealed class SiteReport : AggregateRoot<Guid>
         int pagesCrawled,
         bool crawlRan,
         IReadOnlyList<SiteFinding> findings,
-        DateTime createdAtUtc)
+        DateTime createdAtUtc,
+        SiteSpeedStatus speedStatus,
+        SiteSpeedNotMeasuredReason speedReason,
+        double? lcpMilliseconds,
+        double? inpMilliseconds,
+        double? cls)
         : base(id)
     {
         WorkspaceId = workspaceId;
@@ -30,6 +35,11 @@ public sealed class SiteReport : AggregateRoot<Guid>
         CrawlRan = crawlRan;
         _findings = [.. findings];
         CreatedAtUtc = createdAtUtc;
+        SpeedStatus = speedStatus;
+        SpeedReason = speedReason;
+        LcpMilliseconds = lcpMilliseconds;
+        InpMilliseconds = inpMilliseconds;
+        Cls = cls;
     }
 
     private SiteReport()
@@ -38,6 +48,8 @@ public sealed class SiteReport : AggregateRoot<Guid>
         _findings = [];
         CreatedAtUtc = DateTime.UtcNow;
         Status = SiteReportStatus.Recorded;
+        SpeedStatus = SiteSpeedStatus.NotMeasured;
+        SpeedReason = SiteSpeedNotMeasuredReason.MissingApiKey;
     }
 
     /// <summary>
@@ -81,6 +93,31 @@ public sealed class SiteReport : AggregateRoot<Guid>
     public IReadOnlyList<SiteFinding> Findings => _findings;
 
     /// <summary>
+    /// Obtém o estado da seção de velocidade.
+    /// </summary>
+    public SiteSpeedStatus SpeedStatus { get; private set; }
+
+    /// <summary>
+    /// Obtém o motivo quando a velocidade não foi medida.
+    /// </summary>
+    public SiteSpeedNotMeasuredReason SpeedReason { get; private set; }
+
+    /// <summary>
+    /// Obtém o LCP em milissegundos quando a seção foi medida.
+    /// </summary>
+    public double? LcpMilliseconds { get; private set; }
+
+    /// <summary>
+    /// Obtém o INP em milissegundos quando a seção foi medida.
+    /// </summary>
+    public double? InpMilliseconds { get; private set; }
+
+    /// <summary>
+    /// Obtém o CLS quando a seção foi medida.
+    /// </summary>
+    public double? Cls { get; private set; }
+
+    /// <summary>
     /// Cria um relatório válido ou devolve falha de workspace ou de contrato.
     /// </summary>
     /// <param name="workspaceId">Identificador do workspace.</param>
@@ -88,6 +125,11 @@ public sealed class SiteReport : AggregateRoot<Guid>
     /// <param name="pagesCrawled">Quantidade de páginas coletadas.</param>
     /// <param name="crawlRan">Verdadeiro quando a coleta já ocorreu.</param>
     /// <param name="findings">Achados já validados. Nulo equivale a lista vazia.</param>
+    /// <param name="speedStatus">Estado da seção de velocidade.</param>
+    /// <param name="speedReason">Motivo quando a velocidade não foi medida.</param>
+    /// <param name="lcpMilliseconds">LCP em milissegundos, quando medido.</param>
+    /// <param name="inpMilliseconds">INP em milissegundos, quando medido.</param>
+    /// <param name="cls">CLS, quando medido.</param>
     /// <returns>
     /// O relatório criado, <see cref="SiteIntelligenceErrors.WorkspaceRequired"/> ou <see cref="SiteIntelligenceErrors.ReportInvalid"/>.
     /// </returns>
@@ -96,8 +138,24 @@ public sealed class SiteReport : AggregateRoot<Guid>
         SiteReportKind kind,
         int pagesCrawled,
         bool crawlRan,
-        IReadOnlyList<SiteFinding>? findings) =>
-        CreateCore(workspaceId, kind, runId: null, pagesCrawled, crawlRan, findings);
+        IReadOnlyList<SiteFinding>? findings,
+        SiteSpeedStatus speedStatus = SiteSpeedStatus.NotMeasured,
+        SiteSpeedNotMeasuredReason speedReason = SiteSpeedNotMeasuredReason.MissingApiKey,
+        double? lcpMilliseconds = null,
+        double? inpMilliseconds = null,
+        double? cls = null) =>
+        CreateCore(
+            workspaceId,
+            kind,
+            runId: null,
+            pagesCrawled,
+            crawlRan,
+            findings,
+            speedStatus,
+            speedReason,
+            lcpMilliseconds,
+            inpMilliseconds,
+            cls);
 
     /// <summary>
     /// Cria um relatório ligado a uma corrida da plataforma.
@@ -108,6 +166,11 @@ public sealed class SiteReport : AggregateRoot<Guid>
     /// <param name="pagesCrawled">Quantidade de páginas coletadas.</param>
     /// <param name="crawlRan">Verdadeiro quando a coleta já ocorreu.</param>
     /// <param name="findings">Achados já validados. Nulo equivale a lista vazia.</param>
+    /// <param name="speedStatus">Estado da seção de velocidade.</param>
+    /// <param name="speedReason">Motivo quando a velocidade não foi medida.</param>
+    /// <param name="lcpMilliseconds">LCP em milissegundos, quando medido.</param>
+    /// <param name="inpMilliseconds">INP em milissegundos, quando medido.</param>
+    /// <param name="cls">CLS, quando medido.</param>
     /// <returns>
     /// O relatório criado, <see cref="SiteIntelligenceErrors.WorkspaceRequired"/> ou <see cref="SiteIntelligenceErrors.ReportInvalid"/>.
     /// </returns>
@@ -117,14 +180,30 @@ public sealed class SiteReport : AggregateRoot<Guid>
         Guid runId,
         int pagesCrawled,
         bool crawlRan,
-        IReadOnlyList<SiteFinding>? findings)
+        IReadOnlyList<SiteFinding>? findings,
+        SiteSpeedStatus speedStatus = SiteSpeedStatus.NotMeasured,
+        SiteSpeedNotMeasuredReason speedReason = SiteSpeedNotMeasuredReason.MissingApiKey,
+        double? lcpMilliseconds = null,
+        double? inpMilliseconds = null,
+        double? cls = null)
     {
         if (runId == Guid.Empty)
         {
             return Result<SiteReport>.Failure(SiteIntelligenceErrors.ReportInvalid);
         }
 
-        return CreateCore(workspaceId, kind, runId, pagesCrawled, crawlRan, findings);
+        return CreateCore(
+            workspaceId,
+            kind,
+            runId,
+            pagesCrawled,
+            crawlRan,
+            findings,
+            speedStatus,
+            speedReason,
+            lcpMilliseconds,
+            inpMilliseconds,
+            cls);
     }
 
     /// <summary>
@@ -163,7 +242,12 @@ public sealed class SiteReport : AggregateRoot<Guid>
         Guid? runId,
         int pagesCrawled,
         bool crawlRan,
-        IReadOnlyList<SiteFinding>? findings)
+        IReadOnlyList<SiteFinding>? findings,
+        SiteSpeedStatus speedStatus,
+        SiteSpeedNotMeasuredReason speedReason,
+        double? lcpMilliseconds,
+        double? inpMilliseconds,
+        double? cls)
     {
         if (workspaceId == Guid.Empty)
         {
@@ -185,6 +269,11 @@ public sealed class SiteReport : AggregateRoot<Guid>
             return Result<SiteReport>.Failure(SiteIntelligenceErrors.ReportInvalid);
         }
 
+        if (!Enum.IsDefined(speedStatus) || !Enum.IsDefined(speedReason))
+        {
+            return Result<SiteReport>.Failure(SiteIntelligenceErrors.ReportInvalid);
+        }
+
         var items = findings ?? [];
         if (items.Any(finding => finding is null))
         {
@@ -200,6 +289,11 @@ public sealed class SiteReport : AggregateRoot<Guid>
             pagesCrawled,
             crawlRan,
             items,
-            DateTime.UtcNow));
+            DateTime.UtcNow,
+            speedStatus,
+            speedReason,
+            lcpMilliseconds,
+            inpMilliseconds,
+            cls));
     }
 }

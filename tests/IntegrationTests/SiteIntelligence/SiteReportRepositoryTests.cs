@@ -69,6 +69,9 @@ public sealed class SiteReportRepositoryTests(SqlServerFixture fixture)
         stored.Findings.Should().ContainSingle(item => item.Code == "Seo.H1Missing");
         stored.RunId.Should().Be(runId);
         stored.Status.Should().Be(SiteReportStatus.Recorded);
+        stored.SpeedStatus.Should().Be(SiteSpeedStatus.NotMeasured);
+        stored.SpeedReason.Should().Be(SiteSpeedNotMeasuredReason.MissingApiKey);
+        stored.LcpMilliseconds.Should().BeNull();
 
         var byRun = await scope.Reports.GetByRunIdAsync(runId, CancellationToken.None);
         byRun.Should().NotBeNull();
@@ -100,6 +103,41 @@ public sealed class SiteReportRepositoryTests(SqlServerFixture fixture)
             Guid.NewGuid(),
             SiteReportKind.Seo,
             CancellationToken.None)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Relê a seção de velocidade medida persistida no relatório SEO.
+    /// </summary>
+    [Fact]
+    public async Task ReportRepository_Should_RoundTrip_MeasuredSpeed()
+    {
+        var tenantId = Guid.NewGuid();
+        var connectionString = await CreateMigratedDatabaseAsync(tenantId);
+        await using var scope = OpenScope(connectionString, tenantId);
+
+        var report = SiteReport.Create(
+            Guid.NewGuid(),
+            SiteReportKind.Seo,
+            Guid.NewGuid(),
+            pagesCrawled: 1,
+            crawlRan: true,
+            findings: [],
+            SiteSpeedStatus.Measured,
+            SiteSpeedNotMeasuredReason.None,
+            lcpMilliseconds: 2100,
+            inpMilliseconds: 180,
+            cls: 0.05).Value;
+
+        await scope.Reports.AddAsync(report, CancellationToken.None);
+        await scope.UnitOfWork.CommitAsync(CancellationToken.None);
+
+        var stored = await scope.Reports.GetByIdAsync(report.Id, CancellationToken.None);
+        stored.Should().NotBeNull();
+        stored!.SpeedStatus.Should().Be(SiteSpeedStatus.Measured);
+        stored.SpeedReason.Should().Be(SiteSpeedNotMeasuredReason.None);
+        stored.LcpMilliseconds.Should().Be(2100);
+        stored.InpMilliseconds.Should().Be(180);
+        stored.Cls.Should().Be(0.05);
     }
 
     /// <summary>
