@@ -4,6 +4,7 @@ using BuildingBlocks.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SiteIntelligence.Application.Abstractions;
+using SiteIntelligence.Application.Reports;
 using SiteIntelligence.Infrastructure.Persistence;
 using SiteIntelligence.Infrastructure.Persistence.Repositories;
 
@@ -32,6 +33,7 @@ public static class SiteIntelligenceModuleServiceExtensions
             sp.GetRequiredService<SiteIntelligenceDbContextFactory>());
         services.AddScoped<SiteIntelligenceDbContextAccessor>();
         services.AddScoped<ISiteReportRepository, SiteReportRepository>();
+        services.AddScoped<ISiteReportStore, SiteReportStore>();
         services.AddScoped<ISiteIntelligenceUnitOfWork, SiteIntelligenceUnitOfWork>();
         services.AddScoped<ISiteIntelligenceSchemaMigrator, SiteIntelligenceSchemaMigrator>();
 

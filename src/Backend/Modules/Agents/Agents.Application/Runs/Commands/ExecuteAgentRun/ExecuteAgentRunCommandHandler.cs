@@ -12,6 +12,7 @@ namespace Agents.Application.Runs.Commands.ExecuteAgentRun;
 /// <summary>
 /// Marca a corrida em andamento, chama o executor, aplica o gate e materializa a proposta pendente.
 /// Liquida ou libera a reserva de cota conforme o provedor tenha sido chamado.
+/// Falha posterior ao executor chama <see cref="IAgentRunExecutor.CompensateAsync"/> antes de marcar a corrida como falha.
 /// </summary>
 public sealed class ExecuteAgentRunCommandHandler : ICommandHandler<ExecuteAgentRunCommand>
 {
@@ -105,21 +106,21 @@ public sealed class ExecuteAgentRunCommandHandler : ICommandHandler<ExecuteAgent
             }
 
             await ApplyUsageAsync(run.Id, execution, cancellationToken);
-            return await FailRunAsync(run, execution.Payload.Error, cancellationToken);
+            return await FailRunAsync(run, execution.Payload.Error, cancellationToken, compensate: true);
         }
 
         var gate = _gates.Resolve(run.Kind);
         if (gate.IsFailure)
         {
             await SettleOrReleaseAsync(run.Id, execution.ProviderCalled, execution.Usage, cancellationToken);
-            return await FailRunAsync(run, AgentsErrors.ProposalInvalid, cancellationToken);
+            return await FailRunAsync(run, AgentsErrors.ProposalInvalid, cancellationToken, compensate: true);
         }
 
         var document = gate.Value.Evaluate(execution.Payload.Value);
         if (document.IsFailure)
         {
             await SettleOrReleaseAsync(run.Id, providerCalled: true, execution.Usage, cancellationToken);
-            return await FailRunAsync(run, AgentsErrors.ProposalInvalid, cancellationToken);
+            return await FailRunAsync(run, AgentsErrors.ProposalInvalid, cancellationToken, compensate: true);
         }
 
         var existing = await _proposals.GetByRunIdAsync(run.Id, cancellationToken);
@@ -129,7 +130,7 @@ public sealed class ExecuteAgentRunCommandHandler : ICommandHandler<ExecuteAgent
             if (created.IsFailure)
             {
                 await SettleOrReleaseAsync(run.Id, execution.ProviderCalled, execution.Usage, cancellationToken);
-                return await FailRunAsync(run, created.Error, cancellationToken);
+                return await FailRunAsync(run, created.Error, cancellationToken, compensate: true);
             }
 
             await _proposals.AddAsync(created.Value, cancellationToken);
@@ -196,8 +197,17 @@ public sealed class ExecuteAgentRunCommandHandler : ICommandHandler<ExecuteAgent
         }
     }
 
-    private async Task<Result> FailRunAsync(AgentRun run, Error error, CancellationToken cancellationToken)
+    private async Task<Result> FailRunAsync(
+        AgentRun run,
+        Error error,
+        CancellationToken cancellationToken,
+        bool compensate = false)
     {
+        if (compensate)
+        {
+            await _executor.CompensateAsync(run, cancellationToken);
+        }
+
         var failed = run.Fail(error);
         if (failed.IsFailure)
         {

@@ -21,11 +21,20 @@ public sealed class SiteReportEntityTypeConfiguration : IEntityTypeConfiguration
             .HasConversion<string>()
             .HasMaxLength(16)
             .IsRequired();
+        builder.Property(report => report.RunId);
+        builder.Property(report => report.Status)
+            .HasConversion<string>()
+            .HasMaxLength(16)
+            .IsRequired();
         builder.Property(report => report.PagesCrawled).IsRequired();
         builder.Property(report => report.CrawlRan).IsRequired();
         builder.Property(report => report.CreatedAtUtc).IsRequired();
 
         builder.HasIndex(report => new { report.WorkspaceId, report.Kind });
+        builder.HasIndex(report => report.RunId)
+            .IsUnique()
+            .HasFilter("[RunId] IS NOT NULL")
+            .HasDatabaseName("IX_SiteReports_RunId");
 
         builder.HasMany(report => report.Findings)
             .WithOne()

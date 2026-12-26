@@ -6,7 +6,7 @@ O bounded context **SiteIntelligence** é o dono dos relatórios de SEO e de GEO
 
 Os agentes deste módulo produzem relatório e estratégia de correção. Eles não alteram o site, não publicam post e não criam campanha. A aprovação é da agência.
 
-A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. Crawl, síntese, PDF e tela entram nas subfases seguintes.
+A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. Crawl, síntese, PDF e tela entram nas subfases seguintes.
 
 Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md)):
 
@@ -16,22 +16,22 @@ Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-
 - `SiteIntelligence.Infrastructure` referencia `SiteIntelligence.Application` e `BuildingBlocks.Infrastructure`.
 - `WebApi` referencia Application e Infrastructure e chama `AddSiteIntelligenceModule` uma vez. `WebApp` e `BackofficeApp` não referenciam `SiteIntelligence.Infrastructure`. Nesta subfase o `WebApp` ainda não referencia Application.
 
-`AddSiteIntelligenceModule` registra o pipeline in-process (`AddMessaging`) do assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteIntelligenceUnitOfWork` e o `ISiteIntelligenceSchemaMigrator`. Não registra hosted service, crawler nem cliente de modelo. O host inclui o assembly de Application na descoberta Wolverine. O host aplica a migração `siteintel` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence.
+`AddSiteIntelligenceModule` registra o pipeline in-process (`AddMessaging`) do assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteReportStore`, o `ISiteIntelligenceUnitOfWork` e o `ISiteIntelligenceSchemaMigrator`. Não registra hosted service, crawler nem cliente de modelo. O host inclui o assembly de Application na descoberta Wolverine. O host aplica a migração `siteintel` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. `SiteIntelligence.*` não referencia `Agents.*`.
 
 ## 2. Catálogo de erros de negócio
 
-Códigos estáveis do módulo. As fábricas da subfase 1.2 emitem `Site.WorkspaceRequired`, `Site.FindingInvalid` e `Site.ReportInvalid`. O migrador emite `Site.ConnectionStringRequired` e `Site.MigrationFailed`. Os demais entram nas fases seguintes.
+Códigos estáveis do módulo. As fábricas da subfase 1.2 emitem `Site.WorkspaceRequired`, `Site.FindingInvalid` e `Site.ReportInvalid`. A subfase 1.3 também emite `Site.ReportInvalid` para `RunId` vazio ou transição de status inválida, e `Site.ReportNotFound` quando o descarte não encontra o relatório da corrida. O migrador emite `Site.ConnectionStringRequired` e `Site.MigrationFailed`. Os demais entram nas fases seguintes.
 
 | Código | Quando |
 | :--- | :--- |
 | `Site.WorkspaceRequired` | `WorkspaceId` vazio na fábrica do relatório. |
 | `Site.FindingInvalid` | Código vazio ou acima de 64 caracteres, severidade desconhecida, evidência ou recomendação vazia ou acima do teto, ou URL acima de 2048 caracteres. |
-| `Site.ReportInvalid` | Kind fora de `Seo`/`Geo`, `pagesCrawled` negativo, ou crawl concluído com `pagesCrawled < 1`. |
+| `Site.ReportInvalid` | Kind fora de `Seo`/`Geo`, `pagesCrawled` negativo, crawl concluído com `pagesCrawled < 1`, `RunId` vazio na fábrica de corrida, ou transição de `Status` fora de `Recorded`. |
 | `Site.UrlUnreachable` | Host não respondeu dentro do teto. A corrida falha e pode ser repetida. |
 | `Site.CrawlLimitExceeded` | Reservado ao teto interno; o coletor para no teto e segue, sem falhar a corrida. |
 | `Site.RobotsDisallow` | `robots.txt` proíbe o user-agent do coletor na URL. A URL é pulada e vira achado. |
 | `Site.SummaryUnavailable` | Aviso. Achados determinísticos permanecem quando a síntese falha. |
-| `Site.ReportNotFound` | Relatório inexistente no workspace. |
+| `Site.ReportNotFound` | Relatório inexistente no workspace, ou corrida sem relatório no descarte. |
 | `Site.ConnectionStringRequired` | Migrador chamado sem connection string. |
 | `Site.MigrationFailed` | Falha ou cancelamento ao aplicar migrações do schema `siteintel`. |
 
@@ -61,6 +61,8 @@ Os códigos `Strategy.BudgetMismatch`, `Strategy.ChannelNotInDossier`, `Strategy
 - `crawlRan = true`: `pagesCrawled` precisa ser pelo menos 1.
 
 `pagesCrawled` negativo falha em qualquer caso.
+
+Relatório nascido de corrida exige `RunId` não vazio e nasce `Recorded`. `MarkLinked` e `MarkDiscarded` só saem de `Recorded`; segunda transição devolve `Site.ReportInvalid`. Relatórios da fundação 1.2 sem corrida permanecem com `RunId` nulo. `SiteReportStatus` é `Recorded`, `Linked` ou `Discarded`. Relatório `Discarded` não entra em listagem futura de aprováveis.
 
 ### 3.3 JSON de exemplo
 
@@ -103,6 +105,14 @@ Relatório com um achado:
 
 Estes JSON descrevem o modelo persistido. As rotas HTTP de leitura entram na Fase 3.
 
+JSON da proposta que a corrida `Seo` ou `Geo` materializa nesta subfase (o gate genérico da plataforma ainda aceita qualquer objeto):
+
+```json
+{"schema":"siteintel.report.v1","reportId":"3fa85f64-5717-4562-b3fc-2c963f66afa6","kind":"Seo"}
+```
+
+O gate `SeoProposalGate` / `GeoProposalGate` fica nas subfases 3.2 / 4.2.
+
 ## 4. Persistência
 
 Schema `siteintel` no banco do tenant. Histórico exclusivo `siteintel.__EFMigrationsHistory`. Isolamento por database-per-tenant: o mesmo identificador de relatório em outro banco não aparece na conexão do tenant corrente.
@@ -114,11 +124,13 @@ Schema `siteintel` no banco do tenant. Histórico exclusivo `siteintel.__EFMigra
 | `Id` | `uniqueidentifier` | não |
 | `WorkspaceId` | `uniqueidentifier` | não |
 | `Kind` | `nvarchar(16)` | não |
+| `RunId` | `uniqueidentifier` | sim |
+| `Status` | `nvarchar(16)` | não |
 | `PagesCrawled` | `int` | não |
 | `CrawlRan` | `bit` | não |
 | `CreatedAtUtc` | `datetime2` | não |
 
-Índice não único em `(WorkspaceId, Kind)`.
+Índice não único em `(WorkspaceId, Kind)`. Índice único filtrado `IX_SiteReports_RunId` em `RunId` quando não nulo. A migração `AddSiteReportRunLink` acrescenta `RunId` e `Status` (padrão `Recorded`) no histórico `siteintel.__EFMigrationsHistory`.
 
 ### `siteintel.SiteFindings`
 
@@ -134,11 +146,51 @@ Schema `siteintel` no banco do tenant. Histórico exclusivo `siteintel.__EFMigra
 
 FK `SiteReportId` com cascade. Sem coluna `varbinary`. Sem token, connection string ou prompt.
 
-`ISiteReportRepository.GetByIdAsync` e `ListByWorkspaceAndKindAsync` incluem os achados. Todo método assíncrono recebe `CancellationToken`. A escrita consolida em `ISiteIntelligenceUnitOfWork.CommitAsync`.
+`ISiteReportRepository.GetByIdAsync`, `GetByRunIdAsync`, `GetByRunIdForUpdateAsync` e `ListByWorkspaceAndKindAsync` incluem os achados. `ListByWorkspaceAndKindAsync` omite `Discarded`. Todo método assíncrono recebe `CancellationToken`. A escrita consolida em `ISiteIntelligenceUnitOfWork.CommitAsync`.
 
-## 5. Fora de escopo desta subfase
+## 5. Ligação com a corrida (Subfase 1.3)
 
-- Ligação da corrida `Seo`/`Geo` com relatório e proposta (`ISiteReportStore`): subfase 1.3.
+O consumidor de `agents.run.requested.v1` continua traduzindo o payload (`tenantId` + `runId`) para `ExecuteAgentRunCommand`. O despacho por kind ocorre no executor do host, depois que o handler carregou a corrida.
+
+```mermaid
+sequenceDiagram
+    participant Exec as ExecuteAgentRun
+    participant Host as HostAgentRunExecutor
+    participant Site as RecordSiteReport
+    participant Store as ISiteReportStore
+    participant Gate as IProposalGate
+
+    Exec->>Host: ExecuteAsync(run)
+    alt Seo ou Geo
+        Host->>Site: RecordSiteReportCommand
+        Site->>Store: grava SiteReport
+        Site-->>Host: reportId
+        Host-->>Exec: JSON com reportId
+    else demais kinds
+        Host-->>Exec: FakeAgentRunExecutor
+    end
+    Exec->>Gate: Evaluate
+    alt gate aceita
+        Exec->>Exec: AgentProposal PendingApproval
+    else gate recusa
+        Exec->>Host: CompensateAsync
+        Host->>Site: DiscardSiteReportCommand
+        Exec->>Exec: corrida Failed
+    end
+```
+
+`RecordSiteReportCommand` (`Result<Guid>`) grava `Seo` ou `Geo` com `crawlRan: false`, `pagesCrawled: 0` e lista de achados vazia. Workspace vazio: `Site.WorkspaceRequired`. Kind inválido ou `RunId` vazio: `Site.ReportInvalid`. Segunda chamada com o mesmo `RunId` devolve o mesmo `reportId` sem segunda linha.
+
+`DiscardSiteReportCommand` (`Result`) marca o relatório `Recorded` daquela corrida como `Discarded`. Corrida sem relatório: `Site.ReportNotFound`.
+
+Os dois schemas não compartilham transação. O relatório é gravado antes do gate. Se o gate recusar, `ExecuteAgentRun` chama `IAgentRunExecutor.CompensateAsync` e o host descarta o relatório. Sem isso, um `SiteReport` `Recorded` ficaria sem proposta. Compensate é melhor esforço: falha de compensate não mascara `Agents.ProposalInvalid`. Flags e kill switch continuam antes do executor, então esses caminhos não gravam relatório.
+
+O stub da 1.3 não chama crawl nem modelo: `providerCalled: false`, uso zero. A reserva pessimista da 6.1 é liberada. Crawl real entra na Fase 2. GEO nesta subfase usa o mesmo stub sem crawl; a coleta GEO continua na Fase 4.
+
+`SiteIntelligence.Application` continua sem `Agents.*`. `Agents.Application` continua sem `SiteIntelligence.*`. Só `WebApi` referencia os dois Application. Sem HTTP novo, sem outbox nova, sem RabbitMQ no handler, sem `varbinary`.
+
+## 6. Fora de escopo desta subfase
+
 - Crawl, regras de achado, PageSpeed, síntese, PDF, rotas HTTP e tela Blazor: fases 2 a 4.
 - Estrategista digital, vigência e handoff: fases 5 e 6, no módulo Agents.
 - Correção do HTML do cliente, injeção de `llms.txt`, crawl autenticado e raspagem de buscador.

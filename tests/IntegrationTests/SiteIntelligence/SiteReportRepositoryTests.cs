@@ -35,9 +35,11 @@ public sealed class SiteReportRepositoryTests(SqlServerFixture fixture)
             "https://cliente.example/oferta",
             "A página de oferta não tem h1.",
             "Incluir um único h1 descrevendo a oferta.").Value;
+        var runId = Guid.NewGuid();
         var report = SiteReport.Create(
             workspaceId,
             SiteReportKind.Seo,
+            runId,
             pagesCrawled: 4,
             crawlRan: true,
             findings: [finding]).Value;
@@ -65,6 +67,12 @@ public sealed class SiteReportRepositoryTests(SqlServerFixture fixture)
         stored.Kind.Should().Be(SiteReportKind.Seo);
         stored.PagesCrawled.Should().Be(4);
         stored.Findings.Should().ContainSingle(item => item.Code == "Seo.H1Missing");
+        stored.RunId.Should().Be(runId);
+        stored.Status.Should().Be(SiteReportStatus.Recorded);
+
+        var byRun = await scope.Reports.GetByRunIdAsync(runId, CancellationToken.None);
+        byRun.Should().NotBeNull();
+        byRun!.Id.Should().Be(report.Id);
 
         var listed = await scope.Reports.ListByWorkspaceAndKindAsync(
             workspaceId,
@@ -73,6 +81,20 @@ public sealed class SiteReportRepositoryTests(SqlServerFixture fixture)
         listed.Should().ContainSingle(item => item.Id == report.Id);
         listed.Should().NotContain(item => item.Id == otherKind.Id);
         listed.Should().NotContain(item => item.Id == otherWorkspace.Id);
+
+        var tracked = await scope.Reports.GetByRunIdForUpdateAsync(runId, CancellationToken.None);
+        tracked.Should().NotBeNull();
+        tracked!.MarkDiscarded().IsSuccess.Should().BeTrue();
+        await scope.Reports.UpdateAsync(tracked, CancellationToken.None);
+        await scope.UnitOfWork.CommitAsync(CancellationToken.None);
+
+        var discarded = await scope.Reports.GetByIdAsync(report.Id, CancellationToken.None);
+        discarded!.Status.Should().Be(SiteReportStatus.Discarded);
+
+        (await scope.Reports.ListByWorkspaceAndKindAsync(
+            workspaceId,
+            SiteReportKind.Seo,
+            CancellationToken.None)).Should().BeEmpty();
 
         (await scope.Reports.ListByWorkspaceAndKindAsync(
             Guid.NewGuid(),
@@ -101,7 +123,10 @@ public sealed class SiteReportRepositoryTests(SqlServerFixture fixture)
             findings: []).Value;
 
         await AssertCanceledAsync(() => reports.GetByIdAsync(report.Id, canceled));
+        await AssertCanceledAsync(() => reports.GetByRunIdAsync(Guid.NewGuid(), canceled));
+        await AssertCanceledAsync(() => reports.GetByRunIdForUpdateAsync(Guid.NewGuid(), canceled));
         await AssertCanceledAsync(() => reports.AddAsync(report, canceled));
+        await AssertCanceledAsync(() => reports.UpdateAsync(report, canceled));
         await AssertCanceledAsync(() => reports.ListByWorkspaceAndKindAsync(
             report.WorkspaceId,
             report.Kind,

@@ -32,11 +32,41 @@ public sealed class SiteReportRepository : ISiteReportRepository
     }
 
     /// <inheritdoc />
+    public async Task<SiteReport?> GetByRunIdAsync(Guid runId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await RequireContextAsync(cancellationToken);
+        return await context.SiteReports
+            .AsNoTracking()
+            .Include(report => report.Findings)
+            .FirstOrDefaultAsync(report => report.RunId == runId, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<SiteReport?> GetByRunIdForUpdateAsync(Guid runId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await RequireContextAsync(cancellationToken);
+        return await context.SiteReports
+            .Include(report => report.Findings)
+            .FirstOrDefaultAsync(report => report.RunId == runId, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task AddAsync(SiteReport report, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var context = await RequireContextAsync(cancellationToken);
         await context.SiteReports.AddAsync(report, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task UpdateAsync(SiteReport report, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await RequireContextAsync(cancellationToken);
+        context.SiteReports.Update(report);
+        await Task.CompletedTask;
     }
 
     /// <inheritdoc />
@@ -50,7 +80,10 @@ public sealed class SiteReportRepository : ISiteReportRepository
         return await context.SiteReports
             .AsNoTracking()
             .Include(report => report.Findings)
-            .Where(report => report.WorkspaceId == workspaceId && report.Kind == kind)
+            .Where(report =>
+                report.WorkspaceId == workspaceId
+                && report.Kind == kind
+                && report.Status != SiteReportStatus.Discarded)
             .ToListAsync(cancellationToken);
     }
 

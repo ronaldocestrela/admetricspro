@@ -83,10 +83,23 @@ namespace SiteIntelligence.Infrastructure.Persistence.Migrations
                     b.Property<int>("PagesCrawled")
                         .HasColumnType("int");
 
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
                     b.Property<Guid>("WorkspaceId")
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("RunId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_SiteReports_RunId")
+                        .HasFilter("[RunId] IS NOT NULL");
 
                     b.HasIndex("WorkspaceId", "Kind");
 

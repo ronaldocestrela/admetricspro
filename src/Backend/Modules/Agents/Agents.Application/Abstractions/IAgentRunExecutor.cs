@@ -5,7 +5,7 @@ namespace Agents.Application.Abstractions;
 
 /// <summary>
 /// Porta que executa o trabalho de uma corrida já marcada como <c>Running</c>.
-/// Nesta fase a implementação é o agente falso; os roadmaps seguintes despacham por <c>AgentKind</c>.
+/// O host despacha por <c>AgentKind</c>; kinds ainda sem agente real usam o executor falso.
 /// </summary>
 public interface IAgentRunExecutor
 {
@@ -16,4 +16,13 @@ public interface IAgentRunExecutor
     /// <param name="cancellationToken">Token de cancelamento.</param>
     /// <returns>Resultado da execução, sem prompt.</returns>
     Task<AgentRunExecutionOutcome> ExecuteAsync(AgentRun run, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Desfaz o efeito colateral da execução quando a proposta não é materializada.
+    /// Falha desta compensação não substitui o erro de negócio já apurado.
+    /// </summary>
+    /// <param name="run">Execução cuja proposta não foi gravada.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Tarefa de conclusão.</returns>
+    Task CompensateAsync(AgentRun run, CancellationToken cancellationToken = default);
 }

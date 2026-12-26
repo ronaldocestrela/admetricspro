@@ -117,4 +117,107 @@ public sealed class SiteReportTests
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be(SiteIntelligenceErrors.ReportInvalid.Code);
     }
+
+    /// <summary>
+    /// Relatório nascido de corrida grava RunId e nasce Recorded.
+    /// </summary>
+    [Fact]
+    public void Create_ComRunId_DeveNascerRecorded()
+    {
+        var runId = Guid.Parse("3f1c2a4e-8b7d-4e1a-9c2f-6d5e4b3a2910");
+
+        var result = SiteReport.Create(
+            WorkspaceId,
+            SiteReportKind.Seo,
+            runId,
+            pagesCrawled: 0,
+            crawlRan: false,
+            findings: []);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.RunId.Should().Be(runId);
+        result.Value.Status.Should().Be(SiteReportStatus.Recorded);
+        result.Value.CrawlRan.Should().BeFalse();
+        result.Value.PagesCrawled.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Fábrica de corrida recusa RunId vazio.
+    /// </summary>
+    [Fact]
+    public void Create_ComRunIdVazio_DeveRetornarReportInvalid()
+    {
+        var result = SiteReport.Create(
+            WorkspaceId,
+            SiteReportKind.Geo,
+            Guid.Empty,
+            pagesCrawled: 0,
+            crawlRan: false,
+            findings: []);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SiteIntelligenceErrors.ReportInvalid.Code);
+        result.Error.Type.Should().Be(ErrorType.Validation);
+    }
+
+    /// <summary>
+    /// Recorded pode passar a Linked.
+    /// </summary>
+    [Fact]
+    public void MarkLinked_QuandoRecorded_DevePassarALinked()
+    {
+        var report = CreateForRun();
+
+        var result = report.MarkLinked();
+
+        result.IsSuccess.Should().BeTrue();
+        report.Status.Should().Be(SiteReportStatus.Linked);
+    }
+
+    /// <summary>
+    /// Recorded pode passar a Discarded.
+    /// </summary>
+    [Fact]
+    public void MarkDiscarded_QuandoRecorded_DevePassarADiscarded()
+    {
+        var report = CreateForRun();
+
+        var result = report.MarkDiscarded();
+
+        result.IsSuccess.Should().BeTrue();
+        report.Status.Should().Be(SiteReportStatus.Discarded);
+    }
+
+    /// <summary>
+    /// Segunda transição a partir de Linked ou Discarded falha e conserva o status.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Mark_QuandoJaTerminal_DeveRetornarReportInvalid(bool linked)
+    {
+        var report = CreateForRun();
+        if (linked)
+        {
+            report.MarkLinked().IsSuccess.Should().BeTrue();
+        }
+        else
+        {
+            report.MarkDiscarded().IsSuccess.Should().BeTrue();
+        }
+
+        var expected = report.Status;
+        report.MarkLinked().IsFailure.Should().BeTrue();
+        report.MarkDiscarded().Error.Code.Should().Be(SiteIntelligenceErrors.ReportInvalid.Code);
+        report.Status.Should().Be(expected);
+    }
+
+    private static SiteReport CreateForRun() =>
+        SiteReport.Create(
+            WorkspaceId,
+            SiteReportKind.Seo,
+            Guid.Parse("3f1c2a4e-8b7d-4e1a-9c2f-6d5e4b3a2910"),
+            pagesCrawled: 0,
+            crawlRan: false,
+            findings: []).Value;
 }

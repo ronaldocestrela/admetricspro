@@ -1,0 +1,80 @@
+using BuildingBlocks.Domain.Primitives;
+using SiteIntelligence.Application.Abstractions;
+using SiteIntelligence.Domain;
+using SiteIntelligence.Domain.Reports;
+
+namespace SiteIntelligence.Application.Reports;
+
+/// <summary>
+/// Store de aplicação sobre o repositório e o commit do schema siteintel.
+/// </summary>
+public sealed class SiteReportStore : ISiteReportStore
+{
+    private readonly ISiteReportRepository _reports;
+    private readonly ISiteIntelligenceUnitOfWork _unitOfWork;
+
+    /// <summary>
+    /// Inicializa uma nova instância de <see cref="SiteReportStore"/>.
+    /// </summary>
+    /// <param name="reports">Repositório dos relatórios.</param>
+    /// <param name="unitOfWork">Commit do schema siteintel.</param>
+    public SiteReportStore(ISiteReportRepository reports, ISiteIntelligenceUnitOfWork unitOfWork)
+    {
+        _reports = reports ?? throw new ArgumentNullException(nameof(reports));
+        _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<Guid>> RecordAsync(
+        Guid workspaceId,
+        SiteReportKind kind,
+        Guid runId,
+        CancellationToken cancellationToken = default)
+    {
+        var existing = await _reports.GetByRunIdAsync(runId, cancellationToken);
+        if (existing is not null)
+        {
+            return Result<Guid>.Success(existing.Id);
+        }
+
+        var created = SiteReport.Create(
+            workspaceId,
+            kind,
+            runId,
+            pagesCrawled: 0,
+            crawlRan: false,
+            findings: []);
+        if (created.IsFailure)
+        {
+            return Result<Guid>.Failure(created.Error);
+        }
+
+        await _reports.AddAsync(created.Value, cancellationToken);
+        await _unitOfWork.CommitAsync(cancellationToken);
+        return Result<Guid>.Success(created.Value.Id);
+    }
+
+    /// <inheritdoc />
+    public Task<SiteReport?> GetByRunIdAsync(Guid runId, CancellationToken cancellationToken = default) =>
+        _reports.GetByRunIdAsync(runId, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<Result> DiscardAsync(Guid runId, CancellationToken cancellationToken = default)
+    {
+        var report = await _reports.GetByRunIdForUpdateAsync(runId, cancellationToken);
+        if (report is null)
+        {
+            return Result.Failure(SiteIntelligenceErrors.ReportNotFound);
+        }
+
+        var discarded = report.MarkDiscarded();
+        if (discarded.IsFailure)
+        {
+            return discarded;
+        }
+
+        await _reports.UpdateAsync(report, cancellationToken);
+        await _unitOfWork.CommitAsync(cancellationToken);
+        return Result.Success();
+    }
+}

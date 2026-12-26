@@ -204,8 +204,8 @@ O status vive em `agents.AgentRuns`, não em `messaging.UserInitiatedJobs`. O pu
 | :--- | :--- |
 | Tipo / routing key | `agents.run.requested.v1` |
 | Fila | `admetricspro.agents.run-requested` |
-| Consumidor | `AgentRunRequestedConsumer` (`WebApi/Messaging`) → `ExecuteAgentRunCommand` |
-| Payload | `tenantId` e `runId`. Sem token, senha, connection string, prompt ou hash |
+| Consumidor | `AgentRunRequestedConsumer` (`WebApi/Messaging`) → `ExecuteAgentRunCommand`. O despacho por `AgentKind` é interno ao execute (executor do host); o consumidor não ramifica |
+| Payload | `tenantId` e `runId`. Sem token, senha, connection string, prompt ou hash. Inalterado na subfase 1.3 de SiteIntelligence |
 | Prefetch | `Messaging:Consumers:AgentRun:Prefetch` (padrão 1, máx. 4) |
 | Sem `tenantId` | `Messaging.TenantRequired`; dead-letter; não abre `AgentsDbContext` |
 | Ack | `IntegrationResultDisposition`. `Agents.RunNotFound` é acknowledge com inbox |

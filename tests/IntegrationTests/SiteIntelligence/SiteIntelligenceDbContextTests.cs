@@ -49,6 +49,7 @@ public sealed class SiteIntelligenceDbContextTests(SqlServerFixture fixture)
 
         var siteIntelMigrations = await ReadMigrationIdsAsync(connectionA, "siteintel");
         siteIntelMigrations.Should().Contain(id => id.EndsWith("Initial_SiteIntelSchema", StringComparison.Ordinal));
+        siteIntelMigrations.Should().Contain(id => id.EndsWith("AddSiteReportRunLink", StringComparison.Ordinal));
         var siteIntelMigrationId = siteIntelMigrations.Single(id => id.EndsWith("Initial_SiteIntelSchema", StringComparison.Ordinal));
 
         (await ReadMigrationIdsAsync(connectionA, "dbo")).Should().NotContain(siteIntelMigrationId);
@@ -74,6 +75,9 @@ public sealed class SiteIntelligenceDbContextTests(SqlServerFixture fixture)
         }
 
         (await ReadBinaryColumnCountAsync(connectionA, "siteintel")).Should().Be(0);
+        columns.Should().Contain(["RunId", "Status"]);
+        (await ReadIndexNamesAsync(connectionA, "siteintel", "SiteReports"))
+            .Should().Contain("IX_SiteReports_RunId");
 
         var workspaceId = Guid.NewGuid();
         var finding = SiteFinding.Create(
@@ -82,7 +86,8 @@ public sealed class SiteIntelligenceDbContextTests(SqlServerFixture fixture)
             "https://cliente.example/",
             "A home não declara a tag title.",
             "Incluir um title único com até 60 caracteres.").Value;
-        var created = SiteReport.Create(workspaceId, SiteReportKind.Seo, pagesCrawled: 2, crawlRan: true, findings: [finding]);
+        var runId = Guid.NewGuid();
+        var created = SiteReport.Create(workspaceId, SiteReportKind.Seo, runId, pagesCrawled: 2, crawlRan: true, findings: [finding]);
         created.IsSuccess.Should().BeTrue();
         var report = created.Value;
 
@@ -103,6 +108,8 @@ public sealed class SiteIntelligenceDbContextTests(SqlServerFixture fixture)
             loaded.PagesCrawled.Should().Be(2);
             loaded.CrawlRan.Should().BeTrue();
             loaded.CreatedAtUtc.Kind.Should().Be(DateTimeKind.Utc);
+            loaded.RunId.Should().Be(runId);
+            loaded.Status.Should().Be(SiteReportStatus.Recorded);
             loaded.Findings.Should().ContainSingle();
             loaded.Findings[0].Code.Should().Be("Seo.TitleMissing");
             loaded.Findings[0].Severity.Should().Be(SiteFindingSeverity.High);
@@ -205,6 +212,33 @@ public sealed class SiteIntelligenceDbContextTests(SqlServerFixture fixture)
             WHERE TABLE_SCHEMA = @schema
             """;
         command.Parameters.AddWithValue("@schema", schema);
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            names.Add(reader.GetString(0));
+        }
+
+        return names;
+    }
+
+    private static async Task<IReadOnlyList<string>> ReadIndexNamesAsync(
+        string connectionString,
+        string schema,
+        string table)
+    {
+        var names = new List<string>();
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT i.name
+            FROM sys.indexes i
+            INNER JOIN sys.tables t ON t.object_id = i.object_id
+            INNER JOIN sys.schemas s ON s.schema_id = t.schema_id
+            WHERE s.name = @schema AND t.name = @table AND i.name IS NOT NULL
+            """;
+        command.Parameters.AddWithValue("@schema", schema);
+        command.Parameters.AddWithValue("@table", table);
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {

@@ -22,11 +22,11 @@ O número 0056 já registra o mediador Wolverine. Este ADR usa o próximo númer
    - `Application`: `Domain`, `Contracts` e `BuildingBlocks.Application`; sem `SiteIntelligence.Infrastructure`, `WebApi`, `Agents.*`, `SocialPublishing.*`, `Integrations.*`, `Analytics.*`, `Tenants.*` ou qualquer `*.Infrastructure`. Dossiê, Brand Voice e status da corrida entram depois, montados na raiz `WebApi`.
    - `Infrastructure`: `Application` e `BuildingBlocks.Infrastructure`. Sem AWSSDK; PDF futuro usa `IReportPdfStore` / `IObjectStore`.
 
-3. **Composição:** `AddSiteIntelligenceModule(IServiceCollection, IConfiguration)` registra `AddMessaging` no assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteIntelligenceUnitOfWork` e o `ISiteIntelligenceSchemaMigrator`. Uma única chamada em `Program.cs`. Ainda não há crawler nem cliente de modelo. O handler HTTP futuro não publica no broker antes de `CommitAsync`.
+3. **Composição:** `AddSiteIntelligenceModule(IServiceCollection, IConfiguration)` registra `AddMessaging` no assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteReportStore`, o `ISiteIntelligenceUnitOfWork` e o `ISiteIntelligenceSchemaMigrator`. Uma única chamada em `Program.cs`. Ainda não há crawler nem cliente de modelo. O handler HTTP futuro não publica no broker antes de `CommitAsync`. Depois dos dois `Add*Module`, o host faz `RemoveAll<IAgentRunExecutor>()` e registra `HostAgentRunExecutor`.
 
 4. **Persistência:** dados do módulo no SQL Server do tenant, schema `siteintel`, tabelas `SiteReports` e `SiteFindings`, histórico exclusivo `siteintel.__EFMigrationsHistory`. O host aplica `MigrateAsync` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. Isolamento por database-per-tenant.
 
-5. **Orquestração com Agents:** SiteIntelligence não referencia Agents. Completar uma corrida `Seo` ou `Geo` será coordenado pelo host: comando de SiteIntelligence e, com `Result` de sucesso, comando de Agents na mesma operação de aplicação. Relatório e proposta não compartilham `DbContext`.
+5. **Orquestração com Agents (subfase 1.3):** SiteIntelligence não referencia Agents. `Agents.Application` não referencia SiteIntelligence. O consumidor de `agents.run.requested.v1` continua traduzindo `tenantId` + `runId` para `ExecuteAgentRunCommand`; o despacho por `AgentKind` ocorre no executor do host. `Seo` e `Geo` enviam `RecordSiteReportCommand` via `ICommandBus`, gravam `SiteReport` com `RunId` e `Status` `Recorded`, e devolvem JSON `siteintel.report.v1` com `reportId`. O gate da plataforma materializa a proposta. Relatório e proposta não compartilham `DbContext`: o relatório commita no schema `siteintel` antes do gate. Se o gate recusar, `ExecuteAgentRun` chama `CompensateAsync` e o host envia `DiscardSiteReportCommand` (`Discarded`). Retry de corrida `Running` reusa o relatório do mesmo `RunId`. `Strategist`, social e pagos permanecem no agente falso. O stub da 1.3 não chama crawl nem modelo.
 
 6. **Coleta e modelo (fases seguintes):** crawl determinístico e limitado. O modelo de linguagem só redige sumário e plano de ação sobre achados já calculados. Falha do modelo não derruba o relatório determinístico.
 
@@ -43,5 +43,5 @@ O número 0056 já registra o mediador Wolverine. Este ADR usa o próximo númer
 
 - Mais um contexto no banco do tenant a partir da subfase 1.2.
   - *Mitigação:* o host aplica `MigrateAsync` no provisionamento e no startup, no mesmo desenho de Agents e SocialPublishing.
-- O host precisa montar o dossiê e coordenar relatório com proposta.
-  - *Mitigação:* a orquestração fica na raiz de composição; SiteIntelligence não abre o `DbContext` alheio.
+- O host precisa montar o dossiê e coordenar relatório com proposta. Os dois schemas não compartilham transação.
+  - *Mitigação:* a orquestração fica na raiz de composição; SiteIntelligence não abre o `DbContext` alheio. Relatório `Recorded` órfão é evitado pelo compensate (`Discarded`) quando o gate recusa.
