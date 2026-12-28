@@ -6,7 +6,7 @@ O bounded context **SiteIntelligence** é o dono dos relatórios de SEO e de GEO
 
 Os agentes deste módulo produzem relatório e estratégia de correção. Eles não alteram o site, não publicam post e não criam campanha. A aprovação é da agência.
 
-A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. A subfase 2.2 entrega as regras determinísticas `Seo.*` e o avaliador sobre o snapshot. A subfase 2.3 fecha a coleta SEO: `BuildSeoReportCommand` crawleia, avalia e persiste o relatório com achados e seção de velocidade. A corrida `Geo` permanece no stub da 1.3 até a Fase 4. Síntese, PDF e tela entram nas subfases seguintes.
+A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. A subfase 2.2 entrega as regras determinísticas `Seo.*` e o avaliador sobre o snapshot. A subfase 2.3 fecha a coleta SEO: `BuildSeoReportCommand` crawleia, avalia e persiste o relatório com achados e seção de velocidade. A subfase 3.1 acrescenta a síntese opcional: o modelo redige sumário e plano de ação sobre os achados já calculados. Falha do modelo grava o relatório determinístico com o aviso `Site.SummaryUnavailable`. A corrida `Geo` permanece no stub da 1.3 até a Fase 4. PDF e tela entram nas subfases seguintes.
 
 Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md)):
 
@@ -16,11 +16,11 @@ Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-
 - `SiteIntelligence.Infrastructure` referencia `SiteIntelligence.Application` e `BuildingBlocks.Infrastructure`.
 - `WebApi` referencia Application e Infrastructure e chama `AddSiteIntelligenceModule` uma vez. `WebApp` e `BackofficeApp` não referenciam `SiteIntelligence.Infrastructure`. Nesta subfase o `WebApp` ainda não referencia Application.
 
-`AddSiteIntelligenceModule` registra o pipeline in-process (`AddMessaging`) do assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteReportStore`, o `ISiteIntelligenceUnitOfWork`, o `ISiteIntelligenceSchemaMigrator`, o cliente HTTP `ISiteCrawler` (`HttpSiteCrawler`), o extrator `IHtmlPageExtractor` (`AngleSharpHtmlPageExtractor`), o avaliador `ISeoFindingEvaluator` e o cliente `IPageSpeedClient` (`HttpPageSpeedClient`, seção `PageSpeed`). Não registra hosted service nem cliente de modelo. O host inclui o assembly de Application na descoberta Wolverine. O host aplica a migração `siteintel` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. `SiteIntelligence.*` não referencia `Agents.*`.
+`AddSiteIntelligenceModule` registra o pipeline in-process (`AddMessaging`) do assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteReportStore`, o `ISiteIntelligenceUnitOfWork`, o `ISiteIntelligenceSchemaMigrator`, o cliente HTTP `ISiteCrawler` (`HttpSiteCrawler`), o extrator `IHtmlPageExtractor` (`AngleSharpHtmlPageExtractor`), o avaliador `ISeoFindingEvaluator`, o cliente `IPageSpeedClient` (`HttpPageSpeedClient`, seção `PageSpeed`) e o sintetizador `ISeoReportSummarizer` (`HttpSeoReportSummarizer`, seção `SiteAi`). Não registra hosted service. O host inclui o assembly de Application na descoberta Wolverine. O host aplica a migração `siteintel` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. `SiteIntelligence.*` não referencia `Agents.*`.
 
 ## 2. Catálogo de erros de negócio
 
-Códigos estáveis do módulo. As fábricas da subfase 1.2 emitem `Site.WorkspaceRequired`, `Site.FindingInvalid` e `Site.ReportInvalid`. A subfase 1.3 também emite `Site.ReportInvalid` para `RunId` vazio ou transição de status inválida, e `Site.ReportNotFound` quando o descarte não encontra o relatório da corrida. O migrador emite `Site.ConnectionStringRequired` e `Site.MigrationFailed`. A subfase 2.1 emite `Site.UrlUnreachable`, `Site.SeedUrlInvalid`, `Site.RobotsDisallow`, `Site.HttpError` e o aviso `Site.CrawlLimitExceeded`. A subfase 2.2 emite `Site.PageSpeedUnavailable` quando o adaptador PageSpeed falha; o avaliador converte essa falha em seção `NotMeasured`. `Site.SummaryUnavailable` entra na Fase 3.
+Códigos estáveis do módulo. As fábricas da subfase 1.2 emitem `Site.WorkspaceRequired`, `Site.FindingInvalid` e `Site.ReportInvalid`. A subfase 1.3 também emite `Site.ReportInvalid` para `RunId` vazio ou transição de status inválida, e `Site.ReportNotFound` quando o descarte não encontra o relatório da corrida. O migrador emite `Site.ConnectionStringRequired` e `Site.MigrationFailed`. A subfase 2.1 emite `Site.UrlUnreachable`, `Site.SeedUrlInvalid`, `Site.RobotsDisallow`, `Site.HttpError` e o aviso `Site.CrawlLimitExceeded`. A subfase 2.2 emite `Site.PageSpeedUnavailable` quando o adaptador PageSpeed falha; o avaliador converte essa falha em seção `NotMeasured`. A subfase 3.1 emite o aviso `Site.SummaryUnavailable` quando a síntese falha.
 
 | Código | Quando |
 | :--- | :--- |
@@ -33,7 +33,7 @@ Códigos estáveis do módulo. As fábricas da subfase 1.2 emitem `Site.Workspac
 | `Site.RobotsDisallow` | `robots.txt` proíbe o user-agent do coletor na URL. A URL é pulada e vira achado. |
 | `Site.HttpError` | URL coletada devolveu 4xx ou 5xx, ou uma URL do sitemap não respondeu. Vira achado; não lança. |
 | `Site.PageSpeedUnavailable` | PageSpeed sem chave, HTTP de erro ou JSON sem métricas. O avaliador marca a seção de velocidade `NotMeasured` e segue. |
-| `Site.SummaryUnavailable` | Aviso. Achados determinísticos permanecem quando a síntese falha. |
+| `Site.SummaryUnavailable` | Aviso. Achados determinísticos permanecem quando a síntese falha, a chave `SiteAi` está vazia, o HTTP falha ou o JSON é inválido. A corrida não falha. |
 | `Site.ReportNotFound` | Relatório inexistente no workspace, ou corrida sem relatório no descarte. |
 | `Site.ConnectionStringRequired` | Migrador chamado sem connection string. |
 | `Site.MigrationFailed` | Falha ou cancelamento ao aplicar migrações do schema `siteintel`. |
@@ -68,6 +68,8 @@ Os códigos `Strategy.BudgetMismatch`, `Strategy.ChannelNotInDossier`, `Strategy
 Relatório nascido de corrida exige `RunId` não vazio e nasce `Recorded`. `MarkLinked` e `MarkDiscarded` só saem de `Recorded`; segunda transição devolve `Site.ReportInvalid`. Relatórios da fundação 1.2 sem corrida permanecem com `RunId` nulo. `SiteReportStatus` é `Recorded`, `Linked` ou `Discarded`. Relatório `Discarded` não entra em listagem futura de aprováveis.
 
 A seção de velocidade persiste em `SpeedStatus` (`Measured` ou `NotMeasured`), `SpeedReason` (`None`, `MissingApiKey` ou `ProviderFailed`) e, quando medida, `LcpMilliseconds`, `InpMilliseconds` e `Cls`. Relatório stub ou crawl sem chave PageSpeed nasce `NotMeasured` / `MissingApiKey`.
+
+A síntese persiste em `Summary` (nulo quando indisponível), `Actions` (`FindingCode`, `Effort`, `Impact` em `Low`/`Medium`/`High`), `Warnings` (códigos estáveis) e `SynthesisLanguageTokens`. A síntese não cria achado novo: ação com código ausente da lista de achados é descartada.
 
 ### 3.3 JSON de exemplo
 
@@ -351,7 +353,7 @@ A corrida `Seo` chama este avaliador a partir da 2.3, via `BuildSeoReportCommand
 
 ## 8. Comando do relatório SEO (Subfase 2.3)
 
-`BuildSeoReportCommand` (`Result<SiteReport>`) recebe `WorkspaceId`, `RunId`, `SeedUrl` e `WorkspaceName` já montados pelo host. SiteIntelligence continua sem ler Agents nem Tenants. O handler valida o contrato, relê o relatório do mesmo `RunId` se já existir, crawleia, avalia e grava `crawlRan: true` com os achados e a seção de velocidade.
+`BuildSeoReportCommand` (`Result<SiteReport>`) recebe `WorkspaceId`, `RunId`, `SeedUrl`, `WorkspaceName`, `Offer`, `MarketCountry` e `MarketCity` já montados pelo host. SiteIntelligence continua sem ler Agents nem Tenants. O handler valida o contrato, relê o relatório do mesmo `RunId` se já existir, crawleia, avalia, tenta a síntese e grava `crawlRan: true` com os achados, a seção de velocidade e o sumário ou o aviso.
 
 ```mermaid
 sequenceDiagram
@@ -361,6 +363,7 @@ sequenceDiagram
     participant Build as BuildSeoReport
     participant Crawl as ISiteCrawler
     participant Eval as ISeoFindingEvaluator
+    participant Sum as ISeoReportSummarizer
     participant Store as ISiteReportStore
     participant Gate as IProposalGate
 
@@ -369,12 +372,18 @@ sequenceDiagram
     alt sem dossiê
         Host-->>Exec: Agents.DossierNotFound
     else dossiê vigente
-        Host->>Build: SeedUrl e WorkspaceName
+        Host->>Build: SeedUrl, Offer e praça
         Build->>Crawl: CrawlAsync
         alt Site.UrlUnreachable
             Build-->>Host: falha, sem relatório
         else snapshot
             Build->>Eval: EvaluateAsync
+            Build->>Sum: achados, oferta e praça
+            alt síntese ok
+                Sum-->>Build: summary e actions
+            else Site.SummaryUnavailable
+                Note over Build: achados permanecem
+            end
             Build->>Store: grava SiteReport
             Build-->>Host: SiteReport
             Host-->>Exec: JSON com reportId
@@ -385,11 +394,13 @@ sequenceDiagram
 
 O host lê `IClientDossierRepository` em vez de `GetClientDossierQuery`, porque essa consulta exige `AgentsRead` e o consumidor de `agents.run.requested.v1` restaura só o tenant. Sem revisão vigente: `Agents.DossierNotFound`, crawl não dispara, `providerCalled: false`. O nome do workspace vem de `GetWorkspaceByIdQuery`; falha ou ausência deixa `WorkspaceName` nulo e a regra de JSON-LD não dispara.
 
-Workspace vazio: `Site.WorkspaceRequired`. `RunId` vazio: `Site.ReportInvalid`. URL semente ausente, relativa ou que não seja `https`: `Site.SeedUrlInvalid`. Host sem resposta: `Site.UrlUnreachable`, sem gravar relatório. Crawl sem página HTML: `Site.ReportInvalid`. Segunda chamada com o mesmo `RunId` devolve o relatório já persistido e não crawleia de novo.
+Workspace vazio: `Site.WorkspaceRequired`. `RunId` vazio: `Site.ReportInvalid`. URL semente ausente, relativa ou que não seja `https`: `Site.SeedUrlInvalid`. Host sem resposta: `Site.UrlUnreachable`, sem gravar relatório. Crawl sem página HTML: `Site.ReportInvalid`. Segunda chamada com o mesmo `RunId` devolve o relatório já persistido, não crawleia de novo e não chama o modelo de novo.
 
-Sucesso ou crawl tentado: `providerCalled: true`, `SiteCrawls: 1`, `LanguageTokens: 0`. A síntese entra na Fase 3. Compensate continua `DiscardSiteReportCommand`.
+Sucesso ou crawl tentado: `providerCalled: true`, `SiteCrawls: 1`. `LanguageTokens` é o uso da síntese (0 se o modelo não rodou). Falha da síntese não falha a corrida. Compensate continua `DiscardSiteReportCommand`.
 
-JSON do relatório determinístico, só com achados, antes da síntese:
+JSON do relatório determinístico, só com achados, quando a síntese ainda não rodou:
+
+
 
 ```json
 {
@@ -415,11 +426,90 @@ JSON do relatório determinístico, só com achados, antes da síntese:
 }
 ```
 
-Site limpo devolve `findings: []`. Não há campo `summary` nesta subfase.
+Site limpo devolve `findings: []`.
 
-## 9. Fora de escopo desta subfase
+## 9. Síntese do relatório SEO (Subfase 3.1)
 
-- Síntese, PDF, rotas HTTP e tela Blazor: fases 3 e 4.
+A coleta continua determinística. O modelo de linguagem só redige o sumário e o plano de ação em cima dos achados já calculados. A síntese **não cria achado novo**.
+
+`ISeoReportSummarizer` recebe só:
+
+- achados (`code`, `severity`, `url`, `evidence`, `recommendation`);
+- oferta do dossiê;
+- país e cidade da praça.
+
+Não recebe HTML bruto, chave, connection string nem prompt persistido. O host monta oferta e praça a partir do dossiê vigente.
+
+JSON que o modelo deve devolver:
+
+```json
+{
+  "summary": "A home perde indexação por title ausente; a oferta precisa de texto visível.",
+  "actions": [
+    { "findingCode": "Seo.TitleMissing", "effort": "Low", "impact": "High" }
+  ]
+}
+```
+
+Filtro na Application, depois do parse:
+
+- `findingCode` ausente da lista de achados: a ação é descartada.
+- `effort` ou `impact` fora de `Low`, `Medium` e `High`: a ação é descartada.
+- no máximo uma ação por código presente.
+- `summary` vazio ou acima de 2000 caracteres: trata como falha do modelo.
+
+Falha do modelo, chave `SiteAi` vazia, HTTP de erro, timeout ou JSON inválido: o relatório determinístico permanece `Recorded`, `summary` fica nulo, `actions` fica vazio e `warnings` contém `Site.SummaryUnavailable`. A corrida não falha.
+
+Tokens: se o provedor devolve `usage.total_tokens`, o relatório grava esse valor limitado a 8000. Sem chamada ao modelo, tokens 0.
+
+Opções `SiteAi` (`BaseUrl`, `Model`, `ApiKey`, `Temperature` padrão 0.2, `MaxTokens`, `TimeoutSeconds`) são independentes de `SocialAi`. A chave vive em `.env` (`SiteAi__ApiKey`). Sem chave, o adaptador não chama a rede.
+
+A flag `agents.seo` já impede a corrida `Seo` quando desligada. Esta subfase não cria flag extra.
+
+JSON do relatório com síntese:
+
+```json
+{
+  "id": "9b2c1d70-4e5f-4a61-8c3d-2e1f0a9b8c7d",
+  "workspaceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "kind": "Seo",
+  "pagesCrawled": 3,
+  "crawlRan": true,
+  "summary": "A home perde indexação por title ausente.",
+  "warnings": [],
+  "actions": [
+    { "findingCode": "Seo.TitleMissing", "effort": "Low", "impact": "High" }
+  ],
+  "findings": [
+    {
+      "code": "Seo.TitleMissing",
+      "severity": "High",
+      "url": "https://cliente.example/",
+      "evidence": "A página não declara a tag title.",
+      "recommendation": "Incluir um title único com até 60 caracteres."
+    }
+  ]
+}
+```
+
+JSON quando a síntese falha:
+
+```json
+{
+  "summary": null,
+  "warnings": ["Site.SummaryUnavailable"],
+  "actions": [],
+  "findings": [
+    { "code": "Seo.TitleMissing", "severity": "High" }
+  ]
+}
+```
+
+A proposta da corrida continua `{"schema":"siteintel.report.v1","reportId":"...","kind":"Seo"}`. A leitura HTTP do relatório entra na subfase 3.2.
+
+## 10. Fora de escopo desta subfase
+
+- Gate `SeoProposalGate`, rotas HTTP, PDF e tela Blazor: subfases 3.2 a 3.4.
 - Coleta e relatório GEO: Fase 4. A corrida `Geo` continua no stub da 1.3.
 - Estrategista digital, vigência e handoff: fases 5 e 6, no módulo Agents.
 - Correção do HTML do cliente, injeção de `llms.txt`, crawl autenticado e raspagem de buscador.

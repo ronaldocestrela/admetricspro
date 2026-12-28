@@ -24,10 +24,10 @@ public static class SiteIntelligenceModuleServiceExtensions
     private const int SiteCrawlOptionsDefaultTimeoutSeconds = 10;
 
     /// <summary>
-    /// Registra o pipeline in-process, a persistência do schema siteintel, o migrador, o crawl, o extrator HTML, o avaliador SEO e o PageSpeed.
+    /// Registra o pipeline in-process, a persistência do schema siteintel, o migrador, o crawl, o extrator HTML, o avaliador SEO, o PageSpeed e a síntese SiteAi.
     /// </summary>
     /// <param name="services">Coleção de serviços da aplicação.</param>
-    /// <param name="configuration">Configuração da aplicação, inclusive as seções <c>SiteCrawl</c> e <c>PageSpeed</c>.</param>
+    /// <param name="configuration">Configuração da aplicação, inclusive as seções <c>SiteCrawl</c>, <c>PageSpeed</c> e <c>SiteAi</c>.</param>
     /// <returns>A coleção de serviços para encadeamento fluente.</returns>
     public static IServiceCollection AddSiteIntelligenceModule(this IServiceCollection services, IConfiguration configuration)
     {
@@ -66,6 +66,26 @@ public static class SiteIntelligenceModuleServiceExtensions
         services.AddHttpClient<IPageSpeedClient, HttpPageSpeedClient>(client =>
             {
                 client.Timeout = TimeSpan.FromSeconds(30);
+            })
+            .RemoveAllLoggers();
+
+        services.Configure<SiteAiOptions>(options =>
+        {
+            configuration.GetSection(SiteAiOptions.SectionName).Bind(options);
+            options.ApiKey = configuration["SITE_AI_API_KEY"] ?? options.ApiKey;
+            options.BaseUrl = configuration["SITE_AI_BASE_URL"] ?? options.BaseUrl;
+            options.Model = configuration["SITE_AI_MODEL"] ?? options.Model;
+        });
+        services.AddHttpClient<ISeoReportSummarizer, HttpSeoReportSummarizer>((sp, client) =>
+            {
+                var options = sp.GetRequiredService<IOptions<SiteAiOptions>>().Value;
+                if (!string.IsNullOrWhiteSpace(options.BaseUrl))
+                {
+                    client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
+                }
+
+                var timeoutSeconds = options.TimeoutSeconds > 0 ? options.TimeoutSeconds : 30;
+                client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
             })
             .RemoveAllLoggers();
 

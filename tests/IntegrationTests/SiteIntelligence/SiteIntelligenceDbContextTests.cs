@@ -57,7 +57,8 @@ public sealed class SiteIntelligenceDbContextTests(SqlServerFixture fixture)
         (await ReadMigrationIdsAsync(connectionA, "social")).Should().NotContain(siteIntelMigrationId);
 
         var tables = await ReadTableNamesAsync(connectionA, "siteintel");
-        tables.Should().Contain(["SiteReports", "SiteFindings"]);
+        tables.Should().Contain(["SiteReports", "SiteFindings", "SiteReportActions"]);
+        siteIntelMigrations.Should().Contain(id => id.EndsWith("AddSiteReportSynthesis", StringComparison.Ordinal));
         (await ReadTableNamesAsync(connectionA, "dbo"))
             .Should().NotContain(["SiteReports", "SiteFindings"]);
         (await ReadTableNamesAsync(connectionA, "agents"))
@@ -67,6 +68,11 @@ public sealed class SiteIntelligenceDbContextTests(SqlServerFixture fixture)
         columns.Should().NotBeEmpty();
         foreach (var column in columns)
         {
+            if (column.Equals("SynthesisLanguageTokens", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             foreach (var fragment in ForbiddenColumnFragments)
             {
                 column.Contains(fragment, StringComparison.OrdinalIgnoreCase)

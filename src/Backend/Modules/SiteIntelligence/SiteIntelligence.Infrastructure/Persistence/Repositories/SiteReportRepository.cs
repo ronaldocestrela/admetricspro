@@ -28,6 +28,7 @@ public sealed class SiteReportRepository : ISiteReportRepository
         return await context.SiteReports
             .AsNoTracking()
             .Include(report => report.Findings)
+            .Include(report => report.Actions)
             .FirstOrDefaultAsync(report => report.Id == id, cancellationToken);
     }
 
@@ -39,6 +40,7 @@ public sealed class SiteReportRepository : ISiteReportRepository
         return await context.SiteReports
             .AsNoTracking()
             .Include(report => report.Findings)
+            .Include(report => report.Actions)
             .FirstOrDefaultAsync(report => report.RunId == runId, cancellationToken);
     }
 
@@ -49,6 +51,7 @@ public sealed class SiteReportRepository : ISiteReportRepository
         var context = await RequireContextAsync(cancellationToken);
         return await context.SiteReports
             .Include(report => report.Findings)
+            .Include(report => report.Actions)
             .FirstOrDefaultAsync(report => report.RunId == runId, cancellationToken);
     }
 
@@ -80,6 +83,7 @@ public sealed class SiteReportRepository : ISiteReportRepository
         return await context.SiteReports
             .AsNoTracking()
             .Include(report => report.Findings)
+            .Include(report => report.Actions)
             .Where(report =>
                 report.WorkspaceId == workspaceId
                 && report.Kind == kind

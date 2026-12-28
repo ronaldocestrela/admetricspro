@@ -212,6 +212,102 @@ public sealed class SiteReportTests
         report.Status.Should().Be(expected);
     }
 
+    /// <summary>
+    /// Síntese válida grava sumário e ações sem criar achado novo.
+    /// </summary>
+    [Fact]
+    public void ApplySynthesis_QuandoValida_DeveGuardarSumarioEAcoesSemNovoAchado()
+    {
+        var finding = TitleMissing();
+        var report = SiteReport.Create(
+            WorkspaceId,
+            SiteReportKind.Seo,
+            pagesCrawled: 1,
+            crawlRan: true,
+            findings: [finding]).Value;
+        var action = SiteReportAction.Create(
+            "Seo.TitleMissing",
+            SiteReportActionLevel.Low,
+            SiteReportActionLevel.High).Value;
+
+        var result = report.ApplySynthesis(
+            "A home perde indexação por title ausente.",
+            [action],
+            languageTokens: 120);
+
+        result.IsSuccess.Should().BeTrue();
+        report.Summary.Should().Be("A home perde indexação por title ausente.");
+        report.Actions.Should().ContainSingle(item => item.FindingCode == "Seo.TitleMissing");
+        report.Warnings.Should().BeEmpty();
+        report.SynthesisLanguageTokens.Should().Be(120);
+        report.Findings.Should().ContainSingle(item => item.Id == finding.Id);
+    }
+
+    /// <summary>
+    /// Sumário acima do teto falha e não altera o relatório.
+    /// </summary>
+    [Fact]
+    public void ApplySynthesis_QuandoSumarioAcimaDoTeto_DeveRetornarReportInvalid()
+    {
+        var report = SiteReport.Create(
+            WorkspaceId,
+            SiteReportKind.Seo,
+            pagesCrawled: 1,
+            crawlRan: true,
+            findings: []).Value;
+
+        var result = report.ApplySynthesis(new string('a', SiteIntelligenceLimits.MaxSummaryLength + 1), [], 10);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SiteIntelligenceErrors.ReportInvalid.Code);
+        report.Summary.Should().BeNull();
+        report.Actions.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Aviso de síntese indisponível convive com os achados determinísticos.
+    /// </summary>
+    [Fact]
+    public void MarkSummaryUnavailable_DeveGuardarAvisoSemAlterarAchados()
+    {
+        var finding = TitleMissing();
+        var report = SiteReport.Create(
+            WorkspaceId,
+            SiteReportKind.Seo,
+            pagesCrawled: 1,
+            crawlRan: true,
+            findings: [finding]).Value;
+
+        var result = report.MarkSummaryUnavailable(languageTokens: 0);
+
+        result.IsSuccess.Should().BeTrue();
+        report.Summary.Should().BeNull();
+        report.Actions.Should().BeEmpty();
+        report.Warnings.Should().ContainSingle(code => code == SiteIntelligenceErrors.SummaryUnavailable.Code);
+        report.Findings.Should().ContainSingle(item => item.Id == finding.Id);
+        report.SynthesisLanguageTokens.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Ação com código vazio ou nível desconhecido falha na fábrica.
+    /// </summary>
+    [Fact]
+    public void SiteReportAction_QuandoContratoInvalido_DeveRetornarReportInvalid()
+    {
+        SiteReportAction.Create(" ", SiteReportActionLevel.Low, SiteReportActionLevel.High)
+            .Error.Code.Should().Be(SiteIntelligenceErrors.ReportInvalid.Code);
+        SiteReportAction.Create("Seo.TitleMissing", (SiteReportActionLevel)99, SiteReportActionLevel.High)
+            .Error.Code.Should().Be(SiteIntelligenceErrors.ReportInvalid.Code);
+    }
+
+    private static SiteFinding TitleMissing() =>
+        SiteFinding.Create(
+            "Seo.TitleMissing",
+            SiteFindingSeverity.High,
+            "https://cliente.example/",
+            "A home não declara a tag title.",
+            "Incluir um title único com até 60 caracteres.").Value;
+
     private static SiteReport CreateForRun() =>
         SiteReport.Create(
             WorkspaceId,

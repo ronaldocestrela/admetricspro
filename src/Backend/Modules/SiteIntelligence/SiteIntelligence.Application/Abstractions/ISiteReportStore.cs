@@ -34,6 +34,10 @@ public interface ISiteReportStore
     /// <param name="lcpMilliseconds">LCP em milissegundos, quando medido.</param>
     /// <param name="inpMilliseconds">INP em milissegundos, quando medido.</param>
     /// <param name="cls">CLS, quando medido.</param>
+    /// <param name="summary">Sumário da síntese, ou nulo quando indisponível.</param>
+    /// <param name="actions">Ações da síntese ligadas a achados existentes.</param>
+    /// <param name="summaryUnavailable">Verdadeiro quando a síntese falhou e o aviso deve ser gravado.</param>
+    /// <param name="synthesisLanguageTokens">Tokens de linguagem da síntese.</param>
     /// <param name="cancellationToken">Token de cancelamento.</param>
     /// <returns>O relatório gravado ou falha de contrato.</returns>
     Task<Result<SiteReport>> RecordCrawledSeoAsync(
@@ -46,6 +50,10 @@ public interface ISiteReportStore
         double? lcpMilliseconds,
         double? inpMilliseconds,
         double? cls,
+        string? summary = null,
+        IReadOnlyList<SiteReportAction>? actions = null,
+        bool summaryUnavailable = false,
+        int synthesisLanguageTokens = 0,
         CancellationToken cancellationToken = default);
 
     /// <summary>

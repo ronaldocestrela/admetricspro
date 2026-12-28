@@ -9,6 +9,8 @@ namespace SiteIntelligence.Domain.Reports;
 public sealed class SiteReport : AggregateRoot<Guid>
 {
     private readonly List<SiteFinding> _findings;
+    private readonly List<SiteReportAction> _actions;
+    private readonly List<string> _warnings;
 
     private SiteReport(
         Guid id,
@@ -34,6 +36,8 @@ public sealed class SiteReport : AggregateRoot<Guid>
         PagesCrawled = pagesCrawled;
         CrawlRan = crawlRan;
         _findings = [.. findings];
+        _actions = [];
+        _warnings = [];
         CreatedAtUtc = createdAtUtc;
         SpeedStatus = speedStatus;
         SpeedReason = speedReason;
@@ -46,6 +50,8 @@ public sealed class SiteReport : AggregateRoot<Guid>
         : base(Guid.Empty)
     {
         _findings = [];
+        _actions = [];
+        _warnings = [];
         CreatedAtUtc = DateTime.UtcNow;
         Status = SiteReportStatus.Recorded;
         SpeedStatus = SiteSpeedStatus.NotMeasured;
@@ -116,6 +122,26 @@ public sealed class SiteReport : AggregateRoot<Guid>
     /// Obtém o CLS quando a seção foi medida.
     /// </summary>
     public double? Cls { get; private set; }
+
+    /// <summary>
+    /// Obtém o sumário da síntese, ou nulo quando a síntese não está disponível.
+    /// </summary>
+    public string? Summary { get; private set; }
+
+    /// <summary>
+    /// Obtém as ações da síntese. A lista não acrescenta achado.
+    /// </summary>
+    public IReadOnlyList<SiteReportAction> Actions => _actions;
+
+    /// <summary>
+    /// Obtém os códigos de aviso do relatório, inclusive <c>Site.SummaryUnavailable</c>.
+    /// </summary>
+    public IReadOnlyList<string> Warnings => _warnings;
+
+    /// <summary>
+    /// Obtém os tokens de linguagem liquidados pela síntese. Zero quando o modelo não rodou.
+    /// </summary>
+    public int SynthesisLanguageTokens { get; private set; }
 
     /// <summary>
     /// Cria um relatório válido ou devolve falha de workspace ou de contrato.
@@ -204,6 +230,72 @@ public sealed class SiteReport : AggregateRoot<Guid>
             lcpMilliseconds,
             inpMilliseconds,
             cls);
+    }
+
+    /// <summary>
+    /// Grava a síntese sobre os achados já calculados. Não cria achado novo.
+    /// </summary>
+    /// <param name="summary">Sumário redigido. Obrigatório, até o teto.</param>
+    /// <param name="actions">Ações já validadas. Nulo equivale a lista vazia.</param>
+    /// <param name="languageTokens">Tokens reportados pelo provedor. Negativo falha.</param>
+    /// <returns>Sucesso ou <see cref="SiteIntelligenceErrors.ReportInvalid"/>.</returns>
+    public Result ApplySynthesis(
+        string? summary,
+        IReadOnlyList<SiteReportAction>? actions,
+        int languageTokens)
+    {
+        var normalizedSummary = summary?.Trim() ?? string.Empty;
+        if (normalizedSummary.Length == 0 || normalizedSummary.Length > SiteIntelligenceLimits.MaxSummaryLength)
+        {
+            return Result.Failure(SiteIntelligenceErrors.ReportInvalid);
+        }
+
+        if (languageTokens < 0)
+        {
+            return Result.Failure(SiteIntelligenceErrors.ReportInvalid);
+        }
+
+        var items = actions ?? [];
+        if (items.Any(action => action is null))
+        {
+            return Result.Failure(SiteIntelligenceErrors.ReportInvalid);
+        }
+
+        var findingCodes = _findings.Select(finding => finding.Code).ToHashSet(StringComparer.Ordinal);
+        if (items.Any(action => !findingCodes.Contains(action.FindingCode)))
+        {
+            return Result.Failure(SiteIntelligenceErrors.ReportInvalid);
+        }
+
+        Summary = normalizedSummary;
+        _actions.Clear();
+        _actions.AddRange(items);
+        _warnings.RemoveAll(code => code == SiteIntelligenceErrors.SummaryUnavailable.Code);
+        SynthesisLanguageTokens = Math.Min(languageTokens, SiteIntelligenceLimits.MaxSynthesisLanguageTokens);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Marca a síntese como indisponível e conserva os achados determinísticos.
+    /// </summary>
+    /// <param name="languageTokens">Tokens já consumidos, se o provedor os reportou. Negativo falha.</param>
+    /// <returns>Sucesso ou <see cref="SiteIntelligenceErrors.ReportInvalid"/>.</returns>
+    public Result MarkSummaryUnavailable(int languageTokens = 0)
+    {
+        if (languageTokens < 0)
+        {
+            return Result.Failure(SiteIntelligenceErrors.ReportInvalid);
+        }
+
+        Summary = null;
+        _actions.Clear();
+        if (!_warnings.Contains(SiteIntelligenceErrors.SummaryUnavailable.Code, StringComparer.Ordinal))
+        {
+            _warnings.Add(SiteIntelligenceErrors.SummaryUnavailable.Code);
+        }
+
+        SynthesisLanguageTokens = Math.Min(languageTokens, SiteIntelligenceLimits.MaxSynthesisLanguageTokens);
+        return Result.Success();
     }
 
     /// <summary>

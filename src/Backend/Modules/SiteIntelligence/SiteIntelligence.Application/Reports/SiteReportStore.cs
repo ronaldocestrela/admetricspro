@@ -65,6 +65,10 @@ public sealed class SiteReportStore : ISiteReportStore
         double? lcpMilliseconds,
         double? inpMilliseconds,
         double? cls,
+        string? summary = null,
+        IReadOnlyList<SiteReportAction>? actions = null,
+        bool summaryUnavailable = false,
+        int synthesisLanguageTokens = 0,
         CancellationToken cancellationToken = default)
     {
         var existing = await _reports.GetByRunIdAsync(runId, cancellationToken);
@@ -88,6 +92,23 @@ public sealed class SiteReportStore : ISiteReportStore
         if (created.IsFailure)
         {
             return created;
+        }
+
+        if (summaryUnavailable)
+        {
+            var unavailable = created.Value.MarkSummaryUnavailable(synthesisLanguageTokens);
+            if (unavailable.IsFailure)
+            {
+                return Result<SiteReport>.Failure(unavailable.Error);
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(summary))
+        {
+            var applied = created.Value.ApplySynthesis(summary, actions, synthesisLanguageTokens);
+            if (applied.IsFailure)
+            {
+                return Result<SiteReport>.Failure(applied.Error);
+            }
         }
 
         await _reports.AddAsync(created.Value, cancellationToken);

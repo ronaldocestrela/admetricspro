@@ -89,4 +89,14 @@ public static class SiteIntelligenceLimits
     /// Limiar de CLS acima do qual a métrica é pobre.
     /// </summary>
     public const double PoorCls = 0.25;
+
+    /// <summary>
+    /// Teto de caracteres do sumário da síntese, já aparado.
+    /// </summary>
+    public const int MaxSummaryLength = 2000;
+
+    /// <summary>
+    /// Teto de tokens de linguagem liquidados por uma síntese SEO.
+    /// </summary>
+    public const int MaxSynthesisLanguageTokens = 8_000;
 }

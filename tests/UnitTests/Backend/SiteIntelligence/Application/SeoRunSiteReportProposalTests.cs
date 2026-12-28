@@ -156,7 +156,10 @@ public sealed class SeoRunSiteReportProposalTests
             var pageSpeed = Substitute.For<IPageSpeedClient>();
             pageSpeed.IsConfigured.Returns(false);
             var evaluator = new SeoFindingEvaluator(new AngleSharpHtmlPageExtractor(), pageSpeed);
-            var build = new BuildSeoReportCommandHandler(crawler, evaluator, store);
+            var summarizer = Substitute.For<ISeoReportSummarizer>();
+            summarizer.SummarizeAsync(Arg.Any<SeoReportSummaryRequest>(), Arg.Any<CancellationToken>())
+                .Returns(Result<SeoReportSynthesisDraft>.Failure(SiteIntelligenceErrors.SummaryUnavailable));
+            var build = new BuildSeoReportCommandHandler(crawler, evaluator, store, summarizer);
 
             var dossiers = new InMemoryDossierBag();
             var bus = new DispatchingCommandBus(record, discard, build);

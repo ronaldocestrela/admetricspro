@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using SiteIntelligence.Domain.Reports;
 
@@ -40,6 +42,20 @@ public sealed class SiteReportEntityTypeConfiguration : IEntityTypeConfiguration
         builder.Property(report => report.LcpMilliseconds);
         builder.Property(report => report.InpMilliseconds);
         builder.Property(report => report.Cls);
+        builder.Property(report => report.Summary)
+            .HasMaxLength(SiteIntelligenceLimits.MaxSummaryLength);
+        builder.Property(report => report.SynthesisLanguageTokens).IsRequired();
+        var warnings = builder.Property<List<string>>("_warnings")
+            .HasColumnName("WarningsJson")
+            .HasField("_warnings")
+            .UsePropertyAccessMode(PropertyAccessMode.Field)
+            .HasConversion(
+                value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
+                value => JsonSerializer.Deserialize<List<string>>(value, (JsonSerializerOptions?)null) ?? new List<string>());
+        warnings.Metadata.SetValueComparer(new ValueComparer<List<string>>(
+            (left, right) => (left ?? new List<string>()).SequenceEqual(right ?? new List<string>()),
+            value => value.Aggregate(0, (hash, item) => HashCode.Combine(hash, item.GetHashCode(StringComparison.Ordinal))),
+            value => value.ToList()));
 
         builder.HasIndex(report => new { report.WorkspaceId, report.Kind });
         builder.HasIndex(report => report.RunId)
@@ -55,5 +71,16 @@ public sealed class SiteReportEntityTypeConfiguration : IEntityTypeConfiguration
         builder.Navigation(report => report.Findings)
             .HasField("_findings")
             .UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.HasMany(report => report.Actions)
+            .WithOne()
+            .HasForeignKey("SiteReportId")
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Navigation(report => report.Actions)
+            .HasField("_actions")
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.Ignore(report => report.Warnings);
     }
 }

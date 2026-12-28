@@ -29,6 +29,11 @@ public sealed class SiteIntelligenceDbContext : DbContext
     public DbSet<SiteFinding> SiteFindings => Set<SiteFinding>();
 
     /// <summary>
+    /// Obtém o conjunto de ações da síntese dos relatórios.
+    /// </summary>
+    public DbSet<SiteReportAction> SiteReportActions => Set<SiteReportAction>();
+
+    /// <summary>
     /// Cria opções SQL Server com schema padrão <c>siteintel</c> e histórico de migrações isolado.
     /// </summary>
     /// <param name="connectionString">Connection string do banco do tenant.</param>

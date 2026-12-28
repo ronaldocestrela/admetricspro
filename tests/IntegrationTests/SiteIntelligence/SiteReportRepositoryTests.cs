@@ -141,6 +141,50 @@ public sealed class SiteReportRepositoryTests(SqlServerFixture fixture)
     }
 
     /// <summary>
+    /// Relê sumário, ações, aviso e tokens da síntese persistidos no relatório SEO.
+    /// </summary>
+    [Fact]
+    public async Task ReportRepository_Should_RoundTrip_Synthesis()
+    {
+        var tenantId = Guid.NewGuid();
+        var connectionString = await CreateMigratedDatabaseAsync(tenantId);
+        await using var scope = OpenScope(connectionString, tenantId);
+
+        var finding = SiteFinding.Create(
+            "Seo.TitleMissing",
+            SiteFindingSeverity.High,
+            "https://cliente.example/",
+            "A home não declara a tag title.",
+            "Incluir um title único com até 60 caracteres.").Value;
+        var report = SiteReport.Create(
+            Guid.NewGuid(),
+            SiteReportKind.Seo,
+            Guid.NewGuid(),
+            pagesCrawled: 1,
+            crawlRan: true,
+            findings: [finding]).Value;
+        var action = SiteReportAction.Create(
+            "Seo.TitleMissing",
+            SiteReportActionLevel.Low,
+            SiteReportActionLevel.High).Value;
+        report.ApplySynthesis("A home perde indexação por title ausente.", [action], 144)
+            .IsSuccess.Should().BeTrue();
+
+        await scope.Reports.AddAsync(report, CancellationToken.None);
+        await scope.UnitOfWork.CommitAsync(CancellationToken.None);
+
+        var stored = await scope.Reports.GetByIdAsync(report.Id, CancellationToken.None);
+        stored.Should().NotBeNull();
+        stored!.Summary.Should().Be("A home perde indexação por title ausente.");
+        stored.Actions.Should().ContainSingle(item => item.FindingCode == "Seo.TitleMissing");
+        stored.Actions[0].Effort.Should().Be(SiteReportActionLevel.Low);
+        stored.Actions[0].Impact.Should().Be(SiteReportActionLevel.High);
+        stored.Warnings.Should().BeEmpty();
+        stored.SynthesisLanguageTokens.Should().Be(144);
+        stored.Findings.Should().ContainSingle();
+    }
+
+    /// <summary>
     /// Token já cancelado interrompe o repositório e o commit antes de abrir o contexto.
     /// </summary>
     [Fact]

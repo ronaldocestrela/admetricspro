@@ -167,6 +167,12 @@ services:
       - SocialAi__Temperature=${SocialAi__Temperature:-0.7}
       - SocialAi__MaxTokens=${SocialAi__MaxTokens:-800}
       - SocialAi__TimeoutSeconds=${SocialAi__TimeoutSeconds:-60}
+      - SiteAi__BaseUrl=${SiteAi__BaseUrl:-https://api.openai.com/v1}
+      - SiteAi__Model=${SiteAi__Model:-gpt-4o-mini}
+      - SiteAi__ApiKey=${SiteAi__ApiKey:-}
+      - SiteAi__Temperature=${SiteAi__Temperature:-0.2}
+      - SiteAi__MaxTokens=${SiteAi__MaxTokens:-800}
+      - SiteAi__TimeoutSeconds=${SiteAi__TimeoutSeconds:-30}
       - SocialImageAi__BaseUrl=${SocialImageAi__BaseUrl:-https://generativelanguage.googleapis.com}
       - SocialImageAi__Model=${SocialImageAi__Model:-gemini-nano-banana-2.1}
       - SocialImageAi__ApiKey=${SocialImageAi__ApiKey:-}

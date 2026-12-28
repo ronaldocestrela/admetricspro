@@ -24,6 +24,7 @@ public sealed class BuildSeoReportCommandTests
     private readonly InMemorySiteReportRepository _reports = new();
     private readonly ISiteIntelligenceUnitOfWork _unitOfWork = Substitute.For<ISiteIntelligenceUnitOfWork>();
     private readonly ISiteCrawler _crawler = Substitute.For<ISiteCrawler>();
+    private readonly ISeoReportSummarizer _summarizer = Substitute.For<ISeoReportSummarizer>();
 
     /// <summary>
     /// Inicializa o commit em memória.
@@ -31,6 +32,8 @@ public sealed class BuildSeoReportCommandTests
     public BuildSeoReportCommandTests()
     {
         _unitOfWork.CommitAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(1));
+        _summarizer.SummarizeAsync(Arg.Any<SeoReportSummaryRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Result<SeoReportSynthesisDraft>.Failure(SiteIntelligenceErrors.SummaryUnavailable));
     }
 
     /// <summary>
@@ -230,6 +233,97 @@ public sealed class BuildSeoReportCommandTests
         result.Value.LcpMilliseconds.Should().BeNull();
         result.Value.InpMilliseconds.Should().BeNull();
         result.Value.Cls.Should().BeNull();
+        result.Value.Warnings.Should().Contain(SiteIntelligenceErrors.SummaryUnavailable.Code);
+    }
+
+    /// <summary>
+    /// Síntese válida grava sumário e ações e envia só achados e metadados do dossiê.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoSinteseOk_DeveGravarSumarioEAcoes()
+    {
+        _crawler.CrawlAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
+            .Returns(Result<SiteCrawlSnapshot>.Success(SnapshotWithoutTitle()));
+        _summarizer.SummarizeAsync(Arg.Any<SeoReportSummaryRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Result<SeoReportSynthesisDraft>.Success(new SeoReportSynthesisDraft(
+                "A home perde indexação por title ausente.",
+                [
+                    new SeoReportActionDraft("Seo.TitleMissing", "Low", "High"),
+                    new SeoReportActionDraft("Seo.InventedByModel", "Low", "High"),
+                ],
+                144)));
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            new BuildSeoReportCommand(WorkspaceId, RunId, SeedUrl, "Clinica", "Consulta inicial", "BR", "Sao Paulo"),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Summary.Should().Be("A home perde indexação por title ausente.");
+        result.Value.Actions.Should().ContainSingle(action => action.FindingCode == "Seo.TitleMissing");
+        result.Value.Actions.Should().NotContain(action => action.FindingCode == "Seo.InventedByModel");
+        result.Value.Findings.Should().NotContain(finding => finding.Code == "Seo.InventedByModel");
+        result.Value.Warnings.Should().BeEmpty();
+        result.Value.SynthesisLanguageTokens.Should().Be(144);
+        await _summarizer.Received(1).SummarizeAsync(
+            Arg.Is<SeoReportSummaryRequest>(request =>
+                request.Offer == "Consulta inicial"
+                && request.MarketCountry == "BR"
+                && request.MarketCity == "Sao Paulo"
+                && request.Findings.Any(finding => finding.Code == SeoFindingCodes.TitleMissing)
+                && request.Findings.All(finding => finding.Evidence.Contains("<html", StringComparison.Ordinal) == false)),
+            Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Falha do modelo ainda grava o relatório determinístico com o aviso de síntese.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoSinteseFalha_DeveGravarRelatorioComAviso()
+    {
+        _crawler.CrawlAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
+            .Returns(Result<SiteCrawlSnapshot>.Success(SnapshotWithoutTitle()));
+        _summarizer.SummarizeAsync(Arg.Any<SeoReportSummaryRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Result<SeoReportSynthesisDraft>.Failure(SiteIntelligenceErrors.SummaryUnavailable));
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            new BuildSeoReportCommand(WorkspaceId, RunId, SeedUrl, "Clinica", "Consulta inicial", "BR", null),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(SiteReportStatus.Recorded);
+        result.Value.Findings.Should().Contain(finding => finding.Code == SeoFindingCodes.TitleMissing);
+        result.Value.Summary.Should().BeNull();
+        result.Value.Actions.Should().BeEmpty();
+        result.Value.Warnings.Should().ContainSingle(code => code == SiteIntelligenceErrors.SummaryUnavailable.Code);
+        result.Value.SynthesisLanguageTokens.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Segunda chamada com o mesmo RunId não chama o modelo de novo.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoMesmoRunId_NaoDeveResumirDeNovo()
+    {
+        _crawler.CrawlAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
+            .Returns(Result<SiteCrawlSnapshot>.Success(SnapshotWithoutTitle()));
+        _summarizer.SummarizeAsync(Arg.Any<SeoReportSummaryRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Result<SeoReportSynthesisDraft>.Success(new SeoReportSynthesisDraft(
+                "Sumário persistido.",
+                [new SeoReportActionDraft("Seo.TitleMissing", "Low", "High")],
+                90)));
+        var handler = CreateHandler();
+        var command = new BuildSeoReportCommand(WorkspaceId, RunId, SeedUrl, "Clinica", "Consulta inicial", "BR", "Sao Paulo");
+
+        var first = await handler.Handle(command, CancellationToken.None);
+        var second = await handler.Handle(command, CancellationToken.None);
+
+        first.IsSuccess.Should().BeTrue();
+        second.Value.Id.Should().Be(first.Value.Id);
+        second.Value.Summary.Should().Be("Sumário persistido.");
+        await _summarizer.Received(1).SummarizeAsync(Arg.Any<SeoReportSummaryRequest>(), Arg.Any<CancellationToken>());
+        await _crawler.Received(1).CrawlAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>());
     }
 
     private BuildSeoReportCommandHandler CreateHandler()
@@ -238,7 +332,7 @@ public sealed class BuildSeoReportCommandTests
         pageSpeed.IsConfigured.Returns(false);
         var evaluator = new SeoFindingEvaluator(new AngleSharpHtmlPageExtractor(), pageSpeed);
         var store = new SiteReportStore(_reports, _unitOfWork);
-        return new BuildSeoReportCommandHandler(_crawler, evaluator, store);
+        return new BuildSeoReportCommandHandler(_crawler, evaluator, store, _summarizer);
     }
 
     private static SiteCrawlSnapshot SnapshotWithoutTitle() =>

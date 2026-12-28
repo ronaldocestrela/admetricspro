@@ -78,4 +78,10 @@ public static class SiteIntelligenceErrors
     /// </summary>
     public static Error PageSpeedUnavailable { get; } =
         Error.Failure("Site.PageSpeedUnavailable", "A medição de velocidade não está disponível.");
+
+    /// <summary>
+    /// Aviso quando a síntese do modelo falha. Os achados determinísticos permanecem.
+    /// </summary>
+    public static Error SummaryUnavailable { get; } =
+        Error.Failure("Site.SummaryUnavailable", "A síntese do relatório não está disponível.");
 }

@@ -16,7 +16,7 @@ using Tenants.Application.Workspaces.Queries.GetWorkspaceById;
 namespace WebApi.AgentsRuns;
 
 /// <summary>
-/// Executor do host: Seo monta o relatório determinístico; Geo permanece no stub; os demais kinds usam o agente falso.
+/// Executor do host: Seo monta o relatório com síntese opcional; Geo permanece no stub; os demais kinds usam o agente falso.
 /// </summary>
 public sealed class HostAgentRunExecutor : IAgentRunExecutor
 {
@@ -91,7 +91,14 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
         var workspaceName = workspace.IsSuccess ? workspace.Value.Name : null;
 
         var built = await _bus.SendAsync(
-            new BuildSeoReportCommand(run.WorkspaceId, run.Id, dossier.SiteUrl, workspaceName),
+            new BuildSeoReportCommand(
+                run.WorkspaceId,
+                run.Id,
+                dossier.SiteUrl,
+                workspaceName,
+                dossier.Offer,
+                dossier.Market.Country,
+                dossier.Market.City),
             cancellationToken);
         if (built.IsFailure)
         {
@@ -105,7 +112,7 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
         return AgentRunExecutionOutcome.Success(
             SerializeReport(built.Value.Id, SiteReportKind.Seo),
             providerCalled: true,
-            new AgentUsageReport(0, 0, 0, 1));
+            new AgentUsageReport(built.Value.SynthesisLanguageTokens, 0, 0, 1));
     }
 
     private async Task<AgentRunExecutionOutcome> RecordStubAsync(

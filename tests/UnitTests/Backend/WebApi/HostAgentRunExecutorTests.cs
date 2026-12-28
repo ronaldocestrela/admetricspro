@@ -55,7 +55,10 @@ public sealed class HostAgentRunExecutorTests
                 command.WorkspaceId == run.WorkspaceId
                 && command.RunId == run.Id
                 && command.SeedUrl == "https://cliente.example/oferta"
-                && command.WorkspaceName == "Clinica"),
+                && command.WorkspaceName == "Clinica"
+                && command.Offer == "Consulta inicial"
+                && command.MarketCountry == "BR"
+                && command.MarketCity == "Sao Paulo"),
             Arg.Any<CancellationToken>());
         await _bus.DidNotReceive().SendAsync(Arg.Any<RecordSiteReportCommand>(), Arg.Any<CancellationToken>());
     }
@@ -144,6 +147,28 @@ public sealed class HostAgentRunExecutorTests
         outcome.ProviderCalled.Should().BeTrue();
         outcome.Usage.SiteCrawls.Should().Be(1);
         outcome.Usage.LanguageTokens.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Tokens liquidados vêm do relatório quando a síntese rodou.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_QuandoSinteseConsomeTokens_DeveLiquidarUsoDoRelatorio()
+    {
+        var run = Running(AgentKind.Seo);
+        SeedDossier(run.WorkspaceId);
+        SeedWorkspace(run.WorkspaceId, "Clinica");
+        var report = CrawledReport(run.WorkspaceId, run.Id);
+        report.ApplySynthesis("Sumário da auditoria.", [], languageTokens: 1200).IsSuccess.Should().BeTrue();
+        _bus.SendAsync(Arg.Any<BuildSeoReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result<SiteReport>.Success(report));
+        var executor = CreateExecutor();
+
+        var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
+
+        outcome.Payload.IsSuccess.Should().BeTrue();
+        outcome.Usage.LanguageTokens.Should().Be(1200);
+        outcome.Usage.SiteCrawls.Should().Be(1);
     }
 
     /// <summary>

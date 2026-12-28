@@ -63,6 +63,37 @@ namespace SiteIntelligence.Infrastructure.Persistence.Migrations
                     b.ToTable("SiteFindings", "siteintel");
                 });
 
+            modelBuilder.Entity("SiteIntelligence.Domain.Reports.SiteReportAction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Effort")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("FindingCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Impact")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid>("SiteReportId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SiteReportId");
+
+                    b.ToTable("SiteReportActions", "siteintel");
+                });
+
             modelBuilder.Entity("SiteIntelligence.Domain.Reports.SiteReport", b =>
                 {
                     b.Property<Guid>("Id")
@@ -110,6 +141,17 @@ namespace SiteIntelligence.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("nvarchar(16)");
 
+                    b.Property<string>("Summary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int>("SynthesisLanguageTokens")
+                        .HasColumnType("int");
+
+                    b.Property<string>("WarningsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<Guid>("WorkspaceId")
                         .HasColumnType("uniqueidentifier");
 
@@ -134,8 +176,19 @@ namespace SiteIntelligence.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("SiteIntelligence.Domain.Reports.SiteReportAction", b =>
+                {
+                    b.HasOne("SiteIntelligence.Domain.Reports.SiteReport", null)
+                        .WithMany("Actions")
+                        .HasForeignKey("SiteReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SiteIntelligence.Domain.Reports.SiteReport", b =>
                 {
+                    b.Navigation("Actions");
+
                     b.Navigation("Findings");
                 });
 #pragma warning restore 612, 618
