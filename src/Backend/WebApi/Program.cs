@@ -145,6 +145,19 @@ builder.Services.AddScoped<Agents.Application.Abstractions.IAgentsFeaturePolicy,
 builder.Services.AddScoped<Agents.Application.Runs.FakeAgentRunExecutor>();
 builder.Services.RemoveAll<Agents.Application.Abstractions.IAgentRunExecutor>();
 builder.Services.AddScoped<Agents.Application.Abstractions.IAgentRunExecutor, WebApi.AgentsRuns.HostAgentRunExecutor>();
+builder.Services.RemoveAll<Agents.Application.Abstractions.IProposalGateRegistry>();
+builder.Services.AddScoped<Agents.Application.Abstractions.IProposalGateRegistry>(sp =>
+{
+    var reports = sp.GetRequiredService<SiteIntelligence.Application.Abstractions.ISiteReportRepository>();
+    var generic = new Agents.Application.Proposals.NonEmptyJsonProposalGate();
+    var seo = new WebApi.AgentsRuns.SeoProposalGate(reports);
+    var gates = Enum.GetValues<Agents.Domain.Runs.AgentKind>().ToDictionary(
+        kind => kind,
+        kind => kind == Agents.Domain.Runs.AgentKind.Seo
+            ? (Agents.Application.Abstractions.IProposalGate)seo
+            : generic);
+    return new Agents.Application.Proposals.ProposalGateRegistry(gates);
+});
 builder.Services.RemoveAll<SocialPublishing.Application.Abstractions.IEditorialPlanningAgentPolicy>();
 builder.Services.AddScoped<SocialPublishing.Application.Abstractions.IEditorialPlanningAgentPolicy, WebApi.Social.EditorialPlanningAgentFeaturePolicy>();
 builder.Services.AddOrganicMediaVolumeMigration(builder.Configuration);

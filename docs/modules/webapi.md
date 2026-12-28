@@ -39,6 +39,7 @@ A especificação OpenAPI v1 registra o componente de segurança corporativo:
 | `ApiHealthController` | `/api/v1/admin/api-health` | Monitoramento de rate limits de mídia (80%), saúde de tokens e cotas | 200 OK, 400 BadRequest, 422 UnprocessableEntity |
 | `BillingController` | `/api/v1/billing` | Régua de cobrança, suspensão progressiva e Dunning Engine | 200 OK, 400 BadRequest, 422 UnprocessableEntity |
 | `FeatureFlagsController` | `/api/v1/admin/feature-flags` | Governança de flags dinâmicas, rollouts e Kill Switches de emergência | 200 OK, 201 Created, 400 BadRequest, 404 NotFound, 409 Conflict, 422 UnprocessableEntity |
+| `SiteReportsController` | `/api/v1/site-reports` | Leitura de relatórios SEO/GEO do workspace (`agents.read`) | 200 OK, 400 BadRequest, 401 Unauthorized, 403 Forbidden, 404 NotFound |
 
 ---
 

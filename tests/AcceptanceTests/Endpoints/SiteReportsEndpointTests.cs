@@ -1,0 +1,317 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using BuildingBlocks.Domain.Primitives;
+using BuildingBlocks.Domain.Tenants;
+using FluentAssertions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
+using SiteIntelligence.Application.Abstractions;
+using SiteIntelligence.Contracts.Reports;
+using SiteIntelligence.Domain;
+using SiteIntelligence.Domain.Reports;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using WebApi.Controllers.v1;
+using Xunit;
+
+namespace AcceptanceTests.Endpoints;
+
+/// <summary>
+/// Testes de aceitação para GET /api/v1/site-reports (Subfase 3.2).
+/// </summary>
+public sealed class SiteReportsEndpointTests : IClassFixture<WebApplicationFactory<Program>>
+{
+    private readonly WebApplicationFactory<Program> _factory;
+    private static readonly Guid TestTenantId = Guid.NewGuid();
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private const string JwtTestKey = "site-reports-endpoint-test-jwt-key-32ch";
+
+    /// <summary>
+    /// Inicializa a suíte com a fábrica Web.
+    /// </summary>
+    /// <param name="factory">Fábrica de aplicação.</param>
+    public SiteReportsEndpointTests(WebApplicationFactory<Program> factory)
+    {
+        _factory = factory;
+    }
+
+    /// <summary>
+    /// Sem autenticação o GET por id retorna 401.
+    /// </summary>
+    [Fact]
+    public async Task GetReport_WithoutAuthentication_ShouldReturnUnauthorized()
+    {
+        var client = _factory.CreateClient();
+        var response = await client.GetAsync($"/api/v1/site-reports/{Guid.NewGuid()}?workspaceId={Guid.NewGuid()}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<SiteReportDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be("Auth.Unauthorized");
+    }
+
+    /// <summary>
+    /// Sem agents.read o GET retorna 403.
+    /// </summary>
+    [Fact]
+    public async Task GetReport_WithoutPermission_ShouldReturnForbidden()
+    {
+        var client = CreateHost(allowRead: false, seed: null).Client;
+        var response = await client.GetAsync($"/api/v1/site-reports/{Guid.NewGuid()}?workspaceId={Guid.NewGuid()}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<SiteReportDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be("Auth.Forbidden");
+    }
+
+    /// <summary>
+    /// Workspace vazio retorna 400 Site.WorkspaceRequired.
+    /// </summary>
+    [Fact]
+    public async Task GetReport_WhenWorkspaceEmpty_ShouldReturnBadRequest()
+    {
+        var client = CreateHost(allowRead: true, seed: null).Client;
+        var response = await client.GetAsync($"/api/v1/site-reports/{Guid.NewGuid()}?workspaceId={Guid.Empty}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<SiteReportDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be(SiteIntelligenceErrors.WorkspaceRequired.Code);
+    }
+
+    /// <summary>
+    /// Relatório inexistente retorna 404 Site.ReportNotFound.
+    /// </summary>
+    [Fact]
+    public async Task GetReport_WhenMissing_ShouldReturnNotFound()
+    {
+        var workspaceId = Guid.NewGuid();
+        var client = CreateHost(allowRead: true, seed: null).Client;
+        var response = await client.GetAsync($"/api/v1/site-reports/{Guid.NewGuid()}?workspaceId={workspaceId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<SiteReportDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be(SiteIntelligenceErrors.ReportNotFound.Code);
+    }
+
+    /// <summary>
+    /// Relatório válido devolve 200 com achados, sumário e avisos.
+    /// </summary>
+    [Fact]
+    public async Task GetReport_WhenPresent_ShouldReturnFindingsSummaryAndWarnings()
+    {
+        var workspaceId = Guid.NewGuid();
+        var report = SeedReport(workspaceId, summaryUnavailable: true);
+        var host = CreateHost(allowRead: true, seed: report);
+        var response = await host.Client.GetAsync($"/api/v1/site-reports/{report.Id}?workspaceId={workspaceId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadAsStringAsync();
+        json.Should().NotContain("prompt");
+        json.Should().NotContain("<html");
+        var envelope = JsonSerializer.Deserialize<Result<SiteReportDto>>(json, JsonOptions);
+        envelope!.IsSuccess.Should().BeTrue();
+        envelope.Value.Id.Should().Be(report.Id);
+        envelope.Value.Kind.Should().Be("Seo");
+        envelope.Value.Summary.Should().BeNull();
+        envelope.Value.Warnings.Should().Contain("Site.SummaryUnavailable");
+        envelope.Value.Findings.Should().ContainSingle(item => item.Code == SeoFindingCodes.TitleMissing);
+    }
+
+    /// <summary>
+    /// Lista por workspace e kind devolve 200 e omite descartados.
+    /// </summary>
+    [Fact]
+    public async Task ListReports_WhenPresent_ShouldReturnOkWithoutDiscarded()
+    {
+        var workspaceId = Guid.NewGuid();
+        var report = SeedReport(workspaceId, summaryUnavailable: false);
+        var discarded = SeedReport(workspaceId, summaryUnavailable: false);
+        discarded.MarkDiscarded().IsSuccess.Should().BeTrue();
+        var host = CreateHost(allowRead: true, seed: report, extra: discarded);
+        var response = await host.Client.GetAsync($"/api/v1/site-reports?workspaceId={workspaceId}&kind=Seo");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<IReadOnlyList<SiteReportDto>>>(JsonOptions);
+        envelope!.IsSuccess.Should().BeTrue();
+        envelope.Value.Should().ContainSingle(item => item.Id == report.Id);
+        envelope.Value.Should().NotContain(item => item.Id == discarded.Id);
+    }
+
+    /// <summary>
+    /// Kind inválido na lista retorna 400.
+    /// </summary>
+    [Fact]
+    public async Task ListReports_WhenKindInvalid_ShouldReturnBadRequest()
+    {
+        var workspaceId = Guid.NewGuid();
+        var client = CreateHost(allowRead: true, seed: null).Client;
+        var response = await client.GetAsync($"/api/v1/site-reports?workspaceId={workspaceId}&kind=seo");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<IReadOnlyList<SiteReportDto>>>(JsonOptions);
+        envelope!.Error.Code.Should().Be(SiteIntelligenceErrors.ReportInvalid.Code);
+    }
+
+    /// <summary>
+    /// Os GETs declaram EndpointSummary e os status HTTP do contrato.
+    /// </summary>
+    [Fact]
+    public void SiteReports_ShouldDeclareOpenApiAttributes()
+    {
+        AssertOpenApi(typeof(SiteReportsController).GetMethod(nameof(SiteReportsController.GetReport)), notFound: true);
+        AssertOpenApi(typeof(SiteReportsController).GetMethod(nameof(SiteReportsController.ListReports)), notFound: false);
+    }
+
+    private static void AssertOpenApi(MethodInfo? method, bool notFound)
+    {
+        method.Should().NotBeNull();
+        method!.GetCustomAttributes<EndpointSummaryAttribute>().Should().NotBeEmpty();
+        var produces = method.GetCustomAttributes<ProducesResponseTypeAttribute>().ToList();
+        produces.Should().Contain(attribute => attribute.StatusCode == StatusCodes.Status200OK);
+        produces.Should().Contain(attribute => attribute.StatusCode == StatusCodes.Status400BadRequest);
+        produces.Should().Contain(attribute => attribute.StatusCode == StatusCodes.Status401Unauthorized);
+        produces.Should().Contain(attribute => attribute.StatusCode == StatusCodes.Status403Forbidden);
+        if (notFound)
+        {
+            produces.Should().Contain(attribute => attribute.StatusCode == StatusCodes.Status404NotFound);
+        }
+    }
+
+    private ReportHost CreateHost(bool allowRead, SiteReport? seed, SiteReport? extra = null)
+    {
+        var reports = new InMemorySiteReportRepository();
+        if (seed is not null)
+        {
+            reports.Items.Add(seed);
+        }
+
+        if (extra is not null)
+        {
+            reports.Items.Add(extra);
+        }
+
+        var client = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["TenantJwt:SecretKey"] = JwtTestKey }));
+            builder.ConfigureServices(services =>
+            {
+                services.AddScoped<Tenants.Application.Rbac.Services.IPermissionEvaluator>(_ =>
+                    new TestPermissionEvaluator(allowRead));
+                services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp =>
+                    ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
+                services.AddScoped<ISiteReportRepository>(_ => reports);
+            });
+        }).CreateClient();
+
+        client.DefaultRequestHeaders.Add("X-Tenant-Id", TestTenantId.ToString());
+        client.DefaultRequestHeaders.Authorization = new("Bearer", CreateJwt());
+        return new ReportHost(client);
+    }
+
+    private static SiteReport SeedReport(Guid workspaceId, bool summaryUnavailable)
+    {
+        var finding = SiteFinding.Create(
+            SeoFindingCodes.TitleMissing,
+            SiteFindingSeverity.High,
+            "https://cliente.example/",
+            "A home não declara a tag title.",
+            "Incluir um title único com até 60 caracteres.").Value;
+        var report = SiteReport.Create(workspaceId, SiteReportKind.Seo, Guid.NewGuid(), 1, true, [finding]).Value;
+        if (summaryUnavailable)
+        {
+            report.MarkSummaryUnavailable().IsSuccess.Should().BeTrue();
+        }
+        else
+        {
+            report.ApplySynthesis("A home perde indexação por title ausente.", [], 12).IsSuccess.Should().BeTrue();
+        }
+
+        return report;
+    }
+
+    private static string CreateJwt() => new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+        issuer: "AdMetricsPro.Tenants",
+        audience: "AdMetricsPro.ClientApp",
+        claims:
+        [
+            new Claim("sub", Guid.NewGuid().ToString()),
+            new Claim("tenant_id", TestTenantId.ToString())
+        ],
+        expires: DateTime.UtcNow.AddMinutes(10),
+        signingCredentials: new SigningCredentials(
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(JwtTestKey)),
+            SecurityAlgorithms.HmacSha256)));
+
+    private sealed record ReportHost(HttpClient Client);
+
+    private sealed class TestPermissionEvaluator(bool allowRead) : Tenants.Application.Rbac.Services.IPermissionEvaluator
+    {
+        public Task<Result<bool>> HasPermissionAsync(
+            Guid userId,
+            TenantPermission permission,
+            Tenants.Application.Rbac.Models.PermissionContext? context = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<bool>.Success(permission == TenantPermission.AgentsRead && allowRead));
+
+        public IReadOnlySet<TenantPermission> GetPermissionsForRole(TenantRole role) =>
+            new HashSet<TenantPermission>();
+
+        public Task<Result<IReadOnlySet<TenantPermission>>> GetPermissionsForUserAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlySet<TenantPermission>>.Success(new HashSet<TenantPermission>()));
+    }
+
+    private sealed class TestPortfolio : Tenants.Application.Squads.Services.IUserPortfolioService
+    {
+        public Task<Result<bool>> HasAccessToWorkspaceAsync(Guid userId, Guid workspaceId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<bool>.Success(true));
+
+        public Task<Result<IReadOnlyList<Guid>>> GetAccessibleWorkspaceIdsAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<Guid>>.Success(Array.Empty<Guid>()));
+    }
+
+    private sealed class InMemorySiteReportRepository : ISiteReportRepository
+    {
+        public List<SiteReport> Items { get; } = [];
+
+        public Task<SiteReport?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Items.FirstOrDefault(report => report.Id == id));
+
+        public Task<SiteReport?> GetByRunIdAsync(Guid runId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Items.FirstOrDefault(report => report.RunId == runId));
+
+        public Task<SiteReport?> GetByRunIdForUpdateAsync(Guid runId, CancellationToken cancellationToken = default) =>
+            GetByRunIdAsync(runId, cancellationToken);
+
+        public Task AddAsync(SiteReport report, CancellationToken cancellationToken = default)
+        {
+            Items.Add(report);
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateAsync(SiteReport report, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task<IReadOnlyList<SiteReport>> ListByWorkspaceAndKindAsync(
+            Guid workspaceId,
+            SiteReportKind kind,
+            CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<SiteReport> listed = Items
+                .Where(report =>
+                    report.WorkspaceId == workspaceId
+                    && report.Kind == kind
+                    && report.Status != SiteReportStatus.Discarded)
+                .ToList();
+            return Task.FromResult(listed);
+        }
+    }
+}

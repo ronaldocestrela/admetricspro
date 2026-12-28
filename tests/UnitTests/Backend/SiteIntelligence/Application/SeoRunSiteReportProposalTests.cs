@@ -170,7 +170,7 @@ public sealed class SeoRunSiteReportProposalTests
             var agentsUow = Substitute.For<IAgentsUnitOfWork>();
             agentsUow.CommitAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(1));
             IProposalGateRegistry gates = gateAccepts
-                ? ProposalGateRegistry.CreateDefault()
+                ? new ProposalGateRegistry(CreateHostGates(reports))
                 : new ProposalGateRegistry(new Dictionary<AgentKind, IProposalGate>
                 {
                     [AgentKind.Seo] = new RejectingGate(),
@@ -360,10 +360,21 @@ public sealed class SeoRunSiteReportProposalTests
             Task.CompletedTask;
     }
 
+    private static Dictionary<AgentKind, IProposalGate> CreateHostGates(InMemorySiteReportRepository reports)
+    {
+        var generic = new NonEmptyJsonProposalGate();
+        var seo = new WebApi.AgentsRuns.SeoProposalGate(reports);
+        return Enum.GetValues<AgentKind>().ToDictionary(
+            kind => kind,
+            kind => kind == AgentKind.Seo ? (IProposalGate)seo : generic);
+    }
+
     private sealed class RejectingGate : IProposalGate
     {
-        public Result<ProposalDocument> Evaluate(string payloadJson) =>
-            Result<ProposalDocument>.Failure(AgentsErrors.ProposalInvalid);
+        public Task<Result<ProposalDocument>> EvaluateAsync(
+            string payloadJson,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<ProposalDocument>.Failure(AgentsErrors.ProposalInvalid));
     }
 
     private sealed class AlwaysEnabledFeatures : IAgentsFeaturePolicy

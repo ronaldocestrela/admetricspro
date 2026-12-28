@@ -13,6 +13,7 @@ public interface IProposalGate
     /// Avalia o JSON candidato e devolve o documento aceito ou <c>Agents.ProposalInvalid</c>.
     /// </summary>
     /// <param name="payloadJson">JSON produzido pelo executor da corrida.</param>
+    /// <param name="cancellationToken">Token de cancelamento da avaliação.</param>
     /// <returns>O documento aceito ou falha de contrato.</returns>
-    Result<ProposalDocument> Evaluate(string payloadJson);
+    Task<Result<ProposalDocument>> EvaluateAsync(string payloadJson, CancellationToken cancellationToken = default);
 }

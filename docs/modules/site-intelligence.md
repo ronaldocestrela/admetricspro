@@ -6,7 +6,7 @@ O bounded context **SiteIntelligence** é o dono dos relatórios de SEO e de GEO
 
 Os agentes deste módulo produzem relatório e estratégia de correção. Eles não alteram o site, não publicam post e não criam campanha. A aprovação é da agência.
 
-A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. A subfase 2.2 entrega as regras determinísticas `Seo.*` e o avaliador sobre o snapshot. A subfase 2.3 fecha a coleta SEO: `BuildSeoReportCommand` crawleia, avalia e persiste o relatório com achados e seção de velocidade. A subfase 3.1 acrescenta a síntese opcional: o modelo redige sumário e plano de ação sobre os achados já calculados. Falha do modelo grava o relatório determinístico com o aviso `Site.SummaryUnavailable`. A corrida `Geo` permanece no stub da 1.3 até a Fase 4. PDF e tela entram nas subfases seguintes.
+A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. A subfase 2.2 entrega as regras determinísticas `Seo.*` e o avaliador sobre o snapshot. A subfase 2.3 fecha a coleta SEO: `BuildSeoReportCommand` crawleia, avalia e persiste o relatório com achados e seção de velocidade. A subfase 3.1 acrescenta a síntese opcional: o modelo redige sumário e plano de ação sobre os achados já calculados. Falha do modelo grava o relatório determinístico com o aviso `Site.SummaryUnavailable`. A subfase 3.2 troca o gate genérico da proposta `Seo` por `SeoProposalGate` e expõe a leitura HTTP do relatório. A corrida `Geo` permanece no stub da 1.3 até a Fase 4. PDF e tela entram nas subfases seguintes.
 
 Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md)):
 
@@ -110,15 +110,15 @@ Relatório com um achado:
 }
 ```
 
-Estes JSON descrevem o modelo persistido. As rotas HTTP de leitura entram na Fase 3.
+Estes JSON descrevem o modelo persistido. A leitura HTTP entra na subfase 3.2.
 
-JSON da proposta que a corrida `Seo` ou `Geo` materializa nesta subfase (o gate genérico da plataforma ainda aceita qualquer objeto):
+JSON da proposta que a corrida `Seo` ou `Geo` materializa:
 
 ```json
 {"schema":"siteintel.report.v1","reportId":"3fa85f64-5717-4562-b3fc-2c963f66afa6","kind":"Seo"}
 ```
 
-O gate `SeoProposalGate` / `GeoProposalGate` fica nas subfases 3.2 / 4.2.
+O gate `SeoProposalGate` entra na subfase 3.2. O gate `GeoProposalGate` fica na subfase 4.2.
 
 ## 4. Persistência
 
@@ -181,7 +181,7 @@ sequenceDiagram
     else demais kinds
         Host-->>Exec: FakeAgentRunExecutor
     end
-    Exec->>Gate: Evaluate
+    Exec->>Gate: EvaluateAsync
     alt gate aceita
         Exec->>Exec: AgentProposal PendingApproval
     else gate recusa
@@ -389,7 +389,7 @@ sequenceDiagram
             Host-->>Exec: JSON com reportId
         end
     end
-    Exec->>Gate: Evaluate
+    Exec->>Gate: EvaluateAsync
 ```
 
 O host lê `IClientDossierRepository` em vez de `GetClientDossierQuery`, porque essa consulta exige `AgentsRead` e o consumidor de `agents.run.requested.v1` restaura só o tenant. Sem revisão vigente: `Agents.DossierNotFound`, crawl não dispara, `providerCalled: false`. O nome do workspace vem de `GetWorkspaceByIdQuery`; falha ou ausência deixa `WorkspaceName` nulo e a regra de JSON-LD não dispara.
@@ -505,11 +505,73 @@ JSON quando a síntese falha:
 }
 ```
 
-A proposta da corrida continua `{"schema":"siteintel.report.v1","reportId":"...","kind":"Seo"}`. A leitura HTTP do relatório entra na subfase 3.2.
+A proposta da corrida continua `{"schema":"siteintel.report.v1","reportId":"...","kind":"Seo"}`. O gate e a leitura HTTP entram na subfase 3.2.
 
-## 10. Fora de escopo desta subfase
+## 10. Proposta SEO e leitura HTTP (Subfase 3.2)
 
-- Gate `SeoProposalGate`, rotas HTTP, PDF e tela Blazor: subfases 3.2 a 3.4.
-- Coleta e relatório GEO: Fase 4. A corrida `Geo` continua no stub da 1.3.
+`IProposalGate.EvaluateAsync` é a porta. O host registra `SeoProposalGate` só para `AgentKind.Seo`. `Agents.Application` continua sem referenciar SiteIntelligence. O gate lê `ISiteReportRepository` no banco do tenant.
+
+O JSON candidato precisa ser objeto com `schema` `siteintel.report.v1`, `kind` `Seo` e `reportId` GUID. O relatório precisa existir, ser `Seo`, não estar `Discarded` e ter a seção de indexação preenchida:
+
+- `measured`: `crawlRan = true` e `pagesCrawled >= 1`, inclusive site limpo com `findings: []`;
+- ou lista de achados de indexação (`Seo.OfferNoIndex`, `Seo.CanonicalMissing`, `Seo.CanonicalOffHost`, `Seo.RobotsBlocksRoot`).
+
+Stub com `crawlRan: false`, relatório GEO, `reportId` inexistente ou schema inválido devolve `Agents.ProposalInvalid`. A corrida falha e o host descarta o relatório. Síntese ausente (`Site.SummaryUnavailable`) não recusa o gate. Relatório válido permanece `Recorded`. A proposta nasce `PendingApproval`.
+
+Leitura, com JWT Tenant e `agents.read` no workspace:
+
+| Rota | Sucesso | Falhas |
+| :--- | :--- | :--- |
+| `GET /api/v1/site-reports/{id}?workspaceId=` | 200 com o relatório | 400 `Site.WorkspaceRequired`; 401; 403; 404 `Site.ReportNotFound` |
+| `GET /api/v1/site-reports?workspaceId=&kind=Seo` | 200 com a lista, mais recente primeiro | 400 `Site.WorkspaceRequired` ou `Site.ReportInvalid`; 401; 403 |
+
+Relatório de outro workspace ou `Discarded` devolve `Site.ReportNotFound`. A lista omite `Discarded`. `kind` exige o nome do enum, sem ignorar maiúsculas.
+
+JSON de retorno `Result` de um relatório com síntese indisponível:
+
+```json
+{
+  "isSuccess": true,
+  "isFailure": false,
+  "error": { "code": "", "description": "", "type": 0 },
+  "value": {
+    "id": "9b2c1d70-4e5f-4a61-8c3d-2e1f0a9b8c7d",
+    "workspaceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "kind": "Seo",
+    "status": "Recorded",
+    "runId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+    "pagesCrawled": 3,
+    "crawlRan": true,
+    "createdAtUtc": "2026-12-28T00:00:00Z",
+    "summary": null,
+    "warnings": ["Site.SummaryUnavailable"],
+    "actions": [],
+    "findings": [
+      {
+        "id": "1a2b3c4d-5e6f-4789-8abc-def012345678",
+        "code": "Seo.TitleMissing",
+        "severity": "High",
+        "url": "https://cliente.example/",
+        "evidence": "A home não declara a tag title.",
+        "recommendation": "Incluir um title único com até 60 caracteres."
+      }
+    ],
+    "speed": {
+      "status": "NotMeasured",
+      "reason": "MissingApiKey",
+      "lcpMilliseconds": null,
+      "inpMilliseconds": null,
+      "cls": null
+    }
+  }
+}
+```
+
+O DTO não inclui HTML, prompt nem segredo. PDF e tela entram nas subfases 3.3 e 3.4.
+
+## 11. Fora de escopo desta subfase
+
+- PDF e tela Blazor: subfases 3.3 e 3.4.
+- Coleta e relatório GEO: Fase 4. A corrida `Geo` continua no stub da 1.3. O gate `GeoProposalGate` entra na 4.2.
 - Estrategista digital, vigência e handoff: fases 5 e 6, no módulo Agents.
 - Correção do HTML do cliente, injeção de `llms.txt`, crawl autenticado e raspagem de buscador.

@@ -116,7 +116,7 @@ public sealed class ExecuteAgentRunCommandHandler : ICommandHandler<ExecuteAgent
             return await FailRunAsync(run, AgentsErrors.ProposalInvalid, cancellationToken, compensate: true);
         }
 
-        var document = gate.Value.Evaluate(execution.Payload.Value);
+        var document = await gate.Value.EvaluateAsync(execution.Payload.Value, cancellationToken);
         if (document.IsFailure)
         {
             await SettleOrReleaseAsync(run.Id, providerCalled: true, execution.Usage, cancellationToken);
