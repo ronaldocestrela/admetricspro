@@ -9,6 +9,7 @@ using FluentAssertions;
 using NSubstitute;
 using SiteIntelligence.Application.Reports.Commands.BuildSeoReport;
 using SiteIntelligence.Application.Reports.Commands.DiscardSiteReport;
+using SiteIntelligence.Application.Reports.Commands.GenerateSiteReportPdf;
 using SiteIntelligence.Application.Reports.Commands.RecordSiteReport;
 using SiteIntelligence.Domain;
 using SiteIntelligence.Domain.Reports;
@@ -39,6 +40,8 @@ public sealed class HostAgentRunExecutorTests
         var report = CrawledReport(run.WorkspaceId, run.Id);
         _bus.SendAsync(Arg.Any<BuildSeoReportCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<SiteReport>.Success(report));
+        _bus.SendAsync(Arg.Any<GenerateSiteReportPdfCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
         var executor = CreateExecutor();
 
         var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
@@ -60,7 +63,34 @@ public sealed class HostAgentRunExecutorTests
                 && command.MarketCountry == "BR"
                 && command.MarketCity == "Sao Paulo"),
             Arg.Any<CancellationToken>());
+        await _bus.Received(1).SendAsync(
+            Arg.Is<GenerateSiteReportPdfCommand>(command =>
+                command.ReportId == report.Id && command.WorkspaceId == run.WorkspaceId),
+            Arg.Any<CancellationToken>());
         await _bus.DidNotReceive().SendAsync(Arg.Any<RecordSiteReportCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Falha ao gerar o PDF não falha a corrida Seo nem altera o JSON da proposta.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_QuandoPdfFalha_DeveManterSucessoDoRelatorio()
+    {
+        var run = Running(AgentKind.Seo);
+        SeedDossier(run.WorkspaceId);
+        SeedWorkspace(run.WorkspaceId, "Clinica");
+        var report = CrawledReport(run.WorkspaceId, run.Id);
+        _bus.SendAsync(Arg.Any<BuildSeoReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result<SiteReport>.Success(report));
+        _bus.SendAsync(Arg.Any<GenerateSiteReportPdfCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(BuildingBlocks.Application.Storage.StorageErrors.WriteFailed));
+        var executor = CreateExecutor();
+
+        var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
+
+        outcome.Payload.IsSuccess.Should().BeTrue();
+        outcome.Payload.Value.Should().Contain(report.Id.ToString("D"));
+        outcome.Payload.Value.Should().Contain("\"schema\":\"siteintel.report.v1\"");
     }
 
     /// <summary>
@@ -147,6 +177,7 @@ public sealed class HostAgentRunExecutorTests
         outcome.ProviderCalled.Should().BeTrue();
         outcome.Usage.SiteCrawls.Should().Be(1);
         outcome.Usage.LanguageTokens.Should().Be(0);
+        await _bus.DidNotReceive().SendAsync(Arg.Any<GenerateSiteReportPdfCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -162,6 +193,8 @@ public sealed class HostAgentRunExecutorTests
         report.ApplySynthesis("Sumário da auditoria.", [], languageTokens: 1200).IsSuccess.Should().BeTrue();
         _bus.SendAsync(Arg.Any<BuildSeoReportCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result<SiteReport>.Success(report));
+        _bus.SendAsync(Arg.Any<GenerateSiteReportPdfCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
         var executor = CreateExecutor();
 
         var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
@@ -169,6 +202,7 @@ public sealed class HostAgentRunExecutorTests
         outcome.Payload.IsSuccess.Should().BeTrue();
         outcome.Usage.LanguageTokens.Should().Be(1200);
         outcome.Usage.SiteCrawls.Should().Be(1);
+        await _bus.Received(1).SendAsync(Arg.Any<GenerateSiteReportPdfCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>

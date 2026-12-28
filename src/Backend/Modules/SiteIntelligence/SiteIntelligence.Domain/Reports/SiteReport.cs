@@ -144,6 +144,11 @@ public sealed class SiteReport : AggregateRoot<Guid>
     public int SynthesisLanguageTokens { get; private set; }
 
     /// <summary>
+    /// Obtém a chave do PDF no bucket de relatórios. Nulo enquanto o objeto ainda não foi gravado.
+    /// </summary>
+    public string? PdfObjectKey { get; private set; }
+
+    /// <summary>
     /// Cria um relatório válido ou devolve falha de workspace ou de contrato.
     /// </summary>
     /// <param name="workspaceId">Identificador do workspace.</param>
@@ -295,6 +300,23 @@ public sealed class SiteReport : AggregateRoot<Guid>
         }
 
         SynthesisLanguageTokens = Math.Min(languageTokens, SiteIntelligenceLimits.MaxSynthesisLanguageTokens);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Grava a chave do PDF depois do put no object storage.
+    /// </summary>
+    /// <param name="objectKey">Chave relativa no bucket de relatórios. Vazia falha.</param>
+    /// <returns>Sucesso ou <see cref="SiteIntelligenceErrors.ReportInvalid"/>.</returns>
+    public Result AssignPdfObjectKey(string? objectKey)
+    {
+        var normalized = objectKey?.Trim() ?? string.Empty;
+        if (normalized.Length == 0 || normalized.Length > SiteIntelligenceLimits.MaxPdfObjectKeyLength)
+        {
+            return Result.Failure(SiteIntelligenceErrors.ReportInvalid);
+        }
+
+        PdfObjectKey = normalized;
         return Result.Success();
     }
 

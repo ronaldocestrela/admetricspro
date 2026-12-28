@@ -99,4 +99,9 @@ public static class SiteIntelligenceLimits
     /// Teto de tokens de linguagem liquidados por uma síntese SEO.
     /// </summary>
     public const int MaxSynthesisLanguageTokens = 8_000;
+
+    /// <summary>
+    /// Teto de caracteres da chave do PDF no object storage.
+    /// </summary>
+    public const int MaxPdfObjectKeyLength = 512;
 }

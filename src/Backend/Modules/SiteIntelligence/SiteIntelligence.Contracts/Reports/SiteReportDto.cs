@@ -17,6 +17,7 @@ namespace SiteIntelligence.Contracts.Reports;
 /// <param name="Actions">Ações da síntese. Lista vazia quando a síntese não rodou.</param>
 /// <param name="Findings">Achados determinísticos. Lista vazia representa site limpo.</param>
 /// <param name="Speed">Seção de velocidade, medida ou NotMeasured.</param>
+/// <param name="PdfAvailable">Verdadeiro quando <c>PdfObjectKey</c> está preenchida.</param>
 public sealed record SiteReportDto(
     Guid Id,
     Guid WorkspaceId,
@@ -30,4 +31,5 @@ public sealed record SiteReportDto(
     IReadOnlyList<string> Warnings,
     IReadOnlyList<SiteReportActionDto> Actions,
     IReadOnlyList<SiteFindingDto> Findings,
-    SiteReportSpeedDto Speed);
+    SiteReportSpeedDto Speed,
+    bool PdfAvailable);

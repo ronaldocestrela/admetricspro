@@ -84,4 +84,10 @@ public static class SiteIntelligenceErrors
     /// </summary>
     public static Error SummaryUnavailable { get; } =
         Error.Failure("Site.SummaryUnavailable", "A síntese do relatório não está disponível.");
+
+    /// <summary>
+    /// Falha ao renderizar o PDF do relatório a partir do template do módulo.
+    /// </summary>
+    public static Error PdfRenderFailed { get; } =
+        Error.Failure("Site.PdfRenderFailed", "Não foi possível gerar o PDF do relatório.");
 }

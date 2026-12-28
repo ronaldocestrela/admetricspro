@@ -8,6 +8,7 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Primitives;
 using SiteIntelligence.Application.Reports.Commands.BuildSeoReport;
 using SiteIntelligence.Application.Reports.Commands.DiscardSiteReport;
+using SiteIntelligence.Application.Reports.Commands.GenerateSiteReportPdf;
 using SiteIntelligence.Application.Reports.Commands.RecordSiteReport;
 using SiteIntelligence.Domain;
 using SiteIntelligence.Domain.Reports;
@@ -16,7 +17,7 @@ using Tenants.Application.Workspaces.Queries.GetWorkspaceById;
 namespace WebApi.AgentsRuns;
 
 /// <summary>
-/// Executor do host: Seo monta o relatório com síntese opcional; Geo permanece no stub; os demais kinds usam o agente falso.
+/// Executor do host: Seo monta o relatório com síntese opcional e tenta o PDF; Geo permanece no stub; os demais kinds usam o agente falso.
 /// </summary>
 public sealed class HostAgentRunExecutor : IAgentRunExecutor
 {
@@ -108,6 +109,10 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
                 crawled,
                 crawled ? new AgentUsageReport(0, 0, 0, 1) : AgentUsageReport.Zero);
         }
+
+        await _bus.SendAsync(
+            new GenerateSiteReportPdfCommand(built.Value.Id, run.WorkspaceId),
+            cancellationToken);
 
         return AgentRunExecutionOutcome.Success(
             SerializeReport(built.Value.Id, SiteReportKind.Seo),

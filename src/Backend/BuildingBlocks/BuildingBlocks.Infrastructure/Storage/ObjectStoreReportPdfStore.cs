@@ -1,12 +1,9 @@
-using Analytics.Application.Reports;
-using Analytics.Domain.Reports;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Application.Storage;
 using BuildingBlocks.Domain.Primitives;
-using BuildingBlocks.Infrastructure.Storage;
 using Microsoft.Extensions.Options;
 
-namespace Analytics.Infrastructure.Reports;
+namespace BuildingBlocks.Infrastructure.Storage;
 
 /// <summary>
 /// Implementação de <see cref="IReportPdfStore"/> sobre <see cref="IObjectStore"/>.

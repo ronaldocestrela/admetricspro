@@ -63,37 +63,6 @@ namespace SiteIntelligence.Infrastructure.Persistence.Migrations
                     b.ToTable("SiteFindings", "siteintel");
                 });
 
-            modelBuilder.Entity("SiteIntelligence.Domain.Reports.SiteReportAction", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Effort")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("nvarchar(16)");
-
-                    b.Property<string>("FindingCode")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("nvarchar(64)");
-
-                    b.Property<string>("Impact")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("nvarchar(16)");
-
-                    b.Property<Guid>("SiteReportId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("SiteReportId");
-
-                    b.ToTable("SiteReportActions", "siteintel");
-                });
-
             modelBuilder.Entity("SiteIntelligence.Domain.Reports.SiteReport", b =>
                 {
                     b.Property<Guid>("Id")
@@ -123,6 +92,10 @@ namespace SiteIntelligence.Infrastructure.Persistence.Migrations
                     b.Property<int>("PagesCrawled")
                         .HasColumnType("int");
 
+                    b.Property<string>("PdfObjectKey")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
                     b.Property<Guid?>("RunId")
                         .HasColumnType("uniqueidentifier");
 
@@ -148,12 +121,13 @@ namespace SiteIntelligence.Infrastructure.Persistence.Migrations
                     b.Property<int>("SynthesisLanguageTokens")
                         .HasColumnType("int");
 
-                    b.Property<string>("WarningsJson")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<Guid>("WorkspaceId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("_warnings")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("WarningsJson");
 
                     b.HasKey("Id");
 
@@ -165,6 +139,37 @@ namespace SiteIntelligence.Infrastructure.Persistence.Migrations
                     b.HasIndex("WorkspaceId", "Kind");
 
                     b.ToTable("SiteReports", "siteintel");
+                });
+
+            modelBuilder.Entity("SiteIntelligence.Domain.Reports.SiteReportAction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Effort")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("FindingCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Impact")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid>("SiteReportId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SiteReportId");
+
+                    b.ToTable("SiteReportActions", "siteintel");
                 });
 
             modelBuilder.Entity("SiteIntelligence.Domain.Reports.SiteFinding", b =>

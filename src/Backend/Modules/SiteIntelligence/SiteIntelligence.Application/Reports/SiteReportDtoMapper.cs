@@ -44,6 +44,7 @@ public static class SiteReportDtoMapper
                 report.SpeedReason.ToString(),
                 report.LcpMilliseconds,
                 report.InpMilliseconds,
-                report.Cls));
+                report.Cls),
+            !string.IsNullOrWhiteSpace(report.PdfObjectKey));
     }
 }

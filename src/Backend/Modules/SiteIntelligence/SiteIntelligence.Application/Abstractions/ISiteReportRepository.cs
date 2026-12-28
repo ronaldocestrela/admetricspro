@@ -16,6 +16,14 @@ public interface ISiteReportRepository
     Task<SiteReport?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Obtém o relatório pelo identificador com tracking para gravar a chave do PDF.
+    /// </summary>
+    /// <param name="id">Identificador do relatório.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>O relatório rastreado ou <c>null</c> se não existir.</returns>
+    Task<SiteReport?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Obtém o relatório da corrida, incluindo os achados.
     /// </summary>
     /// <param name="runId">Identificador da corrida.</param>

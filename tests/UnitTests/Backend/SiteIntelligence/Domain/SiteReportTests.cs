@@ -300,6 +300,64 @@ public sealed class SiteReportTests
             .Error.Code.Should().Be(SiteIntelligenceErrors.ReportInvalid.Code);
     }
 
+    /// <summary>
+    /// Relatório novo nasce sem chave de PDF.
+    /// </summary>
+    [Fact]
+    public void Create_DeveNascerSemPdfObjectKey()
+    {
+        var report = SiteReport.Create(
+            WorkspaceId,
+            SiteReportKind.Seo,
+            pagesCrawled: 1,
+            crawlRan: true,
+            findings: []).Value;
+
+        report.PdfObjectKey.Should().BeNull();
+    }
+
+    /// <summary>
+    /// AssignPdfObjectKey grava a chave aparada.
+    /// </summary>
+    [Fact]
+    public void AssignPdfObjectKey_QuandoChaveValida_DevePersistirChaveAparada()
+    {
+        var report = SiteReport.Create(
+            WorkspaceId,
+            SiteReportKind.Seo,
+            pagesCrawled: 1,
+            crawlRan: true,
+            findings: []).Value;
+
+        var result = report.AssignPdfObjectKey("  aaa/bbb/ccc.pdf  ");
+
+        result.IsSuccess.Should().BeTrue();
+        report.PdfObjectKey.Should().Be("aaa/bbb/ccc.pdf");
+    }
+
+    /// <summary>
+    /// Chave vazia falha e não altera o relatório.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void AssignPdfObjectKey_QuandoChaveVazia_DeveRetornarReportInvalid(string? key)
+    {
+        var report = SiteReport.Create(
+            WorkspaceId,
+            SiteReportKind.Seo,
+            pagesCrawled: 1,
+            crawlRan: true,
+            findings: []).Value;
+
+        var result = report.AssignPdfObjectKey(key);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SiteIntelligenceErrors.ReportInvalid.Code);
+        report.PdfObjectKey.Should().BeNull();
+    }
+
     private static SiteFinding TitleMissing() =>
         SiteFinding.Create(
             "Seo.TitleMissing",

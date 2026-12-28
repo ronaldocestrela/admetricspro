@@ -1,6 +1,6 @@
 using BuildingBlocks.Domain.Primitives;
 
-namespace Analytics.Domain.Reports;
+namespace BuildingBlocks.Application.Storage;
 
 /// <summary>
 /// Porta de armazenamento de PDFs de relatório no bucket de relatórios (metadado no SQL).

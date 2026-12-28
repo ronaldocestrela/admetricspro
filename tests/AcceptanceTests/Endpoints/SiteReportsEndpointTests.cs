@@ -121,6 +121,7 @@ public sealed class SiteReportsEndpointTests : IClassFixture<WebApplicationFacto
         envelope.Value.Summary.Should().BeNull();
         envelope.Value.Warnings.Should().Contain("Site.SummaryUnavailable");
         envelope.Value.Findings.Should().ContainSingle(item => item.Code == SeoFindingCodes.TitleMissing);
+        envelope.Value.PdfAvailable.Should().BeFalse();
     }
 
     /// <summary>
@@ -166,6 +167,68 @@ public sealed class SiteReportsEndpointTests : IClassFixture<WebApplicationFacto
     {
         AssertOpenApi(typeof(SiteReportsController).GetMethod(nameof(SiteReportsController.GetReport)), notFound: true);
         AssertOpenApi(typeof(SiteReportsController).GetMethod(nameof(SiteReportsController.ListReports)), notFound: false);
+        AssertOpenApi(typeof(SiteReportsController).GetMethod(nameof(SiteReportsController.DownloadPdf)), notFound: true);
+    }
+
+    /// <summary>
+    /// Sem autenticação o GET do PDF retorna 401.
+    /// </summary>
+    [Fact]
+    public async Task DownloadPdf_WithoutAuthentication_ShouldReturnUnauthorized()
+    {
+        var client = _factory.CreateClient();
+        var response = await client.GetAsync($"/api/v1/site-reports/{Guid.NewGuid()}/pdf?workspaceId={Guid.NewGuid()}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    /// <summary>
+    /// Sem agents.read o GET do PDF retorna 403.
+    /// </summary>
+    [Fact]
+    public async Task DownloadPdf_WithoutPermission_ShouldReturnForbidden()
+    {
+        var client = CreateHost(allowRead: false, seed: null).Client;
+        var response = await client.GetAsync($"/api/v1/site-reports/{Guid.NewGuid()}/pdf?workspaceId={Guid.NewGuid()}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    /// <summary>
+    /// Relatório inexistente no GET do PDF retorna 404.
+    /// </summary>
+    [Fact]
+    public async Task DownloadPdf_WhenMissing_ShouldReturnNotFound()
+    {
+        var workspaceId = Guid.NewGuid();
+        var client = CreateHost(allowRead: true, seed: null).Client;
+        var response = await client.GetAsync($"/api/v1/site-reports/{Guid.NewGuid()}/pdf?workspaceId={workspaceId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var envelope = await response.Content.ReadFromJsonAsync<Result>(JsonOptions);
+        envelope!.Error.Code.Should().Be(SiteIntelligenceErrors.ReportNotFound.Code);
+    }
+
+    /// <summary>
+    /// Relatório com PDF gravado devolve application/pdf sem URL de storage.
+    /// </summary>
+    [Fact]
+    public async Task DownloadPdf_WhenKeyPresent_ShouldReturnPdfBytes()
+    {
+        var workspaceId = Guid.NewGuid();
+        var report = SeedReport(workspaceId, summaryUnavailable: true);
+        var key = $"{TestTenantId:N}/{workspaceId:N}/{report.Id:N}.pdf";
+        report.AssignPdfObjectKey(key).IsSuccess.Should().BeTrue();
+        var host = CreateHost(allowRead: true, seed: report, pdfBytes: [0x25, 0x50, 0x44, 0x46], pdfKey: key);
+        var response = await host.Client.GetAsync($"/api/v1/site-reports/{report.Id}/pdf?workspaceId={workspaceId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/pdf");
+        var bytes = await response.Content.ReadAsByteArrayAsync();
+        bytes.Should().Equal(0x25, 0x50, 0x44, 0x46);
+        var text = System.Text.Encoding.UTF8.GetString(bytes);
+        text.Should().NotContain("minio");
+        text.Should().NotContain("9000");
     }
 
     private static void AssertOpenApi(MethodInfo? method, bool notFound)
@@ -183,7 +246,12 @@ public sealed class SiteReportsEndpointTests : IClassFixture<WebApplicationFacto
         }
     }
 
-    private ReportHost CreateHost(bool allowRead, SiteReport? seed, SiteReport? extra = null)
+    private ReportHost CreateHost(
+        bool allowRead,
+        SiteReport? seed,
+        SiteReport? extra = null,
+        byte[]? pdfBytes = null,
+        string? pdfKey = null)
     {
         var reports = new InMemorySiteReportRepository();
         if (seed is not null)
@@ -207,6 +275,11 @@ public sealed class SiteReportsEndpointTests : IClassFixture<WebApplicationFacto
                 services.AddScoped<Tenants.Application.Squads.Services.IUserPortfolioService>(sp =>
                     ActivatorUtilities.CreateInstance<TestPortfolio>(sp));
                 services.AddScoped<ISiteReportRepository>(_ => reports);
+                if (pdfBytes is not null && pdfKey is not null)
+                {
+                    var pdfStore = new FixedPdfStore(pdfKey, pdfBytes);
+                    services.AddScoped<BuildingBlocks.Application.Storage.IReportPdfStore>(_ => pdfStore);
+                }
             });
         }).CreateClient();
 
@@ -278,12 +351,38 @@ public sealed class SiteReportsEndpointTests : IClassFixture<WebApplicationFacto
             Task.FromResult(Result<IReadOnlyList<Guid>>.Success(Array.Empty<Guid>()));
     }
 
+    private sealed class FixedPdfStore(string key, byte[] bytes) : BuildingBlocks.Application.Storage.IReportPdfStore
+    {
+        public string BuildObjectKey(Guid workspaceId, Guid reportId) => key;
+
+        public Task<Result<string>> SaveAsync(
+            Guid workspaceId,
+            Guid reportId,
+            Stream content,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<string>.Success(key));
+
+        public Task<Result<Stream>> OpenReadAsync(string objectKey, CancellationToken cancellationToken = default) =>
+            Task.FromResult(objectKey == key
+                ? Result<Stream>.Success<Stream>(new MemoryStream(bytes))
+                : Result<Stream>.Failure(BuildingBlocks.Application.Storage.StorageErrors.ObjectNotFound));
+
+        public Task<Result> DeleteAsync(string objectKey, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Success());
+
+        public Task<Result<long?>> GetContentLengthAsync(string objectKey, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<long?>.Success(objectKey == key ? bytes.Length : null));
+    }
+
     private sealed class InMemorySiteReportRepository : ISiteReportRepository
     {
         public List<SiteReport> Items { get; } = [];
 
         public Task<SiteReport?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Items.FirstOrDefault(report => report.Id == id));
+
+        public Task<SiteReport?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+            GetByIdAsync(id, cancellationToken);
 
         public Task<SiteReport?> GetByRunIdAsync(Guid runId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Items.FirstOrDefault(report => report.RunId == runId));

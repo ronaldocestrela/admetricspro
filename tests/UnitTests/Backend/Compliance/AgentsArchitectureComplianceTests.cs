@@ -906,6 +906,63 @@ public sealed class AgentsArchitectureComplianceTests
     }
 
     /// <summary>
+    /// Roadmap SiteIntelligence Subfase 3.3: PeachPDF fica só em SiteIntelligence.Infrastructure.
+    /// </summary>
+    [Fact]
+    public void SiteReportPdfRenderer_MustStayInSiteIntelligenceInfrastructure()
+    {
+        var solutionRoot = ObjectStorageSdkComplianceScanner.ResolveSolutionRoot();
+        solutionRoot.Should().NotBeNull();
+
+        var allowed = Path.Combine(
+            solutionRoot!,
+            "src",
+            "Backend",
+            "Modules",
+            "SiteIntelligence",
+            "SiteIntelligence.Infrastructure",
+            "SiteIntelligence.Infrastructure.csproj");
+
+        foreach (var csprojPath in Directory.EnumerateFiles(solutionRoot!, "*.csproj", SearchOption.AllDirectories))
+        {
+            if (string.Equals(csprojPath, allowed, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var doc = XDocument.Load(csprojPath);
+            var packageRefs = doc.Descendants()
+                .Where(e => e.Name.LocalName == "PackageReference")
+                .Select(e => e.Attribute("Include")?.Value ?? string.Empty)
+                .Where(v => !string.IsNullOrWhiteSpace(v));
+
+            packageRefs.Should().NotContain(
+                package => package.StartsWith("PeachPDF", StringComparison.OrdinalIgnoreCase),
+                $"{csprojPath} não pode referenciar PeachPDF.");
+        }
+
+        foreach (var assemblyName in new[]
+                 {
+                     "SiteIntelligence.Domain",
+                     "SiteIntelligence.Application",
+                     "SiteIntelligence.Contracts",
+                 })
+        {
+            var assembly = SiteIntelligenceComplianceAssemblyLoader.Load(assemblyName);
+            assembly.GetReferencedAssemblies()
+                .Select(reference => reference.Name)
+                .Should().NotContain(name => name != null && name.StartsWith("PeachPDF", StringComparison.OrdinalIgnoreCase),
+                    $"{assemblyName} não pode referenciar PeachPDF.");
+        }
+
+        var infrastructure = SiteIntelligenceComplianceAssemblyLoader.Load("SiteIntelligence.Infrastructure");
+        infrastructure.GetReferencedAssemblies()
+            .Select(reference => reference.Name)
+            .Should().Contain(name => name != null && name.StartsWith("PeachPDF", StringComparison.OrdinalIgnoreCase),
+                "SiteIntelligence.Infrastructure deve referenciar PeachPDF.");
+    }
+
+    /// <summary>
     /// Roadmap SiteIntelligence Subfase 1.1: AddSiteIntelligenceModule registra o pipeline in-process via AddMessaging (ValidationBehavior).
     /// </summary>
     [Fact]

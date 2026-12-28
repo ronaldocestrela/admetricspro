@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using SiteIntelligence.Application.Reports.Queries.GetSiteReport;
+using SiteIntelligence.Application.Reports.Queries.GetSiteReportPdf;
 using SiteIntelligence.Application.Reports.Queries.ListSiteReports;
 using SiteIntelligence.Contracts.Reports;
 using SiteIntelligence.Domain;
@@ -87,6 +88,50 @@ public sealed class SiteReportsController : ControllerBase
 
         var result = await _sender.SendAsync(new ListSiteReportsQuery(workspaceId, kind ?? string.Empty), cancellationToken);
         return Map(result);
+    }
+
+    /// <summary>
+    /// Baixa o PDF do relatório pela Web API. O browser não recebe endpoint do storage.
+    /// </summary>
+    /// <param name="id">Identificador do relatório.</param>
+    /// <param name="workspaceId">Workspace esperado. Vazio devolve <c>Site.WorkspaceRequired</c>.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Arquivo PDF ou falha de contrato, autorização, ausência ou storage.</returns>
+    [HttpGet("{id:guid}/pdf")]
+    [EndpointSummary("Baixa o PDF do relatório de site pela Web API")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DownloadPdf(
+        Guid id,
+        [FromQuery] Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return BadRequest(Result.Failure(SiteIntelligenceErrors.WorkspaceRequired));
+        }
+
+        if (id == Guid.Empty)
+        {
+            return NotFound(Result.Failure(SiteIntelligenceErrors.ReportNotFound));
+        }
+
+        var result = await _sender.SendAsync(new GetSiteReportPdfQuery(id, workspaceId), cancellationToken);
+        if (result.IsFailure)
+        {
+            return result.Error.Type switch
+            {
+                ErrorType.Unauthorized => Unauthorized(result),
+                ErrorType.Forbidden => StatusCode(StatusCodes.Status403Forbidden, result),
+                ErrorType.NotFound => NotFound(result),
+                _ => BadRequest(result)
+            };
+        }
+
+        return File(result.Value, "application/pdf", $"site-report-{id:N}.pdf");
     }
 
     private ActionResult<Result<T>> Map<T>(Result<T> result)

@@ -188,7 +188,10 @@ public sealed class DiscardSiteReportCommandTests
     }
 
     private DiscardSiteReportCommandHandler CreateHandler() =>
-        new(new SiteReportStore(_reports, _unitOfWork));
+        new(
+            new SiteReportStore(_reports, _unitOfWork),
+            _reports,
+            Substitute.For<BuildingBlocks.Application.Storage.IReportPdfStore>());
 }
 
 /// <summary>
@@ -204,6 +207,10 @@ internal sealed class InMemorySiteReportRepository : ISiteReportRepository
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(Items.FirstOrDefault(report => report.Id == id));
     }
+
+    /// <inheritdoc />
+    public Task<SiteReport?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+        GetByIdAsync(id, cancellationToken);
 
     /// <inheritdoc />
     public Task<SiteReport?> GetByRunIdAsync(Guid runId, CancellationToken cancellationToken = default)

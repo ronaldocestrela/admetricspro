@@ -59,6 +59,7 @@ public sealed class SiteIntelligenceDbContextTests(SqlServerFixture fixture)
         var tables = await ReadTableNamesAsync(connectionA, "siteintel");
         tables.Should().Contain(["SiteReports", "SiteFindings", "SiteReportActions"]);
         siteIntelMigrations.Should().Contain(id => id.EndsWith("AddSiteReportSynthesis", StringComparison.Ordinal));
+        siteIntelMigrations.Should().Contain(id => id.EndsWith("AddSiteReportPdfObjectKey", StringComparison.Ordinal));
         (await ReadTableNamesAsync(connectionA, "dbo"))
             .Should().NotContain(["SiteReports", "SiteFindings"]);
         (await ReadTableNamesAsync(connectionA, "agents"))
@@ -81,7 +82,7 @@ public sealed class SiteIntelligenceDbContextTests(SqlServerFixture fixture)
         }
 
         (await ReadBinaryColumnCountAsync(connectionA, "siteintel")).Should().Be(0);
-        columns.Should().Contain(["RunId", "Status"]);
+        columns.Should().Contain(["RunId", "Status", "PdfObjectKey"]);
         (await ReadIndexNamesAsync(connectionA, "siteintel", "SiteReports"))
             .Should().Contain("IX_SiteReports_RunId");
 
@@ -116,10 +117,25 @@ public sealed class SiteIntelligenceDbContextTests(SqlServerFixture fixture)
             loaded.CreatedAtUtc.Kind.Should().Be(DateTimeKind.Utc);
             loaded.RunId.Should().Be(runId);
             loaded.Status.Should().Be(SiteReportStatus.Recorded);
+            loaded.PdfObjectKey.Should().BeNull();
             loaded.Findings.Should().ContainSingle();
             loaded.Findings[0].Code.Should().Be("Seo.TitleMissing");
             loaded.Findings[0].Severity.Should().Be(SiteFindingSeverity.High);
             loaded.Findings[0].Url.Should().Be("https://cliente.example/");
+        }
+
+        var pdfKey = $"{tenantA:N}/{workspaceId:N}/{report.Id:N}.pdf";
+        await using (var update = new SiteIntelligenceDbContext(SiteIntelligenceDbContext.CreateOptions(connectionA)))
+        {
+            var tracked = await update.SiteReports.SingleAsync(item => item.Id == report.Id);
+            tracked.AssignPdfObjectKey(pdfKey).IsSuccess.Should().BeTrue();
+            await update.SaveChangesAsync();
+        }
+
+        await using (var reread = new SiteIntelligenceDbContext(SiteIntelligenceDbContext.CreateOptions(connectionA)))
+        {
+            var loaded = await reread.SiteReports.AsNoTracking().SingleAsync(item => item.Id == report.Id);
+            loaded.PdfObjectKey.Should().Be(pdfKey);
         }
 
         var resolver = new FakeTenantConnectionResolver(new Dictionary<Guid, string>

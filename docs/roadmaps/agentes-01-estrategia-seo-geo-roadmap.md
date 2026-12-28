@@ -129,6 +129,8 @@ Cada regra é uma classe pura com teste próprio. A evidência cita o que foi vi
 
 ### Subfase 3.3 — PDF
 
+Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligence.md). Decisão: [ADR 0061](../adr/0061-site-report-html-pdf.md).
+
 * **3.3.1 (TDD - Red):** A geração do PDF usa `IReportPdfStore` / `IObjectStore`. Falha de put devolve `Storage.WriteFailed` e a proposta continua disponível em JSON. A coluna de bytes não existe.
 * **3.3.2 (TDD - Green):** Chave `{tenant}/{workspace}/{report}.pdf` no bucket de relatórios. Put antes de gravar `PdfObjectKey`. HTML do PDF sai de template do módulo, sem SDK S3 fora de `BuildingBlocks.Infrastructure`.
 * **3.3.3 (TDD - Red / Green):** `GET` autenticado do PDF pela Web API. O browser não recebe endpoint do storage.

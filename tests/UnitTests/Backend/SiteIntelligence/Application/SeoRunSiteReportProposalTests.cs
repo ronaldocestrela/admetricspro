@@ -19,6 +19,7 @@ using SiteIntelligence.Application.Crawl;
 using SiteIntelligence.Application.Reports;
 using SiteIntelligence.Application.Reports.Commands.BuildSeoReport;
 using SiteIntelligence.Application.Reports.Commands.DiscardSiteReport;
+using SiteIntelligence.Application.Reports.Commands.GenerateSiteReportPdf;
 using SiteIntelligence.Application.Reports.Commands.RecordSiteReport;
 using SiteIntelligence.Application.Seo;
 using SiteIntelligence.Domain;
@@ -86,6 +87,26 @@ public sealed class SeoRunSiteReportProposalTests
     }
 
     /// <summary>
+    /// Falha ao gravar o PDF não impede a proposta PendingApproval nem o JSON do relatório.
+    /// </summary>
+    [Fact]
+    public async Task Execute_QuandoPdfFalha_DeveManterPropostaPendente()
+    {
+        var harness = Harness.Create(pdfFails: true);
+        var run = harness.SeedQueuedSeo();
+
+        var result = await harness.Execute.Handle(new ExecuteAgentRunCommand(run.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        run.Status.Should().Be(AgentRunStatus.Succeeded);
+        harness.Reports.Items.Should().ContainSingle();
+        harness.Reports.Items[0].PdfObjectKey.Should().BeNull();
+        harness.Proposals.Items.Should().ContainSingle();
+        harness.Proposals.Items[0].Status.Should().Be(ProposalStatus.PendingApproval);
+        harness.Proposals.Items[0].PayloadJson.Should().Contain(harness.Reports.Items[0].Id.ToString("D"));
+    }
+
+    /// <summary>
     /// Host sem dossiê falha a corrida com Agents.DossierNotFound e não crawleia.
     /// </summary>
     [Fact]
@@ -134,14 +155,30 @@ public sealed class SeoRunSiteReportProposalTests
         public static Harness Create(
             bool gateAccepts = true,
             bool seedDossier = true,
-            bool crawlUnreachable = false)
+            bool crawlUnreachable = false,
+            bool pdfFails = false)
         {
             var reports = new InMemorySiteReportRepository();
             var unitOfWork = Substitute.For<ISiteIntelligenceUnitOfWork>();
             unitOfWork.CommitAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(1));
             var store = new SiteReportStore(reports, unitOfWork);
             var record = new RecordSiteReportCommandHandler(store);
-            var discard = new DiscardSiteReportCommandHandler(store);
+            var pdfStore = Substitute.For<BuildingBlocks.Application.Storage.IReportPdfStore>();
+            pdfStore.DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(Result.Success());
+            pdfStore.SaveAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Stream>(), Arg.Any<CancellationToken>())
+                .Returns(pdfFails
+                    ? Result<string>.Failure(BuildingBlocks.Application.Storage.StorageErrors.WriteFailed)
+                    : Result<string>.Success("tenant/workspace/report.pdf"));
+            var generator = Substitute.For<ISiteReportPdfGenerator>();
+            generator.GenerateAsync(Arg.Any<SiteReportPdfModel>(), Arg.Any<CancellationToken>())
+                .Returns(Result<byte[]>.Success([0x25, 0x50, 0x44, 0x46]));
+            var generatePdf = new GenerateSiteReportPdfCommandHandler(
+                reports,
+                unitOfWork,
+                generator,
+                pdfStore);
+            var discard = new DiscardSiteReportCommandHandler(store, reports, pdfStore);
 
             var crawlerCalls = new StrongBox();
             var crawler = Substitute.For<ISiteCrawler>();
@@ -162,7 +199,7 @@ public sealed class SeoRunSiteReportProposalTests
             var build = new BuildSeoReportCommandHandler(crawler, evaluator, store, summarizer);
 
             var dossiers = new InMemoryDossierBag();
-            var bus = new DispatchingCommandBus(record, discard, build);
+            var bus = new DispatchingCommandBus(record, discard, build, generatePdf);
             var executor = new HostAgentRunExecutor(bus, new FakeAgentRunExecutor(), dossiers);
 
             var runs = new InMemoryRunBag();
@@ -268,12 +305,15 @@ public sealed class SeoRunSiteReportProposalTests
     private sealed class DispatchingCommandBus(
         RecordSiteReportCommandHandler record,
         DiscardSiteReportCommandHandler discard,
-        BuildSeoReportCommandHandler build) : ICommandBus
+        BuildSeoReportCommandHandler build,
+        GenerateSiteReportPdfCommandHandler generatePdf) : ICommandBus
     {
         public Task<Result> SendAsync(ICommand command, CancellationToken cancellationToken = default) =>
             command switch
             {
                 DiscardSiteReportCommand discardCommand => discard.Handle(discardCommand, cancellationToken),
+                GenerateSiteReportPdfCommand pdfCommand =>
+                    generatePdf.Handle(pdfCommand, cancellationToken),
                 _ => Task.FromResult(Result.Failure(Error.Failure("Test.UnknownCommand", "Comando não mapeado."))),
             };
 

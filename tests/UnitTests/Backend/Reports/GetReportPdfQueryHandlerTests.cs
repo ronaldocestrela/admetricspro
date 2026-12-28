@@ -1,6 +1,7 @@
 using Analytics.Application.Reports;
 using Analytics.Application.Reports.Queries;
 using Analytics.Domain.Reports;
+using BuildingBlocks.Application.Storage;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Reports;
 using FluentAssertions;

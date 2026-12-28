@@ -10,6 +10,7 @@ using SiteIntelligence.Application.Options;
 using SiteIntelligence.Application.Reports;
 using SiteIntelligence.Application.Seo;
 using SiteIntelligence.Infrastructure.Crawl;
+using SiteIntelligence.Infrastructure.Reports;
 using SiteIntelligence.Infrastructure.Seo;
 using SiteIntelligence.Infrastructure.Persistence;
 using SiteIntelligence.Infrastructure.Persistence.Repositories;
@@ -76,6 +77,8 @@ public static class SiteIntelligenceModuleServiceExtensions
             options.BaseUrl = configuration["SITE_AI_BASE_URL"] ?? options.BaseUrl;
             options.Model = configuration["SITE_AI_MODEL"] ?? options.Model;
         });
+        services.AddSingleton<ISiteReportPdfGenerator, PeachPdfSiteReportPdfGenerator>();
+
         services.AddHttpClient<ISeoReportSummarizer, HttpSeoReportSummarizer>((sp, client) =>
             {
                 var options = sp.GetRequiredService<IOptions<SiteAiOptions>>().Value;

@@ -45,6 +45,8 @@ public sealed class SiteReportEntityTypeConfiguration : IEntityTypeConfiguration
         builder.Property(report => report.Summary)
             .HasMaxLength(SiteIntelligenceLimits.MaxSummaryLength);
         builder.Property(report => report.SynthesisLanguageTokens).IsRequired();
+        builder.Property(report => report.PdfObjectKey)
+            .HasMaxLength(SiteIntelligenceLimits.MaxPdfObjectKeyLength);
         var warnings = builder.Property<List<string>>("_warnings")
             .HasColumnName("WarningsJson")
             .HasField("_warnings")

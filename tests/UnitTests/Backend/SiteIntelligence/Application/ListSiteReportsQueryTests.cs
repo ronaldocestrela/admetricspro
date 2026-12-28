@@ -100,6 +100,9 @@ public sealed class ListSiteReportsQueryTests
         public Task<SiteReport?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             _inner.GetByIdAsync(id, cancellationToken);
 
+        public Task<SiteReport?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+            _inner.GetByIdForUpdateAsync(id, cancellationToken);
+
         public Task<SiteReport?> GetByRunIdAsync(Guid runId, CancellationToken cancellationToken = default) =>
             _inner.GetByRunIdAsync(runId, cancellationToken);
 
