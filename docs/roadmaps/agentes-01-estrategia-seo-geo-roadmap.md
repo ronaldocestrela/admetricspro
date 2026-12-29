@@ -170,6 +170,8 @@ Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligenc
 
 ### Subfase 4.3 — Tela
 
+Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligence.md). Decisão: [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md).
+
 * **4.3.1 (TDD - Red / Green):** A mesma página de relatórios ganha o kind GEO. bUnit cobre achado de `llms.txt` ausente e crawler de IA bloqueado como `Info`, não como erro da tela.
 * **4.3.2 (Docs):** Spec da UI.
 

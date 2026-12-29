@@ -54,7 +54,7 @@ Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não la
 ## 4. Fora de escopo desta subfase
 
 - A tela do dossiê não lista histórico, corridas, aprovações nem handoffs. Handoff de pacote de conteúdo para imagem/vídeo e de verba paga: roadmaps 02 e 03. `ImageGeneration` e `VideoGeneration` entram na tabela de reserva da 6.1; o gate genérico já os cobre. Auto-apply de mídia paga (`agents.paid.auto-apply`) nasce desligado e só é avaliado no roadmap 03.
-- Tela GEO, estrategista e vigência: subfase 4.3 e fases 5 a 6 do roadmap 01. A corrida `Seo` já crawleia, grava o relatório e a tela da subfase 3.4 lê esse relatório. A corrida `Geo` crawleia ou reusa o snapshot, grava o relatório e materializa a proposta; a tela GEO entra na 4.3. A aprovação das propostas `Seo` e `Geo` continua neste estúdio.
+- Estrategista e vigência: fases 5 a 6 do roadmap 01. A corrida `Seo` crawleia, grava o relatório e a tela da subfase 3.4 lê esse relatório. A corrida `Geo` crawleia ou reusa o snapshot, grava o relatório e materializa a proposta; a tela da subfase 4.3 lê o relatório GEO. A aprovação das propostas `Seo` e `Geo` continua neste estúdio.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
 - Criar, editar ou pausar campanha: roadmap 03.
 
@@ -1103,6 +1103,6 @@ O JSON acompanhado é o snapshot da 3.3: kind, status, tentativa, falha estável
 | :--- | :--- |
 | Acompanhar a corrida | `agents.read` |
 
-## 19. UI — relatório SEO (roadmap 01, subfase 3.4)
+## 19. UI — relatórios SEO e GEO (roadmap 01, subfases 3.4 e 4.3)
 
-A tela `/site-reports/seo` gera a corrida `Seo` com `POST /api/v1/agents/runs` (`inputHash` `seo-v{versão}`) e acompanha o `runId` com o mesmo `AgentRunStatusPanel` da subfase 7.2. A leitura do relatório e o PDF ficam em SiteIntelligence (`ISiteReportsClient`). Aprovar ou recusar a proposta `Seo` permanece neste estúdio: a tela do relatório só aponta para `/agents` quando há pendente. Gerar não altera o site, não publica e não cria campanha.
+A tela `/site-reports/seo` gera a corrida `Seo` com `POST /api/v1/agents/runs` (`inputHash` `seo-v{versão}`) e acompanha o `runId` com o mesmo `AgentRunStatusPanel` da subfase 7.2. A tela `/site-reports/geo` gera a corrida `Geo` com `inputHash` `geo-v{versão}` na mesma página `SiteReportPage`. A leitura do relatório e o PDF ficam em SiteIntelligence (`ISiteReportsClient`). Aprovar ou recusar a proposta `Seo` ou `Geo` permanece neste estúdio: a tela do relatório só aponta para `/agents` quando há pendente. Gerar não altera o site, não publica e não cria campanha.

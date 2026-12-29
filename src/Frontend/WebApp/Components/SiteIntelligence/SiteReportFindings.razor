@@ -1,6 +1,6 @@
 @using global::SiteIntelligence.Contracts.Reports
 
-<div data-testid="seo-report-findings">
+<div data-testid="@($"{TestIdPrefix}-findings")">
     @foreach (var severity in SeverityOrder)
     {
         var group = Findings.Where(finding => string.Equals(finding.Severity, severity, StringComparison.Ordinal)).ToList();
@@ -9,12 +9,12 @@
             continue;
         }
 
-        <section class="mb-3" data-testid="@($"seo-report-severity-{severity}")">
+        <section class="mb-3" data-testid="@($"{TestIdPrefix}-severity-{severity}")">
             <h3 class="h6">@severity</h3>
             <ul class="list-group">
                 @foreach (var finding in group)
                 {
-                    <li class="list-group-item" data-testid="seo-report-finding">
+                    <li class="list-group-item" data-testid="@($"{TestIdPrefix}-finding")">
                         <div><strong>@finding.Code</strong> · @finding.Severity</div>
                         @if (!string.IsNullOrWhiteSpace(finding.Url))
                         {
@@ -37,4 +37,10 @@
     /// </summary>
     [Parameter]
     public IReadOnlyList<SiteFindingDto> Findings { get; set; } = [];
+
+    /// <summary>
+    /// Prefixo dos <c>data-testid</c>. O padrão <c>seo-report</c> preserva a tela SEO.
+    /// </summary>
+    [Parameter]
+    public string TestIdPrefix { get; set; } = "seo-report";
 }

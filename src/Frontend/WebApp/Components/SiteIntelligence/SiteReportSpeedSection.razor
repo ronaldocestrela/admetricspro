@@ -1,6 +1,6 @@
 @using global::SiteIntelligence.Contracts.Reports
 
-<section class="mb-4" data-testid="seo-report-speed">
+<section class="mb-4" data-testid="@($"{TestIdPrefix}-speed")">
     <h2 class="h5">Velocidade</h2>
     @if (Speed is null)
     {
@@ -26,4 +26,10 @@
     /// </summary>
     [Parameter]
     public SiteReportSpeedDto? Speed { get; set; }
+
+    /// <summary>
+    /// Prefixo dos <c>data-testid</c>. O padrão <c>seo-report</c> preserva a tela SEO.
+    /// </summary>
+    [Parameter]
+    public string TestIdPrefix { get; set; } = "seo-report";
 }

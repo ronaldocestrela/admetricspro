@@ -20,7 +20,7 @@ using WebApp.Services.SiteIntelligence;
 namespace UnitTests.Frontend.SiteIntelligence;
 
 /// <summary>
-/// Testes bUnit da página <see cref="SeoReportPage"/>.
+/// Testes bUnit da página de relatórios no kind SEO.
 /// Os clientes HTTP são substitutos. Nenhum teste instancia <c>DbContext</c>.
 /// </summary>
 public sealed class SeoReportPageTests : BunitTestBase
@@ -54,7 +54,7 @@ public sealed class SeoReportPageTests : BunitTestBase
     [Fact]
     public void Page_WhenNoWorkspace_ShouldAskToSelectWorkspace()
     {
-        var cut = Render<SeoReportPage>();
+        var cut = Render<SiteReportPage>();
 
         cut.WaitForAssertion(() =>
             cut.Find("[data-testid='seo-report-select-workspace']").Should().NotBeNull());
@@ -71,7 +71,7 @@ public sealed class SeoReportPageTests : BunitTestBase
         var workspaceId = Guid.NewGuid();
         ArrangePage(workspaceId, dossierMissing: true);
 
-        var cut = Render<SeoReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+        var cut = Render<SiteReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
 
         cut.WaitForAssertion(() =>
         {
@@ -91,7 +91,7 @@ public sealed class SeoReportPageTests : BunitTestBase
         var workspaceId = Guid.NewGuid();
         ArrangePage(workspaceId);
 
-        var cut = Render<SeoReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+        var cut = Render<SiteReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
 
         cut.WaitForAssertion(() =>
             cut.Find("[data-testid='seo-report-empty']").TextContent.Should().Contain("Gerar"));
@@ -116,7 +116,7 @@ public sealed class SeoReportPageTests : BunitTestBase
             ]);
         ArrangePage(workspaceId, reports: [report]);
 
-        var cut = Render<SeoReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+        var cut = Render<SiteReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
 
         cut.WaitForAssertion(() =>
         {
@@ -138,7 +138,7 @@ public sealed class SeoReportPageTests : BunitTestBase
         var workspaceId = Guid.NewGuid();
         ArrangePage(workspaceId, reports: [SampleReport(workspaceId)]);
 
-        var cut = Render<SeoReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+        var cut = Render<SiteReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
 
         cut.WaitForAssertion(() =>
         {
@@ -162,7 +162,7 @@ public sealed class SeoReportPageTests : BunitTestBase
         };
         ArrangePage(workspaceId, reports: [report]);
 
-        var cut = Render<SeoReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+        var cut = Render<SiteReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
 
         cut.WaitForAssertion(() =>
         {
@@ -182,7 +182,7 @@ public sealed class SeoReportPageTests : BunitTestBase
         var report = SampleReport(workspaceId, findings: []) with { Summary = "Nenhum achado nesta amostra." };
         ArrangePage(workspaceId, reports: [report]);
 
-        var cut = Render<SeoReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+        var cut = Render<SiteReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
 
         cut.WaitForAssertion(() =>
         {
@@ -211,7 +211,7 @@ public sealed class SeoReportPageTests : BunitTestBase
         _agentsClient.GetAgentRunAsync(runId, workspaceId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<AgentRunDto>.Success(SampleRun(workspaceId, runId, AgentRunStatus.Queued, null))));
 
-        var cut = Render<SeoReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+        var cut = Render<SiteReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
         cut.WaitForAssertion(() => cut.Find("[data-testid='seo-report-generate']").Should().NotBeNull());
 
         await cut.Find("[data-testid='seo-report-generate']").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
@@ -251,7 +251,7 @@ public sealed class SeoReportPageTests : BunitTestBase
             .Returns(Task.FromResult(Result<AgentRunDto>.Success(
                 SampleRun(workspaceId, runId, AgentRunStatus.Failed, SiteIntelligenceErrors.UrlUnreachable.Code))));
 
-        var cut = Render<SeoReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+        var cut = Render<SiteReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
         cut.WaitForAssertion(() => cut.Find("[data-testid='seo-report-generate']").Should().NotBeNull());
 
         await cut.Find("[data-testid='seo-report-generate']").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
@@ -275,7 +275,7 @@ public sealed class SeoReportPageTests : BunitTestBase
         _siteReportsClient.DownloadSiteReportPdfAsync(report.Id, workspaceId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<byte[]>.Success("%PDF-1.4"u8.ToArray())));
 
-        var cut = Render<SeoReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+        var cut = Render<SiteReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
         cut.WaitForAssertion(() => cut.Find("[data-testid='seo-report-pdf']").Should().NotBeNull());
 
         await cut.Find("[data-testid='seo-report-pdf']").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
@@ -316,7 +316,7 @@ public sealed class SeoReportPageTests : BunitTestBase
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<EnqueueAgentRunDto>.Failure(error)));
 
-        var cut = Render<SeoReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+        var cut = Render<SiteReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
         cut.WaitForAssertion(() => cut.Find("[data-testid='seo-report-generate']").Should().NotBeNull());
 
         await cut.Find("[data-testid='seo-report-generate']").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
@@ -355,7 +355,7 @@ public sealed class SeoReportPageTests : BunitTestBase
     }
 
     private static void AssertSeverity(
-        IRenderedComponent<SeoReportPage> cut,
+        IRenderedComponent<SiteReportPage> cut,
         string severity,
         string code,
         string evidence,

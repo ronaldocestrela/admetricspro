@@ -46,6 +46,8 @@ O número 0056 já registra o mediador Wolverine. Este ADR usa o próximo númer
 
 14. **Relatório e proposta GEO (subfase 4.2):** `BuildGeoReportCommand` reutiliza o último snapshot do workspace com menos de 24 horas e a mesma semente; senão crawleia e persiste o snapshot. Avalia com `IGeoFindingEvaluator` e sintetiza com `IGeoReportSummarizer` (mesmo JSON e opções `SiteAi` da 3.1). Falha do modelo grava `Site.SummaryUnavailable` e não falha a corrida. GEO não mede PageSpeed. O host tenta o PDF (sem seção Velocidade) e registra `GeoProposalGate`: relatório `Geo` com `crawlRan` e `pagesCrawled >= 1`. Reuso liquida `SiteCrawls: 0`; crawl real liquida `1`. Sem tela Blazor nesta subfase.
 
+15. **Tela do relatório GEO (subfase 4.3):** a mesma página Blazor de relatórios (`SiteReportPage`) ganha o kind GEO. Rotas `/site-reports/geo` e `/workspaces/{workspaceId}/site-reports/geo`. A leitura usa `kind=Geo`. A geração dispara `POST /api/v1/agents/runs` com `AgentKind.Geo` e `inputHash` `geo-v{versão}`. `Geo.LlmsTxtMissing` aparece como achado `Medium`. `Geo.AiCrawlerBlocked` aparece como `Info` e não vira erro da tela. A seção de velocidade fica de fora. O PDF desce pelo `GET` autenticado. Aprovar a proposta continua no estúdio de Agents.
+
 ## Consequências
 
 ### Positivas

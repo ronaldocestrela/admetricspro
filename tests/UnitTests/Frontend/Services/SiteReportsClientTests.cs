@@ -80,6 +80,45 @@ public sealed class SiteReportsClientTests
     }
 
     /// <summary>
+    /// GET lista com kind Geo envia o query string e lê o achado de llms.txt.
+    /// </summary>
+    [Fact]
+    public async Task ListSiteReportsAsync_WhenKindGeo_ShouldSendKindAndDeserializeLlmsTxtFinding()
+    {
+        var workspaceId = Guid.NewGuid();
+        var report = SampleReport(workspaceId) with
+        {
+            Kind = "Geo",
+            Summary = "O site ainda não publica llms.txt.",
+            Actions = [new SiteReportActionDto("Geo.LlmsTxtMissing", "Low", "High")],
+            Findings =
+            [
+                new SiteFindingDto(
+                    Guid.Parse("1a2b3c4d-5e6f-4789-8abc-def012345678"),
+                    "Geo.LlmsTxtMissing",
+                    "Medium",
+                    "https://cliente.example/",
+                    "O arquivo llms.txt não foi encontrado na raiz do site.",
+                    "Publicar llms.txt na raiz descrevendo a marca e a oferta."),
+            ],
+        };
+
+        var handler = new TestHttpMessageHandler((request, _) =>
+        {
+            request.Method.Should().Be(HttpMethod.Get);
+            request.RequestUri!.PathAndQuery.Should().Be($"/api/v1/site-reports?workspaceId={workspaceId}&kind=Geo");
+            return Json(Result<IReadOnlyList<SiteReportDto>>.Success([report]));
+        });
+
+        var result = await CreateClient(handler).ListSiteReportsAsync(workspaceId, "Geo");
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().ContainSingle();
+        result.Value[0].Kind.Should().Be("Geo");
+        result.Value[0].Findings.Should().ContainSingle(finding => finding.Code == "Geo.LlmsTxtMissing");
+    }
+
+    /// <summary>
     /// GET por id devolve achados, velocidade e avisos.
     /// </summary>
     [Fact]

@@ -53,6 +53,9 @@ public sealed class TenantSidebarTests : BunitTestBase
 
         var seoReportLink = cut.Find("a[href='site-reports/seo']");
         seoReportLink.TextContent.Should().Contain("Relatório SEO");
+
+        var geoReportLink = cut.Find("a[href='site-reports/geo']");
+        geoReportLink.TextContent.Should().Contain("Relatório GEO");
     }
 
     /// <summary>

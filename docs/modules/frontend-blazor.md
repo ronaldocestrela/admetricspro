@@ -36,7 +36,7 @@ src/Frontend/WebApp/
 └── Program.cs                       # Pipeline ASP.NET Core e DI
 ```
 
-A tela do relatório SEO (roadmap 01, subfase 3.4) vive em `Components/Pages/SiteIntelligence/SeoReportPage.razor`, rotas `/site-reports/seo` e `/workspaces/{workspaceId}/site-reports/seo`. O cliente `ISiteReportsClient` (`Services/SiteIntelligence`) chama `/api/v1/site-reports`. A geração da corrida reusa `IAgentsClient`. O frontend não referencia `SiteIntelligence.Infrastructure`.
+A tela de relatórios de site (roadmap 01, subfases 3.4 e 4.3) vive em `Components/Pages/SiteIntelligence/SiteReportPage.razor`. Rotas SEO: `/site-reports/seo` e `/workspaces/{workspaceId}/site-reports/seo`. Rotas GEO: `/site-reports/geo` e `/workspaces/{workspaceId}/site-reports/geo`. O cliente `ISiteReportsClient` (`Services/SiteIntelligence`) chama `/api/v1/site-reports`. A geração da corrida reusa `IAgentsClient`. O frontend não referencia `SiteIntelligence.Infrastructure`.
 
 ---
 

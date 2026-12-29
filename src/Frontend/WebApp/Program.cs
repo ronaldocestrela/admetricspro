@@ -16,6 +16,9 @@ builder.Configuration.AddDotEnvFile();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+// Relógio usado pelo painel de corrida. O bUnit registra um substituto nos testes.
+builder.Services.AddSingleton(TimeProvider.System);
+
 // Provedores de estado de sessão e armazenamento seguro do circuito Blazor
 builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedLocalStorage>();
 builder.Services.AddScoped<IBrowserStorageService, ProtectedBrowserStorageService>();
