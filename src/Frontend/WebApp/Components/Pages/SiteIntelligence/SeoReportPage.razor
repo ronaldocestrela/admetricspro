@@ -1,0 +1,388 @@
+@page "/site-reports/seo"
+@page "/workspaces/{WorkspaceId:guid}/site-reports/seo"
+@layout WebApp.Components.Layout.TenantMainLayout
+@using global::Agents.Application.Dossiers.DTOs
+@using global::Agents.Application.Proposals.DTOs
+@using global::Agents.Application.Runs.DTOs
+@using global::Agents.Domain
+@using global::Agents.Domain.Runs
+@using BuildingBlocks.Domain.Primitives
+@using global::SiteIntelligence.Contracts.Reports
+@using WebApp.Components.Pages.Agents
+@using WebApp.Components.SiteIntelligence
+@using WebApp.Services.Agents
+@using WebApp.Services.SiteIntelligence
+@using WebApp.State
+@inject IAgentsClient AgentsClient
+@inject ISiteReportsClient SiteReportsClient
+@inject IWorkspaceContextStateProvider WorkspaceContextStateProvider
+@inject IJSRuntime JSRuntime
+@implements IDisposable
+
+<PageTitle>Relatório SEO</PageTitle>
+
+<div class="seo-report-page" data-testid="seo-report-page">
+    <header class="mb-4">
+        <h1 class="h3">Relatório SEO</h1>
+        <p class="text-muted mb-0">Achados do site, velocidade e síntese. Aprovar a proposta continua no estúdio e não altera o site.</p>
+    </header>
+
+    @if (_activeWorkspaceId == Guid.Empty)
+    {
+        <div class="alert alert-info" data-testid="seo-report-select-workspace">
+            Selecione um cliente ativo na barra lateral para abrir o relatório SEO.
+        </div>
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="alert alert-danger" data-testid="seo-report-error">@_error</div>
+        }
+
+        @if (_isLoading)
+        {
+            <p class="text-muted" data-testid="seo-report-loading">Carregando relatório…</p>
+        }
+        else
+        {
+            @if (_dossierMissing)
+            {
+                <div class="alert alert-warning" data-testid="seo-report-dossier-missing">
+                    Não há dossiê vigente neste workspace.
+                    <a data-testid="seo-report-dossier-link" href="@DossierHref">Abrir o formulário do dossiê</a>
+                </div>
+            }
+
+            <section class="mb-4">
+                <button type="button"
+                        class="btn btn-primary"
+                        data-testid="seo-report-generate"
+                        disabled="@(_dossierMissing || _isBusy || _runActive)"
+                        @onclick="GenerateAsync">
+                    Gerar relatório
+                </button>
+            </section>
+
+            @if (_activeRun is not null)
+            {
+                <section class="mb-4" data-testid="seo-report-run">
+                    <h2 class="h5">Corrida</h2>
+                    <p class="small text-muted mb-1">@_activeRun.RunId</p>
+                    <AgentRunStatusPanel RunId="_activeRun.RunId"
+                                         WorkspaceId="_activeWorkspaceId"
+                                         InitialSnapshot="_activeRun"
+                                         OnTerminal="HandleRunTerminalAsync" />
+                </section>
+            }
+
+            @if (_pendingSeo is not null)
+            {
+                <div class="alert alert-info" data-testid="seo-report-pending-proposal">
+                    Há uma proposta SEO aguardando decisão.
+                    <a href="@StudioHref">Abrir o estúdio de agentes</a>
+                </div>
+            }
+
+            @if (_report is null)
+            {
+                <p class="text-muted" data-testid="seo-report-empty">
+                    Nenhum relatório SEO neste workspace. Use Gerar relatório para coletar o site.
+                </p>
+            }
+            else
+            {
+                @if (_report.Warnings.Contains("Site.SummaryUnavailable"))
+                {
+                    <div class="alert alert-warning" data-testid="seo-report-summary-unavailable">
+                        Site.SummaryUnavailable · A síntese do relatório não está disponível. Os achados determinísticos permanecem.
+                    </div>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(_report.Summary))
+                {
+                    <section class="mb-4" data-testid="seo-report-summary">
+                        <h2 class="h5">Sumário</h2>
+                        <p>@_report.Summary</p>
+                    </section>
+                }
+
+                <SiteReportSpeedSection Speed="_report.Speed" />
+
+                @if (_report.PdfAvailable)
+                {
+                    <section class="mb-4">
+                        <button type="button"
+                                class="btn btn-outline-secondary"
+                                data-testid="seo-report-pdf"
+                                disabled="@_isBusy"
+                                @onclick="DownloadPdfAsync">
+                            Baixar PDF
+                        </button>
+                    </section>
+                }
+
+                @if (_report.Findings.Count == 0)
+                {
+                    <p data-testid="seo-report-clean">Nenhum achado nesta amostra. O site está limpo segundo as regras medidas.</p>
+                }
+                else
+                {
+                    <SiteReportFindings Findings="_report.Findings" />
+                }
+            }
+        }
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Workspace vindo da rota <c>/workspaces/{workspaceId}/site-reports/seo</c>.
+    /// </summary>
+    [Parameter]
+    public Guid WorkspaceId { get; set; }
+
+    private Guid _activeWorkspaceId;
+    private bool _isLoading;
+    private bool _isBusy;
+    private bool _dossierMissing;
+    private bool _runActive;
+    private string? _error;
+    private ClientDossierDto? _dossier;
+    private SiteReportDto? _report;
+    private AgentRunDto? _activeRun;
+    private PendingAgentProposalDto? _pendingSeo;
+
+    private string DossierHref => $"/workspaces/{_activeWorkspaceId}/agents/dossier";
+
+    private string StudioHref => $"/workspaces/{_activeWorkspaceId}/agents";
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        WorkspaceContextStateProvider.OnWorkspaceChanged += HandleWorkspaceChanged;
+
+        if (WorkspaceId != Guid.Empty)
+        {
+            _activeWorkspaceId = WorkspaceId;
+            await WorkspaceContextStateProvider.SetActiveWorkspaceAsync(WorkspaceId, null);
+            await LoadAsync();
+            return;
+        }
+
+        if (WorkspaceContextStateProvider.CurrentWorkspaceId is Guid current && current != Guid.Empty)
+        {
+            _activeWorkspaceId = current;
+            await LoadAsync();
+        }
+    }
+
+    private async void HandleWorkspaceChanged()
+    {
+        var contextId = WorkspaceContextStateProvider.CurrentWorkspaceId;
+        if (contextId is not Guid workspaceId || workspaceId == Guid.Empty || workspaceId == _activeWorkspaceId)
+        {
+            return;
+        }
+
+        _activeWorkspaceId = workspaceId;
+        await InvokeAsync(async () =>
+        {
+            await LoadAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_activeWorkspaceId == Guid.Empty)
+        {
+            return;
+        }
+
+        _isLoading = true;
+        _error = null;
+        _dossierMissing = false;
+        _dossier = null;
+        _report = null;
+        _pendingSeo = null;
+
+        var dossier = await AgentsClient.GetClientDossierAsync(_activeWorkspaceId);
+        if (dossier.IsFailure)
+        {
+            if (dossier.Error.Code == AgentsErrors.DossierNotFound.Code)
+            {
+                _dossierMissing = true;
+            }
+            else
+            {
+                _error = FormatError(dossier.Error);
+            }
+        }
+        else
+        {
+            _dossier = dossier.Value;
+        }
+
+        await LoadReportAsync();
+        await LoadPendingSeoAsync();
+        _isLoading = false;
+    }
+
+    private async Task LoadReportAsync(Guid? runId = null)
+    {
+        var listed = await SiteReportsClient.ListSiteReportsAsync(_activeWorkspaceId, "Seo");
+        if (listed.IsFailure)
+        {
+            _error = FormatError(listed.Error);
+            _report = null;
+            return;
+        }
+
+        var match = runId is Guid id
+            ? listed.Value.FirstOrDefault(report => report.RunId == id)
+            : listed.Value.FirstOrDefault();
+        if (match is null)
+        {
+            _report = null;
+            return;
+        }
+
+        var detail = await SiteReportsClient.GetSiteReportAsync(match.Id, _activeWorkspaceId);
+        if (detail.IsFailure)
+        {
+            _error = FormatError(detail.Error);
+            _report = match;
+            return;
+        }
+
+        _report = detail.Value;
+    }
+
+    private async Task LoadPendingSeoAsync()
+    {
+        var pending = await AgentsClient.ListPendingProposalsAsync(_activeWorkspaceId);
+        if (pending.IsFailure)
+        {
+            if (string.IsNullOrEmpty(_error))
+            {
+                _error = FormatError(pending.Error);
+            }
+
+            _pendingSeo = null;
+            return;
+        }
+
+        _pendingSeo = pending.Value.FirstOrDefault(proposal => proposal.AgentKind == AgentKind.Seo);
+    }
+
+    private async Task GenerateAsync()
+    {
+        if (_dossierMissing || _dossier is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        var inputHash = $"seo-v{_dossier.Version}";
+        var result = await AgentsClient.EnqueueAgentRunAsync(
+            _activeWorkspaceId,
+            AgentKind.Seo,
+            inputHash);
+        _isBusy = false;
+
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        _activeRun = new AgentRunDto(
+            result.Value.RunId,
+            _activeWorkspaceId,
+            AgentKind.Seo,
+            result.Value.Status,
+            result.Value.Attempt,
+            null,
+            null,
+            inputHash,
+            $"{_activeWorkspaceId:D}:Seo:{inputHash}",
+            Guid.Empty,
+            DateTime.UtcNow,
+            null);
+        _runActive = result.Value.Status is AgentRunStatus.Queued or AgentRunStatus.Running;
+
+        if (result.Value.Status is AgentRunStatus.Succeeded or AgentRunStatus.Failed)
+        {
+            await HandleRunTerminalAsync();
+        }
+    }
+
+    private async Task HandleRunTerminalAsync()
+    {
+        if (_activeRun is null || _activeWorkspaceId == Guid.Empty)
+        {
+            return;
+        }
+
+        var snapshot = await AgentsClient.GetAgentRunAsync(_activeRun.RunId, _activeWorkspaceId);
+        if (snapshot.IsFailure)
+        {
+            _error = FormatError(snapshot.Error);
+            _runActive = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        _activeRun = snapshot.Value;
+        _runActive = snapshot.Value.Status is AgentRunStatus.Queued or AgentRunStatus.Running;
+
+        if (snapshot.Value.Status == AgentRunStatus.Failed)
+        {
+            _error = string.IsNullOrWhiteSpace(snapshot.Value.FailureCode)
+                ? snapshot.Value.FailureDescription
+                : FormatError(new Error(snapshot.Value.FailureCode, snapshot.Value.FailureDescription ?? string.Empty));
+        }
+        else if (snapshot.Value.Status == AgentRunStatus.Succeeded)
+        {
+            await LoadReportAsync(snapshot.Value.RunId);
+            await LoadPendingSeoAsync();
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task DownloadPdfAsync()
+    {
+        if (_report is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        var result = await SiteReportsClient.DownloadSiteReportPdfAsync(_report.Id, _activeWorkspaceId);
+        _isBusy = false;
+
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        await JSRuntime.InvokeVoidAsync(
+            "fileDownload.downloadBase64",
+            $"site-report-{_report.Id:N}.pdf",
+            "application/pdf",
+            Convert.ToBase64String(result.Value));
+    }
+
+    private static string FormatError(Error error) => $"{error.Code}: {error.Description}";
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        WorkspaceContextStateProvider.OnWorkspaceChanged -= HandleWorkspaceChanged;
+    }
+}

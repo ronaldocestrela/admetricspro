@@ -1,0 +1,29 @@
+@using global::SiteIntelligence.Contracts.Reports
+
+<section class="mb-4" data-testid="seo-report-speed">
+    <h2 class="h5">Velocidade</h2>
+    @if (Speed is null)
+    {
+        <p class="text-muted">Seção de velocidade indisponível.</p>
+    }
+    else if (string.Equals(Speed.Status, "NotMeasured", StringComparison.Ordinal))
+    {
+        <p class="mb-0">NotMeasured · @Speed.Reason</p>
+    }
+    else
+    {
+        <ul class="mb-0">
+            <li>LCP: @(Speed.LcpMilliseconds?.ToString("0") ?? "—") ms</li>
+            <li>INP: @(Speed.InpMilliseconds?.ToString("0") ?? "—") ms</li>
+            <li>CLS: @(Speed.Cls?.ToString("0.00") ?? "—")</li>
+        </ul>
+    }
+</section>
+
+@code {
+    /// <summary>
+    /// Seção de velocidade do relatório, medida ou <c>NotMeasured</c>.
+    /// </summary>
+    [Parameter]
+    public SiteReportSpeedDto? Speed { get; set; }
+}

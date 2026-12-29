@@ -14,7 +14,7 @@ O número 0056 já registra o mediador Wolverine. Este ADR usa o próximo númer
 
 ## Decisão
 
-1. **Novo bounded context `SiteIntelligence`** com quatro assemblies: `Domain`, `Contracts`, `Application` e `Infrastructure`, registrados na solution sob a pasta `Modules/SiteIntelligence` e compostos pela `WebApi` (Application + Infrastructure apenas). `WebApp` e `BackofficeApp` **não** referenciam `SiteIntelligence.Infrastructure`. Nesta subfase o `WebApp` ainda não referencia Application: não há tela.
+1. **Novo bounded context `SiteIntelligence`** com quatro assemblies: `Domain`, `Contracts`, `Application` e `Infrastructure`, registrados na solution sob a pasta `Modules/SiteIntelligence` e compostos pela `WebApi` (Application + Infrastructure apenas). `WebApp` e `BackofficeApp` **não** referenciam `SiteIntelligence.Infrastructure`. Na subfase 3.4 o `WebApp` referencia `SiteIntelligence.Contracts` para os DTOs da tela e continua sem Application.
 
 2. **Limites de referência:**
    - `Domain`: somente `BuildingBlocks.Domain`; sem EF Core, ASP.NET Core, MassTransit, `RabbitMQ.Client`, AWSSDK ou `*.Infrastructure`.
@@ -39,6 +39,8 @@ O número 0056 já registra o mediador Wolverine. Este ADR usa o próximo númer
 10. **Proposta e leitura SEO (subfase 3.2):** `IProposalGate` passa a `EvaluateAsync` com `CancellationToken`. O host registra `SeoProposalGate` só para `AgentKind.Seo`; Agents.Application não referencia SiteIntelligence. O gate exige `reportId` existente, kind `Seo` e indexação medida (`crawlRan` e `pagesCrawled >= 1`, ou achado de indexação). Relatório válido permanece `Recorded` e a proposta nasce `PendingApproval`. Recusa descarta o relatório. A leitura `GET /api/v1/site-reports/{id}?workspaceId=` e `GET /api/v1/site-reports?workspaceId=&kind=` exige `agents.read` e devolve achados, sumário e avisos. Sem PDF nem tela nesta subfase.
 
 11. **PDF do relatório SEO (subfase 3.3):** o HTML sai de template do módulo; PeachPDF converte in-process só na Infrastructure ([ADR 0061](0061-site-report-html-pdf.md)). `IReportPdfStore` vive no kernel. Put no bucket `admetricspro-reports` ocorre antes de gravar `PdfObjectKey`. Falha de PDF não falha a corrida nem a proposta. `GET /api/v1/site-reports/{id}/pdf?workspaceId=` exige `agents.read`. Sem tela nesta subfase.
+
+12. **Tela do relatório SEO (subfase 3.4):** o Blazor lê o relatório só pela Web API. `WebApp` referencia `SiteIntelligence.Contracts` e registra `ISiteReportsClient`. A geração dispara `POST /api/v1/agents/runs` e acompanha o `runId`. O PDF desce pelo `GET` autenticado. `SiteIntelligence.Infrastructure` permanece fora do frontend. Aprovar a proposta continua no estúdio de Agents.
 
 ## Consequências
 

@@ -138,6 +138,8 @@ Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligenc
 
 ### Subfase 3.4 — Tela
 
+Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligence.md).
+
 * **3.4.1 (TDD - Red / Green):** bUnit lista achados por severidade, mostra `NotMeasured` em velocidade e o aviso de síntese indisponível. Ação “gerar relatório” chama `POST` de corrida e acompanha `runId`.
 * **3.4.2 (Docs):** Fluxo na spec.
 

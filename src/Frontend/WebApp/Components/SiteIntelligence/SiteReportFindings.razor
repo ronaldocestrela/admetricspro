@@ -1,0 +1,40 @@
+@using global::SiteIntelligence.Contracts.Reports
+
+<div data-testid="seo-report-findings">
+    @foreach (var severity in SeverityOrder)
+    {
+        var group = Findings.Where(finding => string.Equals(finding.Severity, severity, StringComparison.Ordinal)).ToList();
+        if (group.Count == 0)
+        {
+            continue;
+        }
+
+        <section class="mb-3" data-testid="@($"seo-report-severity-{severity}")">
+            <h3 class="h6">@severity</h3>
+            <ul class="list-group">
+                @foreach (var finding in group)
+                {
+                    <li class="list-group-item" data-testid="seo-report-finding">
+                        <div><strong>@finding.Code</strong> · @finding.Severity</div>
+                        @if (!string.IsNullOrWhiteSpace(finding.Url))
+                        {
+                            <div class="small text-muted">@finding.Url</div>
+                        }
+                        <div>@finding.Evidence</div>
+                        <div class="text-muted">@finding.Recommendation</div>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+</div>
+
+@code {
+    private static readonly string[] SeverityOrder = ["Critical", "High", "Medium", "Low", "Info"];
+
+    /// <summary>
+    /// Achados do relatório, agrupados na tela por severidade.
+    /// </summary>
+    [Parameter]
+    public IReadOnlyList<SiteFindingDto> Findings { get; set; } = [];
+}

@@ -6,7 +6,7 @@ O bounded context **SiteIntelligence** é o dono dos relatórios de SEO e de GEO
 
 Os agentes deste módulo produzem relatório e estratégia de correção. Eles não alteram o site, não publicam post e não criam campanha. A aprovação é da agência.
 
-A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. A subfase 2.2 entrega as regras determinísticas `Seo.*` e o avaliador sobre o snapshot. A subfase 2.3 fecha a coleta SEO: `BuildSeoReportCommand` crawleia, avalia e persiste o relatório com achados e seção de velocidade. A subfase 3.1 acrescenta a síntese opcional: o modelo redige sumário e plano de ação sobre os achados já calculados. Falha do modelo grava o relatório determinístico com o aviso `Site.SummaryUnavailable`. A subfase 3.2 troca o gate genérico da proposta `Seo` por `SeoProposalGate` e expõe a leitura HTTP do relatório. A subfase 3.3 gera o PDF a partir de template HTML do módulo, grava no bucket de relatórios e serve o arquivo só pela Web API autenticada. A corrida `Geo` permanece no stub da 1.3 até a Fase 4. A tela entra na subfase 3.4.
+A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. A subfase 2.2 entrega as regras determinísticas `Seo.*` e o avaliador sobre o snapshot. A subfase 2.3 fecha a coleta SEO: `BuildSeoReportCommand` crawleia, avalia e persiste o relatório com achados e seção de velocidade. A subfase 3.1 acrescenta a síntese opcional: o modelo redige sumário e plano de ação sobre os achados já calculados. Falha do modelo grava o relatório determinístico com o aviso `Site.SummaryUnavailable`. A subfase 3.2 troca o gate genérico da proposta `Seo` por `SeoProposalGate` e expõe a leitura HTTP do relatório. A subfase 3.3 gera o PDF a partir de template HTML do módulo, grava no bucket de relatórios e serve o arquivo só pela Web API autenticada. A subfase 3.4 mostra o relatório SEO no Blazor: achados por severidade, velocidade, aviso de síntese, geração da corrida e download do PDF pela API. A corrida `Geo` permanece no stub da 1.3 até a Fase 4.
 
 Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md)):
 
@@ -14,7 +14,7 @@ Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-
 - `SiteIntelligence.Contracts` referencia somente `BuildingBlocks.Domain` e `BuildingBlocks.Application`.
 - `SiteIntelligence.Application` referencia `SiteIntelligence.Domain`, `SiteIntelligence.Contracts` e `BuildingBlocks.Application`. Não referencia `Agents.*`, `SocialPublishing.*`, `Integrations.*`, `Analytics.*` nem `Tenants.*`: dossiê, Brand Voice e corrida entram depois, montados na raiz `WebApi`.
 - `SiteIntelligence.Infrastructure` referencia `SiteIntelligence.Application` e `BuildingBlocks.Infrastructure`.
-- `WebApi` referencia Application e Infrastructure e chama `AddSiteIntelligenceModule` uma vez. `WebApp` e `BackofficeApp` não referenciam `SiteIntelligence.Infrastructure`. Nesta subfase o `WebApp` ainda não referencia Application.
+- `WebApi` referencia Application e Infrastructure e chama `AddSiteIntelligenceModule` uma vez. `WebApp` referencia `SiteIntelligence.Contracts` para os DTOs da tela. `WebApp` e `BackofficeApp` não referenciam `SiteIntelligence.Infrastructure` nem `SiteIntelligence.Application`.
 
 `AddSiteIntelligenceModule` registra o pipeline in-process (`AddMessaging`) do assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteReportStore`, o `ISiteIntelligenceUnitOfWork`, o `ISiteIntelligenceSchemaMigrator`, o cliente HTTP `ISiteCrawler` (`HttpSiteCrawler`), o extrator `IHtmlPageExtractor` (`AngleSharpHtmlPageExtractor`), o avaliador `ISeoFindingEvaluator`, o cliente `IPageSpeedClient` (`HttpPageSpeedClient`, seção `PageSpeed`), o sintetizador `ISeoReportSummarizer` (`HttpSeoReportSummarizer`, seção `SiteAi`) e o gerador `ISiteReportPdfGenerator` (`PeachPdfSiteReportPdfGenerator`). `IReportPdfStore` entra por `AddObjectStorage`. Não registra hosted service. O host inclui o assembly de Application na descoberta Wolverine. O host aplica a migração `siteintel` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. `SiteIntelligence.*` não referencia `Agents.*`.
 
@@ -572,7 +572,7 @@ JSON de retorno `Result` de um relatório com síntese indisponível:
 }
 ```
 
-O DTO não inclui HTML, prompt nem segredo. `pdfAvailable` é verdadeiro quando `PdfObjectKey` está preenchida. A tela entra na subfase 3.4.
+O DTO não inclui HTML, prompt nem segredo. `pdfAvailable` é verdadeiro quando `PdfObjectKey` está preenchida. A tela da subfase 3.4 lê este JSON.
 
 ## 11. PDF do relatório SEO (Subfase 3.3)
 
@@ -592,9 +592,81 @@ Download, com JWT Tenant e `agents.read` no workspace:
 
 Sem chave, a consulta tenta gerar uma vez. Relatório de outro workspace ou `Discarded` devolve `Site.ReportNotFound`. O browser não recebe endpoint do storage nem URL pré-assinada.
 
-## 12. Fora de escopo desta subfase
+## 12. UI — relatório SEO (Subfase 3.4)
 
-- Tela Blazor: subfase 3.4.
+A agência lê o relatório SEO no Blazor. A página `SeoReportPage` fala só com `IAgentsClient` e `ISiteReportsClient` (`WebApp.Services.SiteIntelligence`), que chamam a Web API. Não há `DbContext`, `ICommandBus` de persistência, SDK de modelo, PeachPDF nem storage no frontend. Aprovar ou recusar a proposta continua no estúdio da plataforma.
+
+| Rota | Quando |
+| :--- | :--- |
+| `/workspaces/{workspaceId}/site-reports/seo` | Abre o relatório daquele workspace e torna o workspace ativo na sessão. |
+| `/site-reports/seo` | Atalho da barra lateral («Relatório SEO», seção Inteligência & Otimização). Usa o workspace já selecionado. |
+
+Sem workspace selecionado, a página pede a seleção na barra lateral e não consulta a API.
+
+### Fluxo
+
+1. Lê o dossiê vigente, a lista `GET /api/v1/site-reports?workspaceId=&kind=Seo` e as propostas pendentes.
+2. Sem dossiê (`Agents.DossierNotFound`), mostra o estado vazio e o atalho para `/workspaces/{workspaceId}/agents/dossier`. O botão **Gerar relatório** fica desligado.
+3. Com relatório, mostra sumário quando houver, a seção de velocidade, o PDF quando `pdfAvailable` e os achados agrupados por severidade (`Critical`, `High`, `Medium`, `Low`, `Info`), com código, evidência e recomendação.
+4. Lista vazia de achados é site limpo, não erro. Lista vazia de relatórios convida a gerar o primeiro.
+5. **Gerar relatório** envia `POST /api/v1/agents/runs` com `agentKind` `Seo` e `inputHash` `seo-v{versão}` (o hífen evita o separador `:`). A página monta `AgentRunStatusPanel` e acompanha o `runId` a cada 2 segundos.
+6. `Succeeded`: lista de novo os relatórios `Seo`, escolhe o item com o mesmo `runId` e lê `GET /api/v1/site-reports/{id}?workspaceId=`. `AgentRunDto` não traz `reportId`.
+7. `Failed`: mostra `failureCode` (por exemplo `Site.UrlUnreachable`) e libera nova tentativa.
+8. **Baixar PDF** chama `GET /api/v1/site-reports/{id}/pdf?workspaceId=`. O browser não recebe endpoint do storage nem URL pré-assinada.
+9. Proposta `Seo` pendente aponta para o estúdio. Aprovar não altera o site.
+
+```mermaid
+sequenceDiagram
+    participant Page as SeoReportPage
+    participant Agents as IAgentsClient
+    participant Reports as ISiteReportsClient
+    participant Api as WebApi
+
+    Page->>Agents: GetClientDossierAsync
+    Page->>Reports: ListSiteReportsAsync kind Seo
+    Page->>Agents: EnqueueAgentRunAsync Seo
+    Agents->>Api: POST /api/v1/agents/runs
+    Api-->>Page: runId
+    loop a cada 2s
+        Page->>Agents: GetAgentRunAsync
+    end
+    Page->>Reports: ListSiteReportsAsync
+    Page->>Reports: GetSiteReportAsync
+    opt pdfAvailable
+        Page->>Reports: DownloadSiteReportPdfAsync
+        Reports->>Api: GET /api/v1/site-reports/id/pdf
+    end
+```
+
+### Estados
+
+| Estado | O que a tela faz |
+| :--- | :--- |
+| Sem workspace | Pede a seleção e não consulta a API. |
+| Dossiê ausente | Alerta, link para o formulário e botão gerar desligado. |
+| Sem relatório | Convite para gerar o primeiro. |
+| `NotMeasured` | A seção de velocidade mostra `NotMeasured` e o motivo (`MissingApiKey` ou `ProviderFailed`). |
+| `Site.SummaryUnavailable` | Aviso visível. Os achados determinísticos permanecem. |
+| Site limpo | Texto de nenhum achado. Não trata como erro. |
+| Carga, enqueue, corrida ou PDF com falha | Alerta com o código estável e a descrição, inclusive `Agents.AgentDisabled`, `Agents.QuotaExceeded`, `Agents.RunInProgress`, `Site.UrlUnreachable`, `Site.ReportNotFound`, `Storage.WriteFailed`, `Site.PdfRenderFailed` e `Auth.Forbidden`. |
+
+### Permissões por ação
+
+A tela não replica a matriz de papéis. Os botões ficam visíveis; a API devolve `Auth.Forbidden` quando falta permissão. Flags `agents.studio` ou `agents.seo` desligadas devolvem `Agents.AgentDisabled` no enqueue.
+
+| Ação | Permissão |
+| :--- | :--- |
+| Abrir a tela, ler relatório e baixar PDF | `agents.read` |
+| Gerar relatório | `agents.runs.write` |
+| Aprovar ou recusar a proposta | `agents.proposal.decide` (somente no estúdio) |
+
+### Erros de borda do cliente HTTP
+
+`Site.InvalidResponse`, `Site.NetworkError` e `Site.WorkspaceRequired` quando o workspace é vazio. Identificador de relatório vazio devolve `Site.ReportNotFound` sem chamar a API.
+
+## 13. Fora de escopo desta subfase
+
+- Kind GEO na mesma página: subfase 4.3.
 - PDF GEO: a subfase 4.2 reutiliza o mesmo pipeline.
 - Coleta e relatório GEO: Fase 4. A corrida `Geo` continua no stub da 1.3. O gate `GeoProposalGate` entra na 4.2.
 - Estrategista digital, vigência e handoff: fases 5 e 6, no módulo Agents.

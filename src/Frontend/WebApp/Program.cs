@@ -93,6 +93,11 @@ builder.Services.AddHttpClient<WebApp.Services.Agents.IAgentsClient, WebApp.Serv
     client.BaseAddress = apiUri;
 })
     .ConfigureDevelopmentCertificateBypass(builder.Environment.IsDevelopment());
+builder.Services.AddHttpClient<WebApp.Services.SiteIntelligence.ISiteReportsClient, WebApp.Services.SiteIntelligence.SiteReportsClient>(client =>
+{
+    client.BaseAddress = apiUri;
+})
+    .ConfigureDevelopmentCertificateBypass(builder.Environment.IsDevelopment());
 builder.Services.AddHttpClient<WebApp.Services.Social.IPublicSocialApprovalClient, WebApp.Services.Social.PublicSocialApprovalClient>(client => client.BaseAddress = apiUri)
     .ConfigureDevelopmentCertificateBypass(builder.Environment.IsDevelopment());
 
