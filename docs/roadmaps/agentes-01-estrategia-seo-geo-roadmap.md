@@ -251,6 +251,8 @@ Entregue em 2026-12-29. Spec: [agents.md](../modules/agents.md). Decisão: [ADR 
 * **7.2.2 (TDD - Green):** Hosted service no mesmo desenho dos workers já existentes, com lease se houver mais de uma instância (reusar o mecanismo de lease do dispatcher). A estratégia não é reagendada sozinha: a UI oferece “atualizar estratégia” e isso exige corrida explícita.
 * **7.2.3 (Docs):** Frequência e o que não é automático.
 
+Entregue em 2026-12-29. Spec: [site-intelligence.md](../modules/site-intelligence.md) e [agents.md](../modules/agents.md). Decisões: [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md) e [ADR 0064](../adr/0064-monthly-site-audit-schedule.md).
+
 ---
 
 ## 9. Variante: GEO como praça geográfica

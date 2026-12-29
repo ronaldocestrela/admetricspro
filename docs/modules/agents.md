@@ -14,7 +14,7 @@ Stack e limites (detalhados no ADR 0055):
 - `Agents.Infrastructure` referencia `Agents.Application` e `BuildingBlocks.Infrastructure`.
 - `WebApi` referencia Application e Infrastructure e chama `AddAgentsModule` uma vez. `WebApp` referencia `Agents.Application` para o dossiê. `WebApp` e `BackofficeApp` não referenciam `Agents.Infrastructure`.
 
-`AddAgentsModule` registra o pipeline in-process (`AddMessaging`) do assembly `Agents.Application`, o `AgentsDbContext`, os repositórios, o `IAgentUsageLedgerRepository`, o `TimeProvider`, o `IAgentsUnitOfWork`, o `IAgentRunEnqueueCommitter`, o `IAgentRunExecutor` (`FakeAgentRunExecutor`), o `IProposalGateRegistry` com o gate genérico para os dez kinds, o `IAgentsSchemaMigrator`, o `IAgentsFeaturePolicy` padrão (`DisabledAgentsFeaturePolicy`) e o `IAgentsPaidMutationGuard`. Não registra hosted service. O cliente HTTP do estrategista entra em `AddAgentsModule`; a síntese SEO/GEO permanece em SiteIntelligence. `AddAgentsModule` também registra `IDigitalStrategistAgent` (`HttpDigitalStrategistAgent`, seção `SiteAi` com `StrategistModel` e `StrategistMaxTokens`). O host substitui a política por `AgentsFeatureFlagPolicy`, que lê o catálogo Master, substitui o executor por `HostAgentRunExecutor`, registra `StrategyInputAssembler` e substitui o registro de gates para o kind `Seo` usar `SeoProposalGate`, o kind `Geo` usar `GeoProposalGate` e o kind `Strategist` usar `StrategyProposalGate` depois de `AddSiteIntelligenceModule`. `Agents.Application` não abre `MasterDbContext` e não referencia `SiteIntelligence.*`. O host aplica a migração no provisionamento e no startup, no mesmo laço do Social Publishing. Master não referencia repositório de Agents.
+`AddAgentsModule` registra o pipeline in-process (`AddMessaging`) do assembly `Agents.Application`, o `AgentsDbContext`, os repositórios, o `IAgentUsageLedgerRepository`, o `TimeProvider`, o `IAgentsUnitOfWork`, o `IAgentRunEnqueueCommitter`, o `IAgentRunEnqueueService`, o `IAgentRunExecutor` (`FakeAgentRunExecutor`), o `IProposalGateRegistry` com o gate genérico para os dez kinds, o `IAgentsSchemaMigrator`, o `IAgentsFeaturePolicy` padrão (`DisabledAgentsFeaturePolicy`) e o `IAgentsPaidMutationGuard`. Não registra hosted service. A agenda mensal SEO/GEO vive no host (`SiteAuditScheduleWorker`). O cliente HTTP do estrategista entra em `AddAgentsModule`; a síntese SEO/GEO permanece em SiteIntelligence. `AddAgentsModule` também registra `IDigitalStrategistAgent` (`HttpDigitalStrategistAgent`, seção `SiteAi` com `StrategistModel` e `StrategistMaxTokens`). O host substitui a política por `AgentsFeatureFlagPolicy`, que lê o catálogo Master, substitui o executor por `HostAgentRunExecutor`, registra `StrategyInputAssembler` e substitui o registro de gates para o kind `Seo` usar `SeoProposalGate`, o kind `Geo` usar `GeoProposalGate` e o kind `Strategist` usar `StrategyProposalGate` depois de `AddSiteIntelligenceModule`. `Agents.Application` não abre `MasterDbContext` e não referencia `SiteIntelligence.*`. O host aplica a migração no provisionamento e no startup, no mesmo laço do Social Publishing. Master não referencia repositório de Agents.
 
 ## 2. Catálogo de erros de negócio
 
@@ -1193,7 +1193,7 @@ O JSON acompanhado é o snapshot da 3.3: kind, status, tentativa, falha estável
 
 ## 19. UI — relatórios SEO e GEO (roadmap 01, subfases 3.4 e 4.3)
 
-A tela `/site-reports/seo` gera a corrida `Seo` com `POST /api/v1/agents/runs` (`inputHash` `seo-v{versão}`) e acompanha o `runId` com o mesmo `AgentRunStatusPanel` da subfase 7.2. A tela `/site-reports/geo` gera a corrida `Geo` com `inputHash` `geo-v{versão}` na mesma página `SiteReportPage`. A leitura do relatório e o PDF ficam em SiteIntelligence (`ISiteReportsClient`). Aprovar ou recusar a proposta `Seo` ou `Geo` permanece neste estúdio: a tela do relatório só aponta para `/agents` quando há pendente. Gerar não altera o site, não publica e não cria campanha.
+A tela `/site-reports/seo` gera a corrida `Seo` com `POST /api/v1/agents/runs` (`inputHash` `seo-v{versão}`) e acompanha o `runId` com o mesmo `AgentRunStatusPanel` da subfase 7.2. A tela `/site-reports/geo` gera a corrida `Geo` com `inputHash` `geo-v{versão}` na mesma página `SiteReportPage`. A leitura do relatório, o PDF e o diff de achados ficam em SiteIntelligence (`ISiteReportsClient`). Aprovar ou recusar a proposta `Seo` ou `Geo` permanece neste estúdio: a tela do relatório só aponta para `/agents` quando há pendente. Gerar não altera o site, não publica e não cria campanha.
 
 ## 20. Estrategista digital (roadmap 01, fase 5)
 
@@ -1278,7 +1278,7 @@ Opções: reusa `SiteAi` (`BaseUrl`, `ApiKey`) com `StrategistModel` e `Strategi
 
 ### UI
 
-`DigitalStrategyPage` nas rotas `/agents/strategy` e `/workspaces/{workspaceId}/agents/strategy`. Atalho «Estratégia digital» na barra lateral. Gera com `inputHash` `strategy-v{versão}`. Mostra dossiê, mix, lacunas e plano 30/60/90. Aprovar ou recusar chama os `POST` da 4.2. `IAgentsClient.GetCurrentApprovedProposalAsync` lê a vigente. A tela não chama SDK de modelo e não abre banco.
+`DigitalStrategyPage` nas rotas `/agents/strategy` e `/workspaces/{workspaceId}/agents/strategy`. Atalho «Estratégia digital» na barra lateral. Gera com `inputHash` `strategy-v{versão}`. **Atualizar estratégia** dispara `POST` explícito com hash novo `strategy-v{versão}-{yyyyMMddHHmmss}`; sem o carimbo o replay de `Succeeded` devolveria a corrida antiga. A página não agenda o estrategista sozinha. Mostra dossiê, mix, lacunas e plano 30/60/90. Aprovar ou recusar chama os `POST` da 4.2. `IAgentsClient.GetCurrentApprovedProposalAsync` lê a vigente. A tela não chama SDK de modelo e não abre banco.
 
 Flags para experimentar: `agents.studio` e `agents.strategist`.
 
@@ -1287,3 +1287,11 @@ Flags para experimentar: `agents.studio` e `agents.strategist`.
 Aprovar `Strategist` grava a vigência, aposenta a estratégia anterior e abre os handoffs da plataforma no mesmo `CommitAsync` de `DecideAgentProposalCommand`. Recusar não cria handoff. Substituir a vigente marca a proposta anterior como `Superseded` e os handoffs `Current` como `Stale`. Kind pago só entra com canal Ads no dossiê e papel `Paid` ou `Both` no mix. A decisão é síncrona: o caller precisa do `Result` na hora. Sem outbox e sem RabbitMQ neste comando.
 
 `GetCurrentStrategyQuery` lê a vigente e devolve `CurrentStrategyDto`. Sem vigente: `Agents.ProposalNotFound`. Detalhe HTTP na seção 13.1. Aprovar libera o planejamento dos roadmaps 02 e 03. Não gera post nem campanha.
+
+## 22. Agenda mensal SEO e GEO (roadmap 01, subfase 7.2)
+
+Frequência: mês civil UTC. No máximo uma corrida `Succeeded` de `Seo` e uma de `Geo` por workspace nesse mês. Hash `seo-m{yyyyMM}` e `geo-m{yyyyMM}`, sem `:`. Replay de `Succeeded` da mesma chave impede segunda corrida. `Failed` pode nascer tentativa nova no tick seguinte. Geração manual (`seo-v{versão}` / `geo-v{versão}`) permanece independente.
+
+O worker `SiteAuditScheduleWorker` (host) percorre tenants `Active` e `Trial`, restaura o tenant e envia `ScheduleMonthlySiteAuditsCommand` sem permissão de usuário. O comando lista dossiês `Current` e reusa `IAgentRunEnqueueService` (flags, cota e outbox `agents.run.requested.v1`). Sem dossiê, flag desligada ou cota estourada: pula o kind e o ciclo segue. O tick não crawleia e não chama `BuildSeoReportCommand` nem `BuildGeoReportCommand`.
+
+O que **não** é automático: estrategista, publicação, campanha e escrita no site. A tela **Atualizar estratégia** exige `POST` explícito. Kill switch `killswitch.agents.dispatch` continua no dispatcher/execute; a agenda pode gravar outbox. `AddAgentsModule` continua sem hosted service. Decisão: [ADR 0064](../adr/0064-monthly-site-audit-schedule.md).

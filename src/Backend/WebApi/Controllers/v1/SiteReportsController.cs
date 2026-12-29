@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using SiteIntelligence.Application.Reports.Queries.GetSiteReport;
+using SiteIntelligence.Application.Reports.Queries.GetSiteReportDiff;
 using SiteIntelligence.Application.Reports.Queries.GetSiteReportPdf;
 using SiteIntelligence.Application.Reports.Queries.ListSiteReports;
 using SiteIntelligence.Contracts.Reports;
@@ -60,6 +61,43 @@ public sealed class SiteReportsController : ControllerBase
         }
 
         var result = await _sender.SendAsync(new GetSiteReportQuery(id, workspaceId), cancellationToken);
+        return Map(result);
+    }
+
+    /// <summary>
+    /// Compara os achados do relatório com outro relatório do mesmo workspace.
+    /// </summary>
+    /// <param name="id">Identificador do relatório atual.</param>
+    /// <param name="against">Identificador do relatório de referência. Vazio devolve <c>Site.ReportInvalid</c>.</param>
+    /// <param name="workspaceId">Workspace esperado. Vazio devolve <c>Site.WorkspaceRequired</c>.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Achados que entraram, saíram ou mudaram de severidade.</returns>
+    [HttpGet("{id:guid}/diff")]
+    [EndpointSummary("Compara os achados de dois relatórios de site")]
+    [ProducesResponseType(typeof(Result<SiteReportDiffDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<SiteReportDiffDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<SiteReportDiffDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<SiteReportDiffDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<SiteReportDiffDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Result<SiteReportDiffDto>>> GetDiff(
+        Guid id,
+        [FromQuery] Guid against,
+        [FromQuery] Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<SiteReportDiffDto>.Failure(SiteIntelligenceErrors.WorkspaceRequired));
+        }
+
+        if (id == Guid.Empty)
+        {
+            return NotFound(Result<SiteReportDiffDto>.Failure(SiteIntelligenceErrors.ReportNotFound));
+        }
+
+        var result = await _sender.SendAsync(
+            new GetSiteReportDiffQuery(id, against, workspaceId),
+            cancellationToken);
         return Map(result);
     }
 

@@ -10,6 +10,7 @@
 @using global::Agents.Domain.Runs
 @using BuildingBlocks.Domain.Primitives
 @using global::SiteIntelligence.Contracts.Reports
+@using Microsoft.AspNetCore.Components
 @using WebApp.Components.Pages.Agents
 @using WebApp.Components.SiteIntelligence
 @using WebApp.Services.Agents
@@ -103,6 +104,78 @@
             }
             else
             {
+                @if (_reports.Count > 1)
+                {
+                    <section class="mb-4" data-testid="@($"{TestIdPrefix}-history")">
+                        <h2 class="h5">Comparar com relatório anterior</h2>
+                        <select class="form-select"
+                                data-testid="@($"{TestIdPrefix}-against")"
+                                value="@(_againstReportId?.ToString() ?? string.Empty)"
+                                @onchange="HandleAgainstChangedAsync">
+                            <option value="">Selecione um relatório anterior</option>
+                            @foreach (var previous in PreviousReports)
+                            {
+                                <option value="@previous.Id">@previous.CreatedAtUtc.ToString("u")</option>
+                            }
+                        </select>
+                    </section>
+                }
+
+                @if (_diff is not null)
+                {
+                    <section class="mb-4" data-testid="@($"{TestIdPrefix}-diff")">
+                        <h2 class="h5">Diff de achados</h2>
+                        <div data-testid="@($"{TestIdPrefix}-diff-entered")">
+                            <h3 class="h6">Entraram</h3>
+                            @if (_diff.Entered.Count == 0)
+                            {
+                                <p class="text-muted mb-2">Nenhum achado novo.</p>
+                            }
+                            else
+                            {
+                                <ul>
+                                    @foreach (var finding in _diff.Entered)
+                                    {
+                                        <li>@finding.Code · @finding.Severity · @finding.Evidence</li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                        <div data-testid="@($"{TestIdPrefix}-diff-exited")">
+                            <h3 class="h6">Saíram</h3>
+                            @if (_diff.Exited.Count == 0)
+                            {
+                                <p class="text-muted mb-2">Nenhum achado saiu.</p>
+                            }
+                            else
+                            {
+                                <ul>
+                                    @foreach (var finding in _diff.Exited)
+                                    {
+                                        <li>@finding.Code · @finding.Severity · @finding.Evidence</li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                        <div data-testid="@($"{TestIdPrefix}-diff-severity")">
+                            <h3 class="h6">Severidade mudou</h3>
+                            @if (_diff.SeverityChanged.Count == 0)
+                            {
+                                <p class="text-muted mb-0">Nenhuma severidade mudou.</p>
+                            }
+                            else
+                            {
+                                <ul>
+                                    @foreach (var change in _diff.SeverityChanged)
+                                    {
+                                        <li>@change.Code · @change.PreviousSeverity → @change.CurrentSeverity</li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                    </section>
+                }
+
                 @if (_report.Warnings.Contains("Site.SummaryUnavailable"))
                 {
                     <div class="alert alert-warning" data-testid="@($"{TestIdPrefix}-summary-unavailable")">
@@ -165,8 +238,16 @@
     private string? _error;
     private ClientDossierDto? _dossier;
     private SiteReportDto? _report;
+    private IReadOnlyList<SiteReportDto> _reports = [];
+    private Guid? _againstReportId;
+    private SiteReportDiffDto? _diff;
     private AgentRunDto? _activeRun;
     private PendingAgentProposalDto? _pendingProposal;
+
+    private IEnumerable<SiteReportDto> PreviousReports =>
+        _report is null
+            ? []
+            : _reports.Where(report => report.Id != _report.Id);
 
     private bool IsGeo => _isGeo;
 
@@ -285,6 +366,9 @@
         _dossierMissing = false;
         _dossier = null;
         _report = null;
+        _reports = [];
+        _againstReportId = null;
+        _diff = null;
         _pendingProposal = null;
 
         var dossier = await AgentsClient.GetClientDossierAsync(_activeWorkspaceId);
@@ -316,15 +400,19 @@
         {
             _error = FormatError(listed.Error);
             _report = null;
+            _reports = [];
+            _diff = null;
             return;
         }
 
+        _reports = listed.Value;
         var match = runId is Guid id
             ? listed.Value.FirstOrDefault(report => report.RunId == id)
             : listed.Value.FirstOrDefault();
         if (match is null)
         {
             _report = null;
+            _diff = null;
             return;
         }
 
@@ -337,6 +425,47 @@
         }
 
         _report = detail.Value;
+        if (_againstReportId is Guid againstId && againstId != _report.Id)
+        {
+            await LoadDiffAsync(againstId);
+        }
+        else
+        {
+            _againstReportId = null;
+            _diff = null;
+        }
+    }
+
+    private async Task HandleAgainstChangedAsync(ChangeEventArgs args)
+    {
+        var raw = args.Value?.ToString();
+        if (string.IsNullOrWhiteSpace(raw) || !Guid.TryParse(raw, out var againstId) || againstId == Guid.Empty)
+        {
+            _againstReportId = null;
+            _diff = null;
+            return;
+        }
+
+        await LoadDiffAsync(againstId);
+    }
+
+    private async Task LoadDiffAsync(Guid againstReportId)
+    {
+        if (_report is null)
+        {
+            return;
+        }
+
+        _againstReportId = againstReportId;
+        var diff = await SiteReportsClient.GetSiteReportDiffAsync(_report.Id, againstReportId, _activeWorkspaceId);
+        if (diff.IsFailure)
+        {
+            _error = FormatError(diff.Error);
+            _diff = null;
+            return;
+        }
+
+        _diff = diff.Value;
     }
 
     private async Task LoadPendingProposalAsync()

@@ -48,6 +48,8 @@ O número 0056 já registra o mediador Wolverine. Este ADR usa o próximo númer
 
 15. **Tela do relatório GEO (subfase 4.3):** a mesma página Blazor de relatórios (`SiteReportPage`) ganha o kind GEO. Rotas `/site-reports/geo` e `/workspaces/{workspaceId}/site-reports/geo`. A leitura usa `kind=Geo`. A geração dispara `POST /api/v1/agents/runs` com `AgentKind.Geo` e `inputHash` `geo-v{versão}`. `Geo.LlmsTxtMissing` aparece como achado `Medium`. `Geo.AiCrawlerBlocked` aparece como `Info` e não vira erro da tela. A seção de velocidade fica de fora. O PDF desce pelo `GET` autenticado. Aprovar a proposta continua no estúdio de Agents.
 
+16. **Diff de achados (subfase 7.1):** `SiteReportDiff.Compare` classifica achado que saiu, que entrou e severidade que mudou. A chave é `(Code, Url)`. `GET /api/v1/site-reports/{id}/diff?against=&workspaceId=` exige `agents.read`. Kinds diferentes devolvem `Site.ReportInvalid`. A tela lista o histórico já exposto pela API e pede o diff ao escolher um relatório anterior. Sem crawl, sem PDF e sem escrita no site.
+
 ## Consequências
 
 ### Positivas

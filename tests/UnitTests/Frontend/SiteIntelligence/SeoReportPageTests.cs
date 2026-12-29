@@ -173,6 +173,47 @@ public sealed class SeoReportPageTests : BunitTestBase
     }
 
     /// <summary>
+    /// Com dois relatórios a página oferece o seletor e mostra o diff.
+    /// </summary>
+    [Fact]
+    public async Task Page_WhenPreviousReportSelected_ShouldShowFindingDiff()
+    {
+        var workspaceId = Guid.NewGuid();
+        var current = SampleReport(workspaceId);
+        var previous = SampleReport(workspaceId) with
+        {
+            CreatedAtUtc = new DateTime(2026, 11, 28, 0, 0, 0, DateTimeKind.Utc),
+        };
+        ArrangePage(workspaceId, reports: [current, previous]);
+        _siteReportsClient.GetSiteReportDiffAsync(current.Id, previous.Id, workspaceId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result<SiteReportDiffDto>.Success(new SiteReportDiffDto(
+                current.Id,
+                previous.Id,
+                workspaceId,
+                "Seo",
+                [Finding("Seo.MetaDescriptionMissing", "Medium", "Sem description.", "Incluir description.")],
+                [Finding("Seo.TitleMissing", "High", "Sem title.", "Incluir title.")],
+                [new SiteReportFindingSeverityChangeDto(Guid.NewGuid(), "Seo.H1Missing", "https://cliente.example/", "Low", "High", "Sem h1.", "Incluir h1.")]))));
+
+        var cut = Render<SiteReportPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+        cut.WaitForAssertion(() => cut.Find("[data-testid='seo-report-against']").Should().NotBeNull());
+
+        await cut.Find("[data-testid='seo-report-against']").ChangeAsync(previous.Id.ToString());
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='seo-report-diff-entered']").TextContent.Should().Contain("Seo.MetaDescriptionMissing");
+            cut.Find("[data-testid='seo-report-diff-exited']").TextContent.Should().Contain("Seo.TitleMissing");
+            cut.Find("[data-testid='seo-report-diff-severity']").TextContent.Should().Contain("Seo.H1Missing");
+        });
+        await _siteReportsClient.Received(1).GetSiteReportDiffAsync(
+            current.Id,
+            previous.Id,
+            workspaceId,
+            Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
     /// Site limpo é estado válido, sem tratar a lista vazia como erro.
     /// </summary>
     [Fact]

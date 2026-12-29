@@ -42,6 +42,7 @@ public sealed class MessagingHostCompositionTests
         HasHostedService<OutboxDispatchWorker>(services).Should().Be(expectSchedulers);
         HasHostedService<MetaSynchronizationWorker>(services).Should().Be(expectSchedulers);
         HasHostedService<SocialPublishingDispatchWorker>(services).Should().Be(expectSchedulers);
+        HasHostedService<SiteAuditScheduleWorker>(services).Should().Be(expectSchedulers);
         HasHostedService<DunningBackgroundService>(services).Should().Be(expectSchedulers);
         HasHostedService<TrialNoticeBackgroundService>(services).Should().Be(expectSchedulers);
 

@@ -254,11 +254,47 @@ public sealed class SiteReportsClientTests
         var list = await client.ListSiteReportsAsync(Guid.Empty, "Seo");
         var get = await client.GetSiteReportAsync(Guid.NewGuid(), Guid.Empty);
         var pdf = await client.DownloadSiteReportPdfAsync(Guid.NewGuid(), Guid.Empty);
+        var diff = await client.GetSiteReportDiffAsync(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty);
 
         called.Should().BeFalse();
         list.Error.Code.Should().Be(SiteIntelligenceErrors.WorkspaceRequired.Code);
         get.Error.Code.Should().Be(SiteIntelligenceErrors.WorkspaceRequired.Code);
         pdf.Error.Code.Should().Be(SiteIntelligenceErrors.WorkspaceRequired.Code);
+        diff.Error.Code.Should().Be(SiteIntelligenceErrors.WorkspaceRequired.Code);
+    }
+
+    /// <summary>
+    /// GET do diff envia against e workspace e lê as três listas.
+    /// </summary>
+    [Fact]
+    public async Task GetSiteReportDiffAsync_ShouldSendAgainstAndDeserializeDiff()
+    {
+        var workspaceId = Guid.NewGuid();
+        var reportId = Guid.NewGuid();
+        var againstId = Guid.NewGuid();
+        var diff = new SiteReportDiffDto(
+            reportId,
+            againstId,
+            workspaceId,
+            "Seo",
+            [new SiteFindingDto(Guid.NewGuid(), "Seo.MetaDescriptionMissing", "Medium", "https://cliente.example/", "Sem description.", "Incluir description.")],
+            [new SiteFindingDto(Guid.NewGuid(), "Seo.TitleMissing", "High", "https://cliente.example/", "Sem title.", "Incluir title.")],
+            [new SiteReportFindingSeverityChangeDto(Guid.NewGuid(), "Seo.H1Missing", "https://cliente.example/", "Low", "High", "Sem h1.", "Incluir h1.")]);
+
+        var handler = new TestHttpMessageHandler((request, _) =>
+        {
+            request.Method.Should().Be(HttpMethod.Get);
+            request.RequestUri!.PathAndQuery.Should().Be(
+                $"/api/v1/site-reports/{reportId}/diff?against={againstId}&workspaceId={workspaceId}");
+            return Json(Result<SiteReportDiffDto>.Success(diff));
+        });
+
+        var result = await CreateClient(handler).GetSiteReportDiffAsync(reportId, againstId, workspaceId);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Entered.Should().ContainSingle(item => item.Code == "Seo.MetaDescriptionMissing");
+        result.Value.Exited.Should().ContainSingle(item => item.Code == "Seo.TitleMissing");
+        result.Value.SeverityChanged.Should().ContainSingle(item => item.CurrentSeverity == "High");
     }
 
     private SiteReportsClient CreateClient(HttpMessageHandler handler) =>

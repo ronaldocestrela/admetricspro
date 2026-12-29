@@ -71,6 +71,7 @@ Este repositório registra todas as decisões arquiteturais fundamentais adotada
 | [0061](0061-site-report-html-pdf.md) | PDF do relatório de site a partir de template HTML | Aceito | 2026-12-28 |
 | [0062](0062-site-crawl-snapshot-object-storage.md) | Snapshot do crawl de site no bucket de relatórios | Aceito | 2026-12-28 |
 | [0063](0063-current-strategy-and-channel-role-handoff.md) | Estratégia vigente e handoff por papel de canal | Aceito | 2026-12-29 |
+| [0064](0064-monthly-site-audit-schedule.md) | Agenda mensal de auditoria SEO e GEO | Aceito | 2026-12-29 |
 
 ---
 

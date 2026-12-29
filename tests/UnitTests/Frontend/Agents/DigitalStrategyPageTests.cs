@@ -108,6 +108,58 @@ public sealed class DigitalStrategyPageTests : BunitTestBase
     }
 
     /// <summary>
+    /// Atualizar estratégia enfileira Strategist com hash novo que inclui o carimbo UTC.
+    /// </summary>
+    [Fact]
+    public async Task Page_WhenRefresh_ShouldEnqueueStrategistWithNewHash()
+    {
+        var workspaceId = Guid.NewGuid();
+        ArrangePage(workspaceId);
+        _agentsClient.EnqueueAgentRunAsync(
+                workspaceId,
+                AgentKind.Strategist,
+                Arg.Is<string>(hash => hash.StartsWith("strategy-v1-", StringComparison.Ordinal) && hash.Length == "strategy-v1-yyyyMMddHHmmss".Length),
+                Arg.Any<Guid?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result<EnqueueAgentRunDto>.Success(
+                new EnqueueAgentRunDto(Guid.NewGuid(), AgentRunStatus.Queued, 1))));
+
+        var cut = Render<DigitalStrategyPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+        cut.WaitForAssertion(() => cut.Find("[data-testid='digital-strategy-refresh']").Should().NotBeNull());
+
+        await cut.Find("[data-testid='digital-strategy-refresh']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        await _agentsClient.Received(1).EnqueueAgentRunAsync(
+            workspaceId,
+            AgentKind.Strategist,
+            Arg.Is<string>(hash => hash.StartsWith("strategy-v1-", StringComparison.Ordinal)),
+            Arg.Any<Guid?>(),
+            Arg.Any<CancellationToken>());
+        await _agentsClient.DidNotReceive().EnqueueAgentRunAsync(
+            workspaceId,
+            AgentKind.Seo,
+            Arg.Any<string>(),
+            Arg.Any<Guid?>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// A página não agenda corrida sozinha ao abrir.
+    /// </summary>
+    [Fact]
+    public void Page_WhenLoaded_ShouldNotEnqueueAutomatically()
+    {
+        var workspaceId = Guid.NewGuid();
+        ArrangePage(workspaceId);
+
+        var cut = Render<DigitalStrategyPage>(p => p.Add(x => x.WorkspaceId, workspaceId));
+        cut.WaitForAssertion(() => cut.Find("[data-testid='digital-strategy-generate']").Should().NotBeNull());
+
+        _agentsClient.DidNotReceiveWithAnyArgs().EnqueueAgentRunAsync(default, default, default!, default, default);
+    }
+
+    /// <summary>
     /// Proposta pendente mostra mix, lacunas e o plano 30/60/90.
     /// </summary>
     [Fact]

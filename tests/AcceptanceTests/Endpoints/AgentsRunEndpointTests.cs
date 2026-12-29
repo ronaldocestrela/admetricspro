@@ -599,6 +599,15 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
                 item.WorkspaceId == workspaceId && item.Status == DossierStatus.Current));
         }
 
+        public Task<IReadOnlyList<ClientDossier>> ListCurrentAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<ClientDossier> current = _items
+                .Where(item => item.Status == DossierStatus.Current)
+                .ToList();
+            return Task.FromResult(current);
+        }
+
         public Task AddAsync(ClientDossier dossier, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();

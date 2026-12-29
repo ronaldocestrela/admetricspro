@@ -34,6 +34,20 @@ public interface ISiteReportsClient
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Compara os achados do relatório atual com o relatório de referência.
+    /// </summary>
+    /// <param name="reportId">Identificador do relatório atual.</param>
+    /// <param name="againstReportId">Identificador do relatório de referência.</param>
+    /// <param name="workspaceId">Workspace esperado.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>O diff ou falha semântica, inclusive <c>Site.ReportNotFound</c> e <c>Site.ReportInvalid</c>.</returns>
+    Task<Result<SiteReportDiffDto>> GetSiteReportDiffAsync(
+        Guid reportId,
+        Guid againstReportId,
+        Guid workspaceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Baixa o PDF autenticado pela Web API. O browser não recebe endpoint do storage.
     /// </summary>
     /// <param name="reportId">Identificador do relatório.</param>

@@ -46,6 +46,7 @@ public static class AgentsModuleServiceExtensions
         services.AddScoped<IAgentUsageLedgerRepository, AgentUsageLedgerRepository>();
         services.AddScoped<IAgentsUnitOfWork, AgentsUnitOfWork>();
         services.AddScoped<IAgentRunEnqueueCommitter, AgentRunEnqueueCommitter>();
+        services.AddScoped<IAgentRunEnqueueService, AgentRunEnqueueService>();
         services.AddScoped<IAgentRunExecutor, FakeAgentRunExecutor>();
         services.TryAddScoped<IAgentsFeaturePolicy, DisabledAgentsFeaturePolicy>();
         services.TryAddScoped<IAgentsPaidMutationGuard, AgentsPaidMutationGuard>();

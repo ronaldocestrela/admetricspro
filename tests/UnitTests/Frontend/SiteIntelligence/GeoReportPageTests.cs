@@ -213,6 +213,42 @@ public sealed class GeoReportPageTests : BunitTestBase
     }
 
     /// <summary>
+    /// Com dois relatórios GEO a página oferece o seletor e mostra o diff.
+    /// </summary>
+    [Fact]
+    public async Task Page_WhenPreviousReportSelected_ShouldShowFindingDiff()
+    {
+        var workspaceId = Guid.NewGuid();
+        var current = SampleReport(workspaceId);
+        var previous = SampleReport(workspaceId) with
+        {
+            CreatedAtUtc = new DateTime(2026, 11, 28, 0, 0, 0, DateTimeKind.Utc),
+        };
+        ArrangePage(workspaceId, reports: [current, previous]);
+        _siteReportsClient.GetSiteReportDiffAsync(current.Id, previous.Id, workspaceId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result<SiteReportDiffDto>.Success(new SiteReportDiffDto(
+                current.Id,
+                previous.Id,
+                workspaceId,
+                "Geo",
+                [Finding("Geo.FaqMissing", "Medium", "Sem FAQ.", "Incluir perguntas frequentes.")],
+                [Finding("Geo.LlmsTxtMissing", "Medium", "Sem llms.txt.", "Publicar llms.txt.")],
+                [new SiteReportFindingSeverityChangeDto(Guid.NewGuid(), "Geo.BrandInconsistent", "https://cliente.example/", "Low", "High", "Marca divergente.", "Alinhar a marca.")]))));
+
+        var cut = RenderGeo(workspaceId);
+        cut.WaitForAssertion(() => cut.Find("[data-testid='geo-report-against']").Should().NotBeNull());
+
+        await cut.Find("[data-testid='geo-report-against']").ChangeAsync(previous.Id.ToString());
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='geo-report-diff-entered']").TextContent.Should().Contain("Geo.FaqMissing");
+            cut.Find("[data-testid='geo-report-diff-exited']").TextContent.Should().Contain("Geo.LlmsTxtMissing");
+            cut.Find("[data-testid='geo-report-diff-severity']").TextContent.Should().Contain("Geo.BrandInconsistent");
+        });
+    }
+
+    /// <summary>
     /// Site limpo é estado válido, sem tratar a lista vazia como erro.
     /// </summary>
     [Fact]

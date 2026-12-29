@@ -66,6 +66,13 @@
                         @onclick="GenerateAsync">
                     Gerar estratégia
                 </button>
+                <button type="button"
+                        class="btn btn-outline-primary ms-2"
+                        data-testid="digital-strategy-refresh"
+                        disabled="@(_dossierMissing || _isBusy || _runActive)"
+                        @onclick="RefreshAsync">
+                    Atualizar estratégia
+                </button>
             </section>
 
             @if (_activeRun is not null)
@@ -324,6 +331,24 @@
         _isBusy = true;
         _error = null;
         var inputHash = $"strategy-v{_dossier.Version}";
+        await EnqueueStrategyAsync(inputHash);
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_dossierMissing || _dossier is null)
+        {
+            return;
+        }
+
+        var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmss");
+        await EnqueueStrategyAsync($"strategy-v{_dossier.Version}-{stamp}");
+    }
+
+    private async Task EnqueueStrategyAsync(string inputHash)
+    {
+        _isBusy = true;
+        _error = null;
         var result = await AgentsClient.EnqueueAgentRunAsync(
             _activeWorkspaceId,
             AgentKind.Strategist,

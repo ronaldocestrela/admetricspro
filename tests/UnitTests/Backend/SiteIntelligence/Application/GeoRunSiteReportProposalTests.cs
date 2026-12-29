@@ -396,6 +396,10 @@ public sealed class GeoRunSiteReportProposalTests
             Task.FromResult(_items.FirstOrDefault(item =>
                 item.WorkspaceId == workspaceId && item.Status == DossierStatus.Current));
 
+        public Task<IReadOnlyList<ClientDossier>> ListCurrentAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ClientDossier>>(
+                _items.Where(item => item.Status == DossierStatus.Current).ToList());
+
         public Task AddAsync(ClientDossier dossier, CancellationToken cancellationToken = default)
         {
             _items.Add(dossier);

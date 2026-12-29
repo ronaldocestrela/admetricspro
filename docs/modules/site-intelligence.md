@@ -6,7 +6,7 @@ O bounded context **SiteIntelligence** é o dono dos relatórios de SEO e de GEO
 
 Os agentes deste módulo produzem relatório e estratégia de correção. Eles não alteram o site, não publicam post e não criam campanha. A aprovação é da agência.
 
-A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. A subfase 2.2 entrega as regras determinísticas `Seo.*` e o avaliador sobre o snapshot. A subfase 2.3 fecha a coleta SEO: `BuildSeoReportCommand` crawleia, avalia e persiste o relatório com achados e seção de velocidade. A subfase 3.1 acrescenta a síntese opcional: o modelo redige sumário e plano de ação sobre os achados já calculados. Falha do modelo grava o relatório determinístico com o aviso `Site.SummaryUnavailable`. A subfase 3.2 troca o gate genérico da proposta `Seo` por `SeoProposalGate` e expõe a leitura HTTP do relatório. A subfase 3.3 gera o PDF a partir de template HTML do módulo, grava no bucket de relatórios e serve o arquivo só pela Web API autenticada. A subfase 3.4 mostra o relatório SEO no Blazor: achados por severidade, velocidade, aviso de síntese, geração da corrida e download do PDF pela API. A subfase 4.1 entrega as regras determinísticas `Geo.*` e o avaliador sobre o snapshot. A subfase 4.2 persiste o snapshot do crawl no object storage, reutiliza o snapshot com menos de 24 horas, monta o relatório GEO com síntese opcional, gera o PDF sem a seção de velocidade e registra `GeoProposalGate`. A subfase 4.3 mostra o relatório GEO na mesma página Blazor de relatórios: achados por severidade, `llms.txt` ausente, crawler de IA bloqueado como `Info`, geração da corrida e download do PDF pela API. O relatório GEO diz o que fazer; não edita o site e não injeta `llms.txt`.
+A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. A subfase 2.2 entrega as regras determinísticas `Seo.*` e o avaliador sobre o snapshot. A subfase 2.3 fecha a coleta SEO: `BuildSeoReportCommand` crawleia, avalia e persiste o relatório com achados e seção de velocidade. A subfase 3.1 acrescenta a síntese opcional: o modelo redige sumário e plano de ação sobre os achados já calculados. Falha do modelo grava o relatório determinístico com o aviso `Site.SummaryUnavailable`. A subfase 3.2 troca o gate genérico da proposta `Seo` por `SeoProposalGate` e expõe a leitura HTTP do relatório. A subfase 3.3 gera o PDF a partir de template HTML do módulo, grava no bucket de relatórios e serve o arquivo só pela Web API autenticada. A subfase 3.4 mostra o relatório SEO no Blazor: achados por severidade, velocidade, aviso de síntese, geração da corrida e download do PDF pela API. A subfase 4.1 entrega as regras determinísticas `Geo.*` e o avaliador sobre o snapshot. A subfase 4.2 persiste o snapshot do crawl no object storage, reutiliza o snapshot com menos de 24 horas, monta o relatório GEO com síntese opcional, gera o PDF sem a seção de velocidade e registra `GeoProposalGate`. A subfase 4.3 mostra o relatório GEO na mesma página Blazor de relatórios: achados por severidade, `llms.txt` ausente, crawler de IA bloqueado como `Info`, geração da corrida e download do PDF pela API. O relatório GEO diz o que fazer; não edita o site e não injeta `llms.txt`. A subfase 7.1 compara dois relatórios do mesmo kind e workspace: achado que saiu, que entrou e severidade que mudou. A identidade do achado é o par código e URL. A subfase 7.2 não mora neste módulo: o host agenda corridas `Seo` e `Geo` no máximo uma vez por mês civil UTC. O tick não crawleia.
 
 Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md)):
 
@@ -613,6 +613,7 @@ Leitura, com JWT Tenant e `agents.read` no workspace:
 | `GET /api/v1/site-reports/{id}?workspaceId=` | 200 com o relatório | 400 `Site.WorkspaceRequired`; 401; 403; 404 `Site.ReportNotFound` |
 | `GET /api/v1/site-reports?workspaceId=&kind=Seo` | 200 com a lista, mais recente primeiro | 400 `Site.WorkspaceRequired` ou `Site.ReportInvalid`; 401; 403 |
 | `GET /api/v1/site-reports?workspaceId=&kind=Geo` | 200 com a lista GEO, inclusive `Geo.LlmsTxtMissing` | 400 `Site.WorkspaceRequired` ou `Site.ReportInvalid`; 401; 403 |
+| `GET /api/v1/site-reports/{id}/diff?against=&workspaceId=` | 200 com `entered`, `exited` e `severityChanged` | 400 `Site.WorkspaceRequired` ou `Site.ReportInvalid`; 401; 403; 404 `Site.ReportNotFound` |
 
 Relatório de outro workspace ou `Discarded` devolve `Site.ReportNotFound`. A lista omite `Discarded`. `kind` exige o nome do enum, sem ignorar maiúsculas. O JSON inclui `pdfAvailable`. O download do PDF entra na subfase 3.3.
 
@@ -699,6 +700,7 @@ Sem workspace selecionado, a página pede a seleção na barra lateral e não co
 7. `Failed`: mostra `failureCode` (por exemplo `Site.UrlUnreachable`) e libera nova tentativa.
 8. **Baixar PDF** chama `GET /api/v1/site-reports/{id}/pdf?workspaceId=`. O browser não recebe endpoint do storage nem URL pré-assinada.
 9. Proposta `Seo` pendente aponta para o estúdio. Aprovar não altera o site.
+10. Com dois ou mais relatórios, o seletor **Comparar com relatório anterior** chama `GET /api/v1/site-reports/{id}/diff?against=&workspaceId=` e mostra os três grupos.
 
 ```mermaid
 sequenceDiagram
@@ -741,7 +743,7 @@ A tela não replica a matriz de papéis. Os botões ficam visíveis; a API devol
 
 | Ação | Permissão |
 | :--- | :--- |
-| Abrir a tela, ler relatório e baixar PDF | `agents.read` |
+| Abrir a tela, ler relatório, comparar achados e baixar PDF | `agents.read` |
 | Gerar relatório | `agents.runs.write` |
 | Aprovar ou recusar a proposta | `agents.proposal.decide` (somente no estúdio) |
 
@@ -833,8 +835,10 @@ O PDF GEO usa o mesmo bucket e a mesma chave `{tenantId:N}/{workspaceId:N}/{repo
 
 ## 15. Fora de escopo desta subfase
 
-- Estrategista digital, vigência e handoff: fases 5 e 6, no módulo Agents ([agents.md](agents.md), ADR 0063).
+- Estrategista digital, vigência e handoff já entregues nas fases 5 e 6, no módulo Agents ([agents.md](agents.md), ADR 0063).
 - Correção do HTML do cliente, injeção de `llms.txt`, crawl autenticado e raspagem de buscador.
+- Diff de sumário, PDF, velocidade ou estratégia. A subfase 7.1 compara só achados.
+- Agenda mensal: o host enfileira `Seo` e `Geo`; este módulo não registra hosted service.
 
 ## 16. UI — relatório GEO (Subfase 4.3)
 
@@ -859,6 +863,7 @@ O seletor SEO | GEO na página navega entre as rotas irmãs. Sem workspace selec
 8. `Succeeded`: lista de novo os relatórios `Geo`, escolhe o item com o mesmo `runId` e lê o detalhe. `Failed`: mostra `failureCode` e libera nova tentativa.
 9. **Baixar PDF** chama o `GET` autenticado. O browser não recebe endpoint do storage.
 10. Proposta `Geo` pendente aponta para o estúdio.
+11. Com dois ou mais relatórios GEO, o mesmo seletor compara achados com `GET /api/v1/site-reports/{id}/diff`.
 
 ```mermaid
 sequenceDiagram
@@ -902,6 +907,71 @@ A tela não replica a matriz de papéis. Os botões ficam visíveis; a API devol
 
 | Ação | Permissão |
 | :--- | :--- |
-| Abrir a tela, ler relatório e baixar PDF | `agents.read` |
+| Abrir a tela, ler relatório, comparar achados e baixar PDF | `agents.read` |
 | Gerar relatório | `agents.runs.write` |
 | Aprovar ou recusar a proposta | `agents.proposal.decide` (somente no estúdio) |
+
+## 17. Diff de achados (roadmap 01, subfase 7.1)
+
+`SiteReportDiff.Compare` confronta dois relatórios do mesmo workspace e kind. A chave do achado é `(Code, Url)`; URL nula identifica achado do site. O GUID do achado não entra. Pares repetidos casam pela ordem de aparição. Mudança só de evidência ou recomendação, com a mesma severidade, não entra nas três listas.
+
+`GET /api/v1/site-reports/{id}/diff?against={againstId}&workspaceId=` exige JWT Tenant e `agents.read`. `{id}` é o relatório atual; `against` é a referência. Relatório `Discarded`, inexistente ou de outro workspace: `Site.ReportNotFound`. `against` vazio ou kinds diferentes: `Site.ReportInvalid`. Comparar o relatório consigo mesmo devolve as três listas vazias. A consulta não crawleia, não gera PDF e não altera o site.
+
+JSON de exemplo:
+
+```json
+{
+  "isSuccess": true,
+  "isFailure": false,
+  "error": { "code": "", "description": "", "type": 0 },
+  "value": {
+    "reportId": "9b2c1d70-4e5f-4a61-8c3d-2e1f0a9b8c7d",
+    "againstReportId": "1a2b3c4d-5e6f-4789-8abc-def012345678",
+    "workspaceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "kind": "Seo",
+    "entered": [
+      {
+        "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "code": "Seo.MetaDescriptionMissing",
+        "severity": "Medium",
+        "url": "https://cliente.example/",
+        "evidence": "A home não declara meta description.",
+        "recommendation": "Incluir meta description com até 160 caracteres."
+      }
+    ],
+    "exited": [
+      {
+        "id": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+        "code": "Seo.TitleMissing",
+        "severity": "High",
+        "url": "https://cliente.example/",
+        "evidence": "A home não declara a tag title.",
+        "recommendation": "Incluir um title único com até 60 caracteres."
+      }
+    ],
+    "severityChanged": [
+      {
+        "id": "cccccccc-dddd-eeee-ffff-000000000000",
+        "code": "Seo.H1Missing",
+        "url": "https://cliente.example/oferta",
+        "previousSeverity": "Low",
+        "currentSeverity": "High",
+        "evidence": "A página de oferta não declara h1.",
+        "recommendation": "Incluir um h1 único."
+      }
+    ]
+  }
+}
+```
+
+| Código | HTTP | Quando |
+| :--- | :---: | :--- |
+| `Auth.Unauthorized` | 401 | JWT ausente ou inválido |
+| `Auth.Forbidden` | 403 | Sem `agents.read` ou fora da carteira |
+| `Site.WorkspaceRequired` | 400 | `workspaceId` vazio |
+| `Site.ReportInvalid` | 400 | `against` vazio ou kinds diferentes |
+| `Site.ReportNotFound` | 404 | Relatório inexistente, `Discarded`, de outro workspace, ou `{id}` vazio |
+
+## 18. Recorrência mensal (roadmap 01, subfase 7.2)
+
+A comparação desta spec é consulta. A recorrência vive em Agents e no host: `SiteAuditScheduleWorker` enfileira `Seo` e `Geo` com hash `seo-m{yyyyMM}` / `geo-m{yyyyMM}` quando há dossiê vigente e as flags `agents.studio` + `agents.seo` / `agents.geo`. No máximo uma corrida `Succeeded` por kind, workspace e mês civil UTC. `Failed` pode nascer tentativa nova no tick seguinte. O tick não chama `BuildSeoReportCommand` nem `BuildGeoReportCommand`. A estratégia não é reagendada sozinha. Detalhe em [agents.md](agents.md) e [ADR 0064](../adr/0064-monthly-site-audit-schedule.md).

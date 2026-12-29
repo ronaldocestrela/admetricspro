@@ -80,6 +80,32 @@ public sealed class SiteReportsClient : ISiteReportsClient
     }
 
     /// <inheritdoc />
+    public Task<Result<SiteReportDiffDto>> GetSiteReportDiffAsync(
+        Guid reportId,
+        Guid againstReportId,
+        Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (reportId == Guid.Empty)
+        {
+            return Task.FromResult(Result<SiteReportDiffDto>.Failure(
+                Error.NotFound(ReportNotFoundCode, "O relatório do site não foi localizado.")));
+        }
+
+        if (againstReportId == Guid.Empty)
+        {
+            return Task.FromResult(Result<SiteReportDiffDto>.Failure(
+                Error.Validation("Site.ReportInvalid", "O relatório do site está fora do contrato.")));
+        }
+
+        return GetForWorkspaceAsync<SiteReportDiffDto>(
+            workspaceId,
+            $"/api/v1/site-reports/{reportId}/diff?against={againstReportId}&workspaceId={workspaceId}",
+            "Erro de comunicação ao comparar os relatórios de site",
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<Result<byte[]>> DownloadSiteReportPdfAsync(
         Guid reportId,
         Guid workspaceId,

@@ -192,8 +192,78 @@ public sealed class SiteReportsEndpointTests : IClassFixture<WebApplicationFacto
     public void SiteReports_ShouldDeclareOpenApiAttributes()
     {
         AssertOpenApi(typeof(SiteReportsController).GetMethod(nameof(SiteReportsController.GetReport)), notFound: true);
+        AssertOpenApi(typeof(SiteReportsController).GetMethod(nameof(SiteReportsController.GetDiff)), notFound: true);
         AssertOpenApi(typeof(SiteReportsController).GetMethod(nameof(SiteReportsController.ListReports)), notFound: false);
         AssertOpenApi(typeof(SiteReportsController).GetMethod(nameof(SiteReportsController.DownloadPdf)), notFound: true);
+    }
+
+    /// <summary>
+    /// Diff de dois relatórios Seo devolve entered, exited e severityChanged.
+    /// </summary>
+    [Fact]
+    public async Task GetDiff_WhenSameKind_ShouldReturnFindingChanges()
+    {
+        var workspaceId = Guid.NewGuid();
+        var against = SeedReport(workspaceId, summaryUnavailable: false);
+        var entered = SiteFinding.Create(
+            SeoFindingCodes.MetaDescriptionMissing,
+            SiteFindingSeverity.Medium,
+            "https://cliente.example/",
+            "A home não declara meta description.",
+            "Incluir meta description com até 160 caracteres.").Value;
+        var current = SiteReport.Create(workspaceId, SiteReportKind.Seo, Guid.NewGuid(), 1, true, [entered]).Value;
+        var host = CreateHost(allowRead: true, seed: current, extra: against);
+        var response = await host.Client.GetAsync(
+            $"/api/v1/site-reports/{current.Id}/diff?against={against.Id}&workspaceId={workspaceId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadAsStringAsync();
+        json.Should().NotContain("prompt");
+        json.Should().NotContain("<html");
+        var envelope = JsonSerializer.Deserialize<Result<SiteReportDiffDto>>(json, JsonOptions);
+        envelope!.IsSuccess.Should().BeTrue();
+        envelope.Value.ReportId.Should().Be(current.Id);
+        envelope.Value.AgainstReportId.Should().Be(against.Id);
+        envelope.Value.Kind.Should().Be("Seo");
+        envelope.Value.Entered.Should().ContainSingle(item => item.Code == SeoFindingCodes.MetaDescriptionMissing);
+        envelope.Value.Exited.Should().ContainSingle(item => item.Code == SeoFindingCodes.TitleMissing);
+    }
+
+    /// <summary>
+    /// Diff entre kinds diferentes retorna 400 Site.ReportInvalid.
+    /// </summary>
+    [Fact]
+    public async Task GetDiff_WhenKindsDiffer_ShouldReturnBadRequest()
+    {
+        var workspaceId = Guid.NewGuid();
+        var seo = SeedReport(workspaceId, summaryUnavailable: false);
+        var geoFinding = SiteFinding.Create(
+            GeoFindingCodes.LlmsTxtMissing,
+            SiteFindingSeverity.Medium,
+            "https://cliente.example/",
+            "O arquivo llms.txt não foi encontrado na raiz do site.",
+            "Publicar llms.txt na raiz descrevendo a marca e a oferta.").Value;
+        var geo = SiteReport.Create(workspaceId, SiteReportKind.Geo, Guid.NewGuid(), 1, true, [geoFinding]).Value;
+        var host = CreateHost(allowRead: true, seed: seo, extra: geo);
+        var response = await host.Client.GetAsync(
+            $"/api/v1/site-reports/{seo.Id}/diff?against={geo.Id}&workspaceId={workspaceId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<SiteReportDiffDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be(SiteIntelligenceErrors.ReportInvalid.Code);
+    }
+
+    /// <summary>
+    /// Sem autenticação o GET do diff retorna 401.
+    /// </summary>
+    [Fact]
+    public async Task GetDiff_WithoutAuthentication_ShouldReturnUnauthorized()
+    {
+        var client = _factory.CreateClient();
+        var response = await client.GetAsync(
+            $"/api/v1/site-reports/{Guid.NewGuid()}/diff?against={Guid.NewGuid()}&workspaceId={Guid.NewGuid()}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     /// <summary>

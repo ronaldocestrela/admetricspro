@@ -189,6 +189,13 @@ if (MessagingHostRolePolicy.ShouldRegisterSchedulerWorkers(messagingHostRole))
 {
     builder.Services.AddHostedService<WebApi.Background.SocialPublishingDispatchWorker>();
 }
+builder.Services.AddOptions<WebApi.Background.SiteAuditScheduleOptions>()
+    .BindConfiguration(WebApi.Background.SiteAuditScheduleOptions.SectionName)
+    .Validate(o => o.IntervalSeconds >= 5, "Intervalo da agenda SEO/GEO deve ser >= 5 segundos.");
+if (MessagingHostRolePolicy.ShouldRegisterSchedulerWorkers(messagingHostRole))
+{
+    builder.Services.AddHostedService<WebApi.Background.SiteAuditScheduleWorker>();
+}
 builder.Services.Configure<Master.Infrastructure.Services.ImpersonationJwtOptions>(options =>
 {
     builder.Configuration.GetSection(Master.Infrastructure.Services.ImpersonationJwtOptions.SectionName).Bind(options);

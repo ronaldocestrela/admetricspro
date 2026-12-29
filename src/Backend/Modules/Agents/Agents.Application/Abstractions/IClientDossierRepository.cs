@@ -16,6 +16,13 @@ public interface IClientDossierRepository
     Task<ClientDossier?> GetCurrentByWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Lista as revisões vigentes de todos os workspaces do tenant.
+    /// </summary>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Uma revisão <see cref="DossierStatus.Current"/> por workspace que tenha dossiê vigente.</returns>
+    Task<IReadOnlyList<ClientDossier>> ListCurrentAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Adiciona uma revisão ao contexto.
     /// </summary>
     /// <param name="dossier">Agregado a persistir.</param>
