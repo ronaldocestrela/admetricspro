@@ -833,7 +833,7 @@ O PDF GEO usa o mesmo bucket e a mesma chave `{tenantId:N}/{workspaceId:N}/{repo
 
 ## 15. Fora de escopo desta subfase
 
-- Estrategista digital, vigência e handoff: fases 5 e 6, no módulo Agents.
+- Estrategista digital, vigência e handoff: fases 5 e 6, no módulo Agents ([agents.md](agents.md), ADR 0063).
 - Correção do HTML do cliente, injeção de `llms.txt`, crawl autenticado e raspagem de buscador.
 
 ## 16. UI — relatório GEO (Subfase 4.3)

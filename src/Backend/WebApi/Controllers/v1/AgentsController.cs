@@ -7,6 +7,8 @@ using Agents.Application.Proposals.Commands.DecideAgentProposal;
 using Agents.Application.Proposals.DTOs;
 using Agents.Application.Proposals.Queries.GetCurrentApprovedProposal;
 using Agents.Application.Proposals.Queries.ListPendingAgentProposals;
+using Agents.Application.Strategy.Queries.GetCurrentStrategy;
+using Agents.Contracts.Strategy;
 using Agents.Application.Runs.Commands.EnqueueAgentRun;
 using Agents.Application.Runs.DTOs;
 using Agents.Application.Runs.Queries.GetAgentRun;
@@ -328,6 +330,32 @@ public sealed class AgentsController : ControllerBase
         }
 
         var result = await _sender.SendAsync(new GetCurrentApprovedProposalQuery(workspaceId, kind), cancellationToken);
+        return Map(result);
+    }
+
+    /// <summary>
+    /// Obtém a estratégia digital aprovada vigente do workspace.
+    /// </summary>
+    /// <param name="workspaceId">Workspace esperado. Vazio devolve <c>Agents.WorkspaceRequired</c>.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>O DTO tipado da vigente, ou falha de contrato, autorização ou ausência.</returns>
+    [HttpGet("strategy/current")]
+    [EndpointSummary("Obtém a estratégia digital aprovada vigente de um workspace")]
+    [ProducesResponseType(typeof(Result<CurrentStrategyDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<CurrentStrategyDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<CurrentStrategyDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<CurrentStrategyDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<CurrentStrategyDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Result<CurrentStrategyDto>>> GetCurrentStrategy(
+        [FromQuery] Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<CurrentStrategyDto>.Failure(AgentsErrors.WorkspaceRequired));
+        }
+
+        var result = await _sender.SendAsync(new GetCurrentStrategyQuery(workspaceId), cancellationToken);
         return Map(result);
     }
 

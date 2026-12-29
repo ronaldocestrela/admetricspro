@@ -179,6 +179,8 @@ Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligenc
 
 ## 6. Fase 5 — Estrategista digital
 
+Entregue em 2026-12-28. Spec: [agents.md](../modules/agents.md). Decisão: [ADR 0058](../adr/0058-digital-strategist-agent.md).
+
 Objetivo: uma proposta de aquisição de leads que a agência consegue aprovar ou recusar. Orgânico e pago nascem no mesmo documento, com papéis diferentes.
 
 ### Subfase 5.1 — Pacote de entrada
@@ -219,6 +221,8 @@ O documento tem seções fixas. O gate recusa o que estiver fora.
 ---
 
 ## 7. Fase 6 — Estratégia vigente e handoff
+
+Entregue em 2026-12-29. Spec: [agents.md](../modules/agents.md). Decisão: [ADR 0063](../adr/0063-current-strategy-and-channel-role-handoff.md).
 
 ### Subfase 6.1 — Aprovação
 
@@ -272,5 +276,5 @@ Usar esta seção no lugar da Fase 4 somente se o produto confirmar que GEO é p
 * [ ] Falha da síntese ainda entrega o relatório determinístico.
 * [ ] PDF no object storage, sem coluna de bytes.
 * [ ] Estratégia com orçamento que não fecha é recusada pelo gate.
-* [ ] Aprovar a estratégia cria handoff e não cria post nem campanha.
+* [x] Aprovar a estratégia cria handoff e não cria post nem campanha.
 * [ ] Specs `site-intelligence.md` e atualização de `agents.md`, mais ADRs 0057 e 0058.

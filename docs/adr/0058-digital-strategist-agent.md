@@ -10,7 +10,7 @@ O roadmap 01 pede um estrategista digital que proponha aquisição de leads (org
 
 O host completo ainda delegava `AgentKind.Strategist` ao `FakeAgentRunExecutor`. O mediador in-process ([ADR 0056](0056-wolverine-in-process-mediator.md)) e a outbox ([ADR 0052](0052-rabbitmq-integration-events-and-transactional-outbox.md)) já enfileiram a corrida. O número 0058 estava reservado a este roadmap; 0061 e 0062 já registram PDF e snapshot de crawl.
 
-A fase 6 (handoff por papel de canal e `GET /api/v1/agents/strategy/current`) fica de fora.
+A fase 6 (handoff por papel de canal e `GET /api/v1/agents/strategy/current`) está no [ADR 0063](0063-current-strategy-and-channel-role-handoff.md).
 
 ## Decisão
 
