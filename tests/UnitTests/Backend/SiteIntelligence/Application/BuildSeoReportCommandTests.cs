@@ -25,6 +25,7 @@ public sealed class BuildSeoReportCommandTests
     private readonly ISiteIntelligenceUnitOfWork _unitOfWork = Substitute.For<ISiteIntelligenceUnitOfWork>();
     private readonly ISiteCrawler _crawler = Substitute.For<ISiteCrawler>();
     private readonly ISeoReportSummarizer _summarizer = Substitute.For<ISeoReportSummarizer>();
+    private readonly FakeSiteCrawlSnapshotStore _snapshots = new();
 
     /// <summary>
     /// Inicializa o commit em memória.
@@ -65,6 +66,28 @@ public sealed class BuildSeoReportCommandTests
         await _crawler.Received(1).CrawlAsync(
             Arg.Is<Uri>(uri => uri.ToString() == SeedUrl),
             Arg.Any<CancellationToken>());
+        _snapshots.SaveCount.Should().Be(1);
+    }
+
+    /// <summary>
+    /// Falha ao persistir o snapshot não impede o relatório SEO.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoSnapshotFalha_DeveGravarRelatorioMesmoAssim()
+    {
+        _snapshots.FailSave = true;
+        _crawler.CrawlAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
+            .Returns(Result<SiteCrawlSnapshot>.Success(CleanSnapshot()));
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            new BuildSeoReportCommand(WorkspaceId, RunId, SeedUrl, "Clinica"),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.CrawlRan.Should().BeTrue();
+        _reports.Items.Should().ContainSingle();
+        _snapshots.SaveCount.Should().Be(0);
     }
 
     /// <summary>
@@ -332,7 +355,7 @@ public sealed class BuildSeoReportCommandTests
         pageSpeed.IsConfigured.Returns(false);
         var evaluator = new SeoFindingEvaluator(new AngleSharpHtmlPageExtractor(), pageSpeed);
         var store = new SiteReportStore(_reports, _unitOfWork);
-        return new BuildSeoReportCommandHandler(_crawler, evaluator, store, _summarizer);
+        return new BuildSeoReportCommandHandler(_crawler, evaluator, store, _summarizer, _snapshots);
     }
 
     private static SiteCrawlSnapshot SnapshotWithoutTitle() =>

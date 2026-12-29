@@ -6,10 +6,10 @@ using Agents.Domain.Runs;
 using Agents.Domain.Usage;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Primitives;
+using SiteIntelligence.Application.Reports.Commands.BuildGeoReport;
 using SiteIntelligence.Application.Reports.Commands.BuildSeoReport;
 using SiteIntelligence.Application.Reports.Commands.DiscardSiteReport;
 using SiteIntelligence.Application.Reports.Commands.GenerateSiteReportPdf;
-using SiteIntelligence.Application.Reports.Commands.RecordSiteReport;
 using SiteIntelligence.Domain;
 using SiteIntelligence.Domain.Reports;
 using Tenants.Application.Workspaces.Queries.GetWorkspaceById;
@@ -17,7 +17,7 @@ using Tenants.Application.Workspaces.Queries.GetWorkspaceById;
 namespace WebApi.AgentsRuns;
 
 /// <summary>
-/// Executor do host: Seo monta o relatório com síntese opcional e tenta o PDF; Geo permanece no stub; os demais kinds usam o agente falso.
+/// Executor do host: Seo e Geo montam o relatório com síntese opcional e tentam o PDF; os demais kinds usam o agente falso.
 /// </summary>
 public sealed class HostAgentRunExecutor : IAgentRunExecutor
 {
@@ -59,7 +59,7 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
 
         if (run.Kind == AgentKind.Geo)
         {
-            return await RecordStubAsync(run, SiteReportKind.Geo, cancellationToken);
+            return await ExecuteGeoAsync(run, cancellationToken);
         }
 
         return await _fallback.ExecuteAsync(run, cancellationToken);
@@ -120,23 +120,48 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
             new AgentUsageReport(built.Value.SynthesisLanguageTokens, 0, 0, 1));
     }
 
-    private async Task<AgentRunExecutionOutcome> RecordStubAsync(
-        AgentRun run,
-        SiteReportKind reportKind,
-        CancellationToken cancellationToken)
+    private async Task<AgentRunExecutionOutcome> ExecuteGeoAsync(AgentRun run, CancellationToken cancellationToken)
     {
-        var recorded = await _bus.SendAsync(
-            new RecordSiteReportCommand(run.WorkspaceId, reportKind, run.Id),
-            cancellationToken);
-        if (recorded.IsFailure)
+        var dossier = await _dossiers.GetCurrentByWorkspaceAsync(run.WorkspaceId, cancellationToken);
+        if (dossier is null)
         {
-            return AgentRunExecutionOutcome.Failure(recorded.Error, providerCalled: false, AgentUsageReport.Zero);
+            return AgentRunExecutionOutcome.Failure(AgentsErrors.DossierNotFound, providerCalled: false, AgentUsageReport.Zero);
         }
 
+        var workspace = await _bus.QueryAsync(new GetWorkspaceByIdQuery(run.WorkspaceId), cancellationToken);
+        var workspaceName = workspace.IsSuccess ? workspace.Value.Name : null;
+
+        var built = await _bus.SendAsync(
+            new BuildGeoReportCommand(
+                run.WorkspaceId,
+                run.Id,
+                dossier.SiteUrl,
+                workspaceName,
+                dossier.Offer,
+                dossier.Market.Country,
+                dossier.Market.City),
+            cancellationToken);
+        if (built.IsFailure)
+        {
+            var crawled = CrawlWasAttempted(built.Error);
+            return AgentRunExecutionOutcome.Failure(
+                built.Error,
+                crawled,
+                crawled ? new AgentUsageReport(0, 0, 0, 1) : AgentUsageReport.Zero);
+        }
+
+        await _bus.SendAsync(
+            new GenerateSiteReportPdfCommand(built.Value.Report.Id, run.WorkspaceId),
+            cancellationToken);
+
         return AgentRunExecutionOutcome.Success(
-            SerializeReport(recorded.Value, reportKind),
-            providerCalled: false,
-            AgentUsageReport.Zero);
+            SerializeReport(built.Value.Report.Id, SiteReportKind.Geo),
+            providerCalled: true,
+            new AgentUsageReport(
+                built.Value.Report.SynthesisLanguageTokens,
+                0,
+                0,
+                built.Value.CrawlPerformed ? 1 : 0));
     }
 
     private static bool CrawlWasAttempted(Error error) =>

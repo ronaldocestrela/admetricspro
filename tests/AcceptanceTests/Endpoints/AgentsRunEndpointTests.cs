@@ -225,6 +225,34 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
     }
 
     /// <summary>
+    /// Flag agents.geo desligada devolve 403 Agents.AgentDisabled no enqueue Geo.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WhenGeoDisabled_ShouldReturnForbidden()
+    {
+        var workspaceId = Guid.NewGuid();
+        var host = CreateHost(
+            allowWrite: true,
+            seedDossier: true,
+            seedActiveRun: false,
+            workspaceId,
+            featurePolicy: new GeoDisabledAgentsFeaturePolicy());
+        var response = await host.Client.PostAsync(
+            "/api/v1/agents/runs",
+            JsonContent(new
+            {
+                workspaceId,
+                agentKind = "Geo",
+                inputHash = "hash-geo",
+                correlationId = Guid.NewGuid(),
+            }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be(AgentsErrors.AgentDisabled.Code);
+    }
+
+    /// <summary>
     /// Replay de Succeeded devolve o snapshot mesmo com teto já estourado.
     /// </summary>
     [Fact]
@@ -636,6 +664,21 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
     {
         public Task<bool> IsRunEnabledAsync(Guid tenantId, AgentKind kind, CancellationToken cancellationToken = default) =>
             Task.FromResult(true);
+
+        public Task<bool> IsDispatchKilledAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<bool> IsPaidMutationsKilledAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<bool> IsAutoApplyEnabledAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+    }
+
+    private sealed class GeoDisabledAgentsFeaturePolicy : IAgentsFeaturePolicy
+    {
+        public Task<bool> IsRunEnabledAsync(Guid tenantId, AgentKind kind, CancellationToken cancellationToken = default) =>
+            Task.FromResult(kind != AgentKind.Geo);
 
         public Task<bool> IsDispatchKilledAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(false);

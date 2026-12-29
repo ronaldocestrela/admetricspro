@@ -151,11 +151,15 @@ builder.Services.AddScoped<Agents.Application.Abstractions.IProposalGateRegistry
     var reports = sp.GetRequiredService<SiteIntelligence.Application.Abstractions.ISiteReportRepository>();
     var generic = new Agents.Application.Proposals.NonEmptyJsonProposalGate();
     var seo = new WebApi.AgentsRuns.SeoProposalGate(reports);
+    var geo = new WebApi.AgentsRuns.GeoProposalGate(reports);
     var gates = Enum.GetValues<Agents.Domain.Runs.AgentKind>().ToDictionary(
         kind => kind,
-        kind => kind == Agents.Domain.Runs.AgentKind.Seo
-            ? (Agents.Application.Abstractions.IProposalGate)seo
-            : generic);
+        kind => kind switch
+        {
+            Agents.Domain.Runs.AgentKind.Seo => (Agents.Application.Abstractions.IProposalGate)seo,
+            Agents.Domain.Runs.AgentKind.Geo => geo,
+            _ => generic,
+        });
     return new Agents.Application.Proposals.ProposalGateRegistry(gates);
 });
 builder.Services.RemoveAll<SocialPublishing.Application.Abstractions.IEditorialPlanningAgentPolicy>();

@@ -145,6 +145,32 @@ public sealed class SiteReportsEndpointTests : IClassFixture<WebApplicationFacto
     }
 
     /// <summary>
+    /// Lista kind=Geo devolve o relatório GEO com o achado de llms.txt ausente.
+    /// </summary>
+    [Fact]
+    public async Task ListReports_WhenKindGeo_ShouldReturnGeoFindings()
+    {
+        var workspaceId = Guid.NewGuid();
+        var finding = SiteFinding.Create(
+            GeoFindingCodes.LlmsTxtMissing,
+            SiteFindingSeverity.Medium,
+            "https://cliente.example/",
+            "O arquivo llms.txt não foi encontrado na raiz do site.",
+            "Publicar llms.txt na raiz descrevendo a marca e a oferta.").Value;
+        var report = SiteReport.Create(workspaceId, SiteReportKind.Geo, Guid.NewGuid(), 1, true, [finding]).Value;
+        report.MarkSummaryUnavailable().IsSuccess.Should().BeTrue();
+        var host = CreateHost(allowRead: true, seed: report);
+        var response = await host.Client.GetAsync($"/api/v1/site-reports?workspaceId={workspaceId}&kind=Geo");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<IReadOnlyList<SiteReportDto>>>(JsonOptions);
+        envelope!.IsSuccess.Should().BeTrue();
+        envelope.Value.Should().ContainSingle(item => item.Id == report.Id && item.Kind == "Geo");
+        envelope.Value[0].Findings.Should().ContainSingle(item => item.Code == GeoFindingCodes.LlmsTxtMissing);
+        envelope.Value[0].Warnings.Should().Contain("Site.SummaryUnavailable");
+    }
+
+    /// <summary>
     /// Kind inválido na lista retorna 400.
     /// </summary>
     [Fact]

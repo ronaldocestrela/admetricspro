@@ -104,4 +104,9 @@ public static class SiteIntelligenceLimits
     /// Teto de caracteres da chave do PDF no object storage.
     /// </summary>
     public const int MaxPdfObjectKeyLength = 512;
+
+    /// <summary>
+    /// Janela máxima, em horas, para reutilizar o snapshot de crawl no relatório GEO.
+    /// </summary>
+    public const int CrawlSnapshotReuseHours = 24;
 }

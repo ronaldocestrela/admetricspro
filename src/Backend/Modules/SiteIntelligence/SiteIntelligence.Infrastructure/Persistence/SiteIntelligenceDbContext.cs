@@ -34,6 +34,11 @@ public sealed class SiteIntelligenceDbContext : DbContext
     public DbSet<SiteReportAction> SiteReportActions => Set<SiteReportAction>();
 
     /// <summary>
+    /// Obtém o conjunto de metadados dos snapshots de crawl.
+    /// </summary>
+    public DbSet<SiteCrawlSnapshotRecord> SiteCrawlSnapshots => Set<SiteCrawlSnapshotRecord>();
+
+    /// <summary>
     /// Cria opções SQL Server com schema padrão <c>siteintel</c> e histórico de migrações isolado.
     /// </summary>
     /// <param name="connectionString">Connection string do banco do tenant.</param>

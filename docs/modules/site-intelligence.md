@@ -6,7 +6,7 @@ O bounded context **SiteIntelligence** é o dono dos relatórios de SEO e de GEO
 
 Os agentes deste módulo produzem relatório e estratégia de correção. Eles não alteram o site, não publicam post e não criam campanha. A aprovação é da agência.
 
-A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. A subfase 2.2 entrega as regras determinísticas `Seo.*` e o avaliador sobre o snapshot. A subfase 2.3 fecha a coleta SEO: `BuildSeoReportCommand` crawleia, avalia e persiste o relatório com achados e seção de velocidade. A subfase 3.1 acrescenta a síntese opcional: o modelo redige sumário e plano de ação sobre os achados já calculados. Falha do modelo grava o relatório determinístico com o aviso `Site.SummaryUnavailable`. A subfase 3.2 troca o gate genérico da proposta `Seo` por `SeoProposalGate` e expõe a leitura HTTP do relatório. A subfase 3.3 gera o PDF a partir de template HTML do módulo, grava no bucket de relatórios e serve o arquivo só pela Web API autenticada. A subfase 3.4 mostra o relatório SEO no Blazor: achados por severidade, velocidade, aviso de síntese, geração da corrida e download do PDF pela API. A subfase 4.1 entrega as regras determinísticas `Geo.*` e o avaliador sobre o snapshot. A corrida `Geo` permanece no stub da 1.3 até a subfase 4.2. O relatório GEO diz o que fazer; não edita o site e não injeta `llms.txt`.
+A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. A subfase 2.2 entrega as regras determinísticas `Seo.*` e o avaliador sobre o snapshot. A subfase 2.3 fecha a coleta SEO: `BuildSeoReportCommand` crawleia, avalia e persiste o relatório com achados e seção de velocidade. A subfase 3.1 acrescenta a síntese opcional: o modelo redige sumário e plano de ação sobre os achados já calculados. Falha do modelo grava o relatório determinístico com o aviso `Site.SummaryUnavailable`. A subfase 3.2 troca o gate genérico da proposta `Seo` por `SeoProposalGate` e expõe a leitura HTTP do relatório. A subfase 3.3 gera o PDF a partir de template HTML do módulo, grava no bucket de relatórios e serve o arquivo só pela Web API autenticada. A subfase 3.4 mostra o relatório SEO no Blazor: achados por severidade, velocidade, aviso de síntese, geração da corrida e download do PDF pela API. A subfase 4.1 entrega as regras determinísticas `Geo.*` e o avaliador sobre o snapshot. A subfase 4.2 persiste o snapshot do crawl no object storage, reutiliza o snapshot com menos de 24 horas, monta o relatório GEO com síntese opcional, gera o PDF sem a seção de velocidade e registra `GeoProposalGate`. A tela GEO fica na 4.3. O relatório GEO diz o que fazer; não edita o site e não injeta `llms.txt`.
 
 Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md)):
 
@@ -16,7 +16,7 @@ Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-
 - `SiteIntelligence.Infrastructure` referencia `SiteIntelligence.Application` e `BuildingBlocks.Infrastructure`.
 - `WebApi` referencia Application e Infrastructure e chama `AddSiteIntelligenceModule` uma vez. `WebApp` referencia `SiteIntelligence.Contracts` para os DTOs da tela. `WebApp` e `BackofficeApp` não referenciam `SiteIntelligence.Infrastructure` nem `SiteIntelligence.Application`.
 
-`AddSiteIntelligenceModule` registra o pipeline in-process (`AddMessaging`) do assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteReportStore`, o `ISiteIntelligenceUnitOfWork`, o `ISiteIntelligenceSchemaMigrator`, o cliente HTTP `ISiteCrawler` (`HttpSiteCrawler`), o extrator `IHtmlPageExtractor` (`AngleSharpHtmlPageExtractor`), o avaliador `ISeoFindingEvaluator`, o avaliador `IGeoFindingEvaluator`, o cliente `IPageSpeedClient` (`HttpPageSpeedClient`, seção `PageSpeed`), o sintetizador `ISeoReportSummarizer` (`HttpSeoReportSummarizer`, seção `SiteAi`) e o gerador `ISiteReportPdfGenerator` (`PeachPdfSiteReportPdfGenerator`). `IReportPdfStore` entra por `AddObjectStorage`. Não registra hosted service. O host inclui o assembly de Application na descoberta Wolverine. O host aplica a migração `siteintel` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. `SiteIntelligence.*` não referencia `Agents.*`.
+`AddSiteIntelligenceModule` registra o pipeline in-process (`AddMessaging`) do assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteReportStore`, o `ISiteIntelligenceUnitOfWork`, o `ISiteIntelligenceSchemaMigrator`, o cliente HTTP `ISiteCrawler` (`HttpSiteCrawler`), o extrator `IHtmlPageExtractor` (`AngleSharpHtmlPageExtractor`), o avaliador `ISeoFindingEvaluator`, o avaliador `IGeoFindingEvaluator`, o cliente `IPageSpeedClient` (`HttpPageSpeedClient`, seção `PageSpeed`), o sintetizador `ISeoReportSummarizer` (`HttpSeoReportSummarizer`, seção `SiteAi`), o sintetizador `IGeoReportSummarizer` (`HttpGeoReportSummarizer`, mesmas opções `SiteAi`), o `ISiteCrawlSnapshotRepository`, o `ISiteCrawlSnapshotStore` (`ObjectStoreSiteCrawlSnapshotStore`) e o gerador `ISiteReportPdfGenerator` (`PeachPdfSiteReportPdfGenerator`). `IReportPdfStore` e `IObjectStore` entram por `AddObjectStorage`. Não registra hosted service. O host inclui o assembly de Application na descoberta Wolverine. O host aplica a migração `siteintel` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. `SiteIntelligence.*` não referencia `Agents.*`.
 
 ## 2. Catálogo de erros de negócio
 
@@ -121,7 +121,7 @@ JSON da proposta que a corrida `Seo` ou `Geo` materializa:
 {"schema":"siteintel.report.v1","reportId":"3fa85f64-5717-4562-b3fc-2c963f66afa6","kind":"Seo"}
 ```
 
-O gate `SeoProposalGate` entra na subfase 3.2. O gate `GeoProposalGate` fica na subfase 4.2.
+O gate `SeoProposalGate` entra na subfase 3.2. O gate `GeoProposalGate` entra na subfase 4.2 e exige `kind` `Geo`.
 
 ## 4. Persistência
 
@@ -164,6 +164,23 @@ FK `SiteReportId` com cascade. Sem coluna `varbinary`. Sem token, connection str
 
 `ISiteReportRepository.GetByIdAsync`, `GetByRunIdAsync`, `GetByRunIdForUpdateAsync` e `ListByWorkspaceAndKindAsync` incluem os achados. `ListByWorkspaceAndKindAsync` omite `Discarded`. Todo método assíncrono recebe `CancellationToken`. A escrita consolida em `ISiteIntelligenceUnitOfWork.CommitAsync`.
 
+### `siteintel.SiteCrawlSnapshots`
+
+Metadados do snapshot. O JSON das páginas, `robots.txt`, `sitemap.xml`, `llms.txt` e achados de coleta fica no bucket `admetricspro-reports`. Sem HTML no SQL e sem coluna `varbinary`. Decisão: [ADR 0062](../adr/0062-site-crawl-snapshot-object-storage.md).
+
+| Coluna | Tipo | Nulo |
+| :--- | :--- | :--- |
+| `Id` | `uniqueidentifier` | não |
+| `WorkspaceId` | `uniqueidentifier` | não |
+| `SeedUrl` | `nvarchar(2048)` | não |
+| `CapturedAtUtc` | `datetime2` | não |
+| `PagesCrawled` | `int` | não |
+| `ObjectKey` | `nvarchar(512)` | não |
+| `SourceKind` | `nvarchar(16)` | não |
+| `SourceRunId` | `uniqueidentifier` | não |
+
+Índice não único em `(WorkspaceId, CapturedAtUtc)`. A migração `AddSiteCrawlSnapshots` cria a tabela. Chave do objeto: `{tenantId:N}/{workspaceId:N}/crawl/{snapshotId:N}.json`. Put do JSON ocorre antes da linha SQL. Falha de put devolve `Storage.WriteFailed` e não grava metadado.
+
 ## 5. Ligação com a corrida (Subfase 1.3)
 
 O consumidor de `agents.run.requested.v1` continua traduzindo o payload (`tenantId` + `runId`) para `ExecuteAgentRunCommand`. O despacho por kind ocorre no executor do host, depois que o handler carregou a corrida.
@@ -201,7 +218,7 @@ sequenceDiagram
 
 Os dois schemas não compartilham transação. O relatório é gravado antes do gate. Se o gate recusar, `ExecuteAgentRun` chama `IAgentRunExecutor.CompensateAsync` e o host descarta o relatório. Sem isso, um `SiteReport` `Recorded` ficaria sem proposta. Compensate é melhor esforço: falha de compensate não mascara `Agents.ProposalInvalid`. Flags e kill switch continuam antes do executor, então esses caminhos não gravam relatório.
 
-O stub da 1.3 não chama crawl nem modelo: `providerCalled: false`, uso zero. A reserva pessimista da 6.1 é liberada. A partir da 2.3 a corrida `Seo` deixa esse stub; `Geo` permanece nele até a Fase 4.
+O stub da 1.3 não chama crawl nem modelo: `providerCalled: false`, uso zero. A reserva pessimista da 6.1 é liberada. A partir da 2.3 a corrida `Seo` deixa esse stub. A partir da 4.2 a corrida `Geo` também deixa o stub e envia `BuildGeoReportCommand`.
 
 `SiteIntelligence.Application` continua sem `Agents.*`. `Agents.Application` continua sem `SiteIntelligence.*`. Só `WebApi` referencia os dois Application. Sem HTTP novo, sem outbox nova, sem RabbitMQ no handler, sem `varbinary`.
 
@@ -363,7 +380,7 @@ GEO aqui é Generative Engine Optimization. `IGeoFindingEvaluator.EvaluateAsync`
 
 A página de oferta é a URL semente. A marca de referência é `Workspace.Name`, o mesmo sinal de `Seo.OrganizationNameMismatch`. Sem nome de workspace, `Geo.BrandInconsistent` não dispara. O objetivo de geração de leads é o dossiê vigente com `Offer` preenchida: sem `Offer` no contexto, `Geo.FaqMissing` e `Geo.OfferDefinitionMissing` não disparam. SiteIntelligence continua sem ler Agents nem Tenants.
 
-O relatório recomenda correções. Não edita o HTML do cliente, não abre PR e não injeta `llms.txt`. A corrida `Geo` só chama este avaliador na subfase 4.2, via `BuildGeoReportCommand`. Nesta subfase o avaliador é exercitado por testes.
+O relatório recomenda correções. Não edita o HTML do cliente, não abre PR e não injeta `llms.txt`. A corrida `Geo` chama este avaliador a partir da 4.2, via `BuildGeoReportCommand`.
 
 ### 7.5.1 Contexto e heurísticas
 
@@ -467,7 +484,7 @@ O host lê `IClientDossierRepository` em vez de `GetClientDossierQuery`, porque 
 
 Workspace vazio: `Site.WorkspaceRequired`. `RunId` vazio: `Site.ReportInvalid`. URL semente ausente, relativa ou que não seja `https`: `Site.SeedUrlInvalid`. Host sem resposta: `Site.UrlUnreachable`, sem gravar relatório. Crawl sem página HTML: `Site.ReportInvalid`. Segunda chamada com o mesmo `RunId` devolve o relatório já persistido, não crawleia de novo e não chama o modelo de novo.
 
-Sucesso ou crawl tentado: `providerCalled: true`, `SiteCrawls: 1`. `LanguageTokens` é o uso da síntese (0 se o modelo não rodou). Falha da síntese não falha a corrida. Compensate continua `DiscardSiteReportCommand`.
+Sucesso ou crawl tentado: `providerCalled: true`, `SiteCrawls: 1`. `LanguageTokens` é o uso da síntese (0 se o modelo não rodou). Falha da síntese não falha a corrida. Compensate continua `DiscardSiteReportCommand`. Depois do crawl bem-sucedido, o handler tenta persistir o snapshot. Falha de put do snapshot não falha a corrida SEO; o GEO posterior crawleia de novo.
 
 JSON do relatório determinístico, só com achados, quando a síntese ainda não rodou:
 
@@ -595,6 +612,7 @@ Leitura, com JWT Tenant e `agents.read` no workspace:
 | :--- | :--- | :--- |
 | `GET /api/v1/site-reports/{id}?workspaceId=` | 200 com o relatório | 400 `Site.WorkspaceRequired`; 401; 403; 404 `Site.ReportNotFound` |
 | `GET /api/v1/site-reports?workspaceId=&kind=Seo` | 200 com a lista, mais recente primeiro | 400 `Site.WorkspaceRequired` ou `Site.ReportInvalid`; 401; 403 |
+| `GET /api/v1/site-reports?workspaceId=&kind=Geo` | 200 com a lista GEO, inclusive `Geo.LlmsTxtMissing` | 400 `Site.WorkspaceRequired` ou `Site.ReportInvalid`; 401; 403 |
 
 Relatório de outro workspace ou `Discarded` devolve `Site.ReportNotFound`. A lista omite `Discarded`. `kind` exige o nome do enum, sem ignorar maiúsculas. O JSON inclui `pdfAvailable`. O download do PDF entra na subfase 3.3.
 
@@ -649,7 +667,7 @@ Decisão: [ADR 0061](../adr/0061-site-report-html-pdf.md). Storage: [object-stor
 
 Put falho devolve `Storage.WriteFailed`. `PdfObjectKey` permanece nulo. `GET` JSON e a proposta `PendingApproval` seguem válidos. A corrida `Seo` não falha por causa do PDF. Commit SQL falho depois do put apaga o objeto. Replay do mesmo `RunId` tenta de novo a geração se a chave ainda estiver nula. `DiscardSiteReport` apaga o objeto quando a chave existe.
 
-O template inclui capa, velocidade (`NotMeasured` explícito), sumário ou o aviso `Site.SummaryUnavailable`, ações e achados por severidade. Evidência e recomendação são escapadas. Sem script, sem URL de storage e sem HTML do site auditado.
+O template inclui capa, velocidade (`NotMeasured` explícito), sumário ou o aviso `Site.SummaryUnavailable`, ações e achados por severidade. Evidência e recomendação são escapadas. Sem script, sem URL de storage e sem HTML do site auditado. Relatório `Geo` omite a seção Velocidade.
 
 Download, com JWT Tenant e `agents.read` no workspace:
 
@@ -731,10 +749,90 @@ A tela não replica a matriz de papéis. Os botões ficam visíveis; a API devol
 
 `Site.InvalidResponse`, `Site.NetworkError` e `Site.WorkspaceRequired` quando o workspace é vazio. Identificador de relatório vazio devolve `Site.ReportNotFound` sem chamar a API.
 
-## 13. Fora de escopo desta subfase
+## 13. Snapshot do crawl (Subfase 4.2)
+
+`ISiteCrawlSnapshotStore` grava o JSON no bucket de relatórios e os metadados em `siteintel.SiteCrawlSnapshots`. A porta vive na Application. A implementação `ObjectStoreSiteCrawlSnapshotStore` vive na Infrastructure e chama `IObjectStore`. Sem `AWSSDK` no módulo.
+
+`BuildSeoReportCommand` persiste o snapshot depois do crawl bem-sucedido. Falha de put não falha a corrida SEO.
+
+Reuso GEO: último snapshot do workspace com `CapturedAtUtc` há menos de 24 horas (`TimeProvider`) e `SeedUrl` igual à semente atual. Snapshot ausente, expirado, URL diferente, objeto sumido ou JSON inválido dispara `ISiteCrawler`. GEO que crawleia também persiste o snapshot.
+
+## 14. Relatório e proposta GEO (Subfase 4.2)
+
+`BuildGeoReportCommand` (`Result<BuildGeoReportResult>`) recebe `WorkspaceId`, `RunId`, `SeedUrl`, `WorkspaceName`, `Offer`, `MarketCountry` e `MarketCity` já montados pelo host. O resultado traz o relatório e o flag `CrawlPerformed`. Reuso liquida `SiteCrawls: 0`. Crawl real liquida `SiteCrawls: 1`.
+
+```mermaid
+sequenceDiagram
+    participant Host as HostAgentRunExecutor
+    participant Build as BuildGeoReport
+    participant Snap as ISiteCrawlSnapshotStore
+    participant Crawl as ISiteCrawler
+    participant Eval as IGeoFindingEvaluator
+    participant Sum as IGeoReportSummarizer
+    participant Store as ISiteReportStore
+    participant Pdf as GenerateSiteReportPdf
+    participant Gate as GeoProposalGate
+
+    Host->>Build: SeedUrl Offer WorkspaceName
+    Build->>Snap: ultimo snapshot do workspace
+    alt snapshot menor que 24h e mesma semente
+        Snap-->>Build: SiteCrawlSnapshot
+    else sem snapshot reutilizavel
+        Build->>Crawl: CrawlAsync
+        Build->>Snap: persiste JSON
+    end
+    Build->>Eval: regras Geo
+    Build->>Sum: achados e dossie
+    Build->>Store: SiteReport Geo
+    Host->>Pdf: melhor esforco
+    Host->>Gate: siteintel.report.v1
+```
+
+Sem dossiê no host: `Agents.DossierNotFound`, sem crawl. `Site.UrlUnreachable` falha a corrida e não grava relatório. Mesmo `RunId` é idempotente e devolve `CrawlPerformed: false`. GEO não mede PageSpeed: a seção permanece `NotMeasured`.
+
+`IGeoReportSummarizer` recebe só achados e metadados do dossiê. O JSON do modelo é o mesmo da 3.1. O sanitizer descarta código inventado. Falha do modelo, chave vazia ou JSON inválido grava o relatório determinístico com `Site.SummaryUnavailable`.
+
+`GeoProposalGate` exige `schema` `siteintel.report.v1`, `kind` `Geo`, relatório existente, kind `Geo`, não `Discarded`, `crawlRan` e `pagesCrawled >= 1`. Site limpo passa. Síntese ausente passa. Stub com `crawlRan: false`, relatório SEO ou schema inválido devolve `Agents.ProposalInvalid`. A flag `agents.geo` desligada devolve `Agents.AgentDisabled` no enqueue.
+
+JSON do relatório GEO com `llms.txt` ausente:
+
+```json
+{
+  "id": "9b2c1d70-4e5f-4a61-8c3d-2e1f0a9b8c7d",
+  "workspaceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "kind": "Geo",
+  "pagesCrawled": 1,
+  "crawlRan": true,
+  "summary": null,
+  "warnings": ["Site.SummaryUnavailable"],
+  "actions": [],
+  "findings": [
+    {
+      "code": "Geo.LlmsTxtMissing",
+      "severity": "Medium",
+      "url": "https://cliente.example/",
+      "evidence": "O arquivo llms.txt não foi encontrado na raiz do site.",
+      "recommendation": "Publicar llms.txt na raiz descrevendo a marca e a oferta."
+    }
+  ],
+  "speed": {
+    "status": "NotMeasured",
+    "reason": "MissingApiKey",
+    "metrics": null
+  }
+}
+```
+
+JSON da proposta:
+
+```json
+{"schema":"siteintel.report.v1","reportId":"3fa85f64-5717-4562-b3fc-2c963f66afa6","kind":"Geo"}
+```
+
+O PDF GEO usa o mesmo bucket e a mesma chave `{tenantId:N}/{workspaceId:N}/{reportId:N}.pdf`. Falha de PDF não falha a corrida. As rotas `GET` já aceitam `kind=Geo`.
+
+## 15. Fora de escopo desta subfase
 
 - Kind GEO na mesma página: subfase 4.3.
-- PDF GEO: a subfase 4.2 reutiliza o mesmo pipeline.
-- Relatório GEO aprovável, síntese, PDF e tela: subfases 4.2 e 4.3. A corrida `Geo` continua no stub da 1.3. O gate `GeoProposalGate` entra na 4.2. As regras `Geo.*` da 4.1 já existem.
 - Estrategista digital, vigência e handoff: fases 5 e 6, no módulo Agents.
 - Correção do HTML do cliente, injeção de `llms.txt`, crawl autenticado e raspagem de buscador.

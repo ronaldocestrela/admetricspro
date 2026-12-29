@@ -3,7 +3,7 @@ using SiteIntelligence.Domain.Reports;
 namespace SiteIntelligence.Application.Crawl;
 
 /// <summary>
-/// Resultado em memória de um crawl limitado. A persistência do snapshot fica para fases seguintes.
+/// Resultado de um crawl limitado. Os metadados ficam no SQL; o JSON das páginas fica no object storage.
 /// </summary>
 /// <param name="SeedUrl">URL semente usada na coleta.</param>
 /// <param name="Pages">Páginas HTML coletadas, até o teto.</param>

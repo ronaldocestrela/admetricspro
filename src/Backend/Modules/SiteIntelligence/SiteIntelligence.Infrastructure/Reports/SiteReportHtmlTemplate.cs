@@ -34,22 +34,25 @@ public static class SiteReportHtmlTemplate
         html.Append(" · ").Append(Encode(model.CreatedAtUtc.ToString("u")));
         html.Append(" · Páginas coletadas: ").Append(model.PagesCrawled).Append("</p>");
 
-        html.Append("<h2>Velocidade</h2>");
-        if (string.Equals(model.SpeedStatus, "Measured", StringComparison.Ordinal))
+        if (!string.Equals(model.Kind, "Geo", StringComparison.Ordinal))
         {
-            html.Append("<p>LCP: ").Append(model.LcpMilliseconds?.ToString("0") ?? "—");
-            html.Append(" ms · INP: ").Append(model.InpMilliseconds?.ToString("0") ?? "—");
-            html.Append(" ms · CLS: ").Append(model.Cls?.ToString("0.00") ?? "—").Append("</p>");
-        }
-        else
-        {
-            html.Append("<p>NotMeasured");
-            if (!string.IsNullOrWhiteSpace(model.SpeedReason))
+            html.Append("<h2>Velocidade</h2>");
+            if (string.Equals(model.SpeedStatus, "Measured", StringComparison.Ordinal))
             {
-                html.Append(" (").Append(Encode(model.SpeedReason)).Append(')');
+                html.Append("<p>LCP: ").Append(model.LcpMilliseconds?.ToString("0") ?? "—");
+                html.Append(" ms · INP: ").Append(model.InpMilliseconds?.ToString("0") ?? "—");
+                html.Append(" ms · CLS: ").Append(model.Cls?.ToString("0.00") ?? "—").Append("</p>");
             }
+            else
+            {
+                html.Append("<p>NotMeasured");
+                if (!string.IsNullOrWhiteSpace(model.SpeedReason))
+                {
+                    html.Append(" (").Append(Encode(model.SpeedReason)).Append(')');
+                }
 
-            html.Append("</p>");
+                html.Append("</p>");
+            }
         }
 
         html.Append("<h2>Sumário</h2>");

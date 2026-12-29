@@ -57,6 +57,31 @@ public interface ISiteReportStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Grava o relatório GEO já crawleado ou devolve o persistido para o mesmo <paramref name="runId"/>.
+    /// A seção de velocidade permanece <c>NotMeasured</c>.
+    /// </summary>
+    /// <param name="workspaceId">Identificador do workspace.</param>
+    /// <param name="runId">Identificador da corrida.</param>
+    /// <param name="pagesCrawled">Quantidade de páginas HTML coletadas.</param>
+    /// <param name="findings">Achados determinísticos, inclusive lista vazia.</param>
+    /// <param name="summary">Sumário da síntese, ou nulo quando indisponível.</param>
+    /// <param name="actions">Ações da síntese ligadas a achados existentes.</param>
+    /// <param name="summaryUnavailable">Verdadeiro quando a síntese falhou e o aviso deve ser gravado.</param>
+    /// <param name="synthesisLanguageTokens">Tokens de linguagem da síntese.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>O relatório gravado ou falha de contrato.</returns>
+    Task<Result<SiteReport>> RecordCrawledGeoAsync(
+        Guid workspaceId,
+        Guid runId,
+        int pagesCrawled,
+        IReadOnlyList<SiteFinding> findings,
+        string? summary = null,
+        IReadOnlyList<SiteReportAction>? actions = null,
+        bool summaryUnavailable = false,
+        int synthesisLanguageTokens = 0,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Obtém o relatório da corrida.
     /// </summary>
     /// <param name="runId">Identificador da corrida.</param>

@@ -36,6 +36,28 @@ public sealed class SiteReportPdfGeneratorTests
     }
 
     /// <summary>
+    /// O PDF GEO omite a seção de velocidade.
+    /// </summary>
+    [Fact]
+    public void Render_QuandoKindGeo_NaoDeveExibirVelocidade()
+    {
+        var finding = SiteFinding.Create(
+            GeoFindingCodes.LlmsTxtMissing,
+            SiteFindingSeverity.Medium,
+            "https://cliente.example/",
+            "O arquivo llms.txt não foi encontrado na raiz do site.",
+            "Publicar llms.txt na raiz descrevendo a marca e a oferta.").Value;
+        var report = SiteReport.Create(WorkspaceId, SiteReportKind.Geo, Guid.NewGuid(), 1, true, [finding]).Value;
+        var html = SiteReportHtmlTemplate.Render(SiteReportPdfModel.From(report));
+
+        html.Should().Contain("Relatório Geo");
+        html.Should().Contain("Geo.LlmsTxtMissing");
+        html.Should().NotContain("Velocidade");
+        html.Should().NotContain("NotMeasured");
+        html.Should().NotContain("admetricspro-reports");
+    }
+
+    /// <summary>
     /// PeachPDF converte o HTML do template em bytes com cabeçalho PDF.
     /// </summary>
     [Fact]

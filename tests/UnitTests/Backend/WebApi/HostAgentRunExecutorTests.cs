@@ -7,10 +7,10 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
 using NSubstitute;
+using SiteIntelligence.Application.Reports.Commands.BuildGeoReport;
 using SiteIntelligence.Application.Reports.Commands.BuildSeoReport;
 using SiteIntelligence.Application.Reports.Commands.DiscardSiteReport;
 using SiteIntelligence.Application.Reports.Commands.GenerateSiteReportPdf;
-using SiteIntelligence.Application.Reports.Commands.RecordSiteReport;
 using SiteIntelligence.Domain;
 using SiteIntelligence.Domain.Reports;
 using Tenants.Application.Workspaces.DTOs;
@@ -20,7 +20,7 @@ using WebApi.AgentsRuns;
 namespace UnitTests.Backend.HostAgents;
 
 /// <summary>
-/// Testes do executor do host: Seo monta o relatório determinístico; Geo permanece no stub (Subfase 2.3).
+/// Testes do executor do host: Seo e Geo montam o relatório determinístico (Subfase 4.2).
 /// </summary>
 public sealed class HostAgentRunExecutorTests
 {
@@ -67,7 +67,6 @@ public sealed class HostAgentRunExecutorTests
             Arg.Is<GenerateSiteReportPdfCommand>(command =>
                 command.ReportId == report.Id && command.WorkspaceId == run.WorkspaceId),
             Arg.Any<CancellationToken>());
-        await _bus.DidNotReceive().SendAsync(Arg.Any<RecordSiteReportCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -111,32 +110,83 @@ public sealed class HostAgentRunExecutorTests
         outcome.ProviderCalled.Should().BeFalse();
         outcome.Usage.SiteCrawls.Should().Be(0);
         await _bus.DidNotReceive().SendAsync(Arg.Any<BuildSeoReportCommand>(), Arg.Any<CancellationToken>());
-        await _bus.DidNotReceive().SendAsync(Arg.Any<RecordSiteReportCommand>(), Arg.Any<CancellationToken>());
+        await _bus.DidNotReceive().SendAsync(Arg.Any<BuildGeoReportCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
-    /// Corrida Geo usa o stub da 1.3 e o kind Geo no JSON.
+    /// Corrida Geo lê o dossiê, envia BuildGeoReportCommand, tenta o PDF e liquida o crawl.
     /// </summary>
     [Fact]
-    public async Task ExecuteAsync_QuandoGeo_DeveGravarRelatorioGeo()
+    public async Task ExecuteAsync_QuandoGeo_DeveMontarRelatorioEDevolverReportId()
     {
         var run = Running(AgentKind.Geo);
-        var reportId = Guid.NewGuid();
-        _bus.SendAsync(Arg.Any<RecordSiteReportCommand>(), Arg.Any<CancellationToken>())
-            .Returns(Result<Guid>.Success(reportId));
+        SeedDossier(run.WorkspaceId);
+        SeedWorkspace(run.WorkspaceId, "Clinica");
+        var report = CrawledGeoReport(run.WorkspaceId, run.Id);
+        _bus.SendAsync(Arg.Any<BuildGeoReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result<BuildGeoReportResult>.Success(new BuildGeoReportResult(report, CrawlPerformed: true)));
+        _bus.SendAsync(Arg.Any<GenerateSiteReportPdfCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
         var executor = CreateExecutor();
 
         var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
 
         outcome.Payload.IsSuccess.Should().BeTrue();
+        outcome.Payload.Value.Should().Contain(report.Id.ToString("D"));
         outcome.Payload.Value.Should().Contain("\"kind\":\"Geo\"");
-        outcome.ProviderCalled.Should().BeFalse();
-        outcome.Usage.SiteCrawls.Should().Be(0);
+        outcome.ProviderCalled.Should().BeTrue();
+        outcome.Usage.SiteCrawls.Should().Be(1);
         await _bus.Received(1).SendAsync(
-            Arg.Is<RecordSiteReportCommand>(command => command.Kind == SiteReportKind.Geo),
+            Arg.Is<BuildGeoReportCommand>(command =>
+                command.WorkspaceId == run.WorkspaceId
+                && command.RunId == run.Id
+                && command.SeedUrl == "https://cliente.example/oferta"
+                && command.Offer == "Consulta inicial"),
             Arg.Any<CancellationToken>());
+        await _bus.Received(1).SendAsync(Arg.Any<GenerateSiteReportPdfCommand>(), Arg.Any<CancellationToken>());
         await _bus.DidNotReceive().SendAsync(Arg.Any<BuildSeoReportCommand>(), Arg.Any<CancellationToken>());
-        await _dossiers.DidNotReceive().GetCurrentByWorkspaceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Reuso de snapshot liquida SiteCrawls zero.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_QuandoGeoReusaSnapshot_NaoDeveLiquidarCrawl()
+    {
+        var run = Running(AgentKind.Geo);
+        SeedDossier(run.WorkspaceId);
+        SeedWorkspace(run.WorkspaceId, "Clinica");
+        var report = CrawledGeoReport(run.WorkspaceId, run.Id);
+        _bus.SendAsync(Arg.Any<BuildGeoReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result<BuildGeoReportResult>.Success(new BuildGeoReportResult(report, CrawlPerformed: false)));
+        _bus.SendAsync(Arg.Any<GenerateSiteReportPdfCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+        var executor = CreateExecutor();
+
+        var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
+
+        outcome.Payload.IsSuccess.Should().BeTrue();
+        outcome.Usage.SiteCrawls.Should().Be(0);
+        outcome.ProviderCalled.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Workspace sem dossiê na corrida Geo devolve Agents.DossierNotFound.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_QuandoGeoSemDossie_DeveRetornarDossierNotFound()
+    {
+        var run = Running(AgentKind.Geo);
+        _dossiers.GetCurrentByWorkspaceAsync(run.WorkspaceId, Arg.Any<CancellationToken>())
+            .Returns((ClientDossier?)null);
+        var executor = CreateExecutor();
+
+        var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
+
+        outcome.Payload.IsFailure.Should().BeTrue();
+        outcome.Payload.Error.Code.Should().Be(AgentsErrors.DossierNotFound.Code);
+        outcome.ProviderCalled.Should().BeFalse();
+        await _bus.DidNotReceive().SendAsync(Arg.Any<BuildGeoReportCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -152,8 +202,8 @@ public sealed class HostAgentRunExecutorTests
 
         outcome.Payload.IsSuccess.Should().BeTrue();
         outcome.Payload.Value.Should().Be(FakeAgentRunExecutor.MinimumPayloadJson);
-        await _bus.DidNotReceive().SendAsync(Arg.Any<RecordSiteReportCommand>(), Arg.Any<CancellationToken>());
         await _bus.DidNotReceive().SendAsync(Arg.Any<BuildSeoReportCommand>(), Arg.Any<CancellationToken>());
+        await _bus.DidNotReceive().SendAsync(Arg.Any<BuildGeoReportCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -245,6 +295,24 @@ public sealed class HostAgentRunExecutorTests
     }
 
     /// <summary>
+    /// Compensate de Geo descarta o relatório da corrida.
+    /// </summary>
+    [Fact]
+    public async Task CompensateAsync_QuandoGeo_DeveDescartarRelatorio()
+    {
+        var run = Running(AgentKind.Geo);
+        _bus.SendAsync(Arg.Any<DiscardSiteReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+        var executor = CreateExecutor();
+
+        await executor.CompensateAsync(run, CancellationToken.None);
+
+        await _bus.Received(1).SendAsync(
+            Arg.Is<DiscardSiteReportCommand>(command => command.RunId == run.Id),
+            Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
     /// Compensate de Strategist não chama SiteIntelligence.
     /// </summary>
     [Fact]
@@ -296,6 +364,15 @@ public sealed class HostAgentRunExecutorTests
         SiteReport.Create(
             workspaceId,
             SiteReportKind.Seo,
+            runId,
+            pagesCrawled: 1,
+            crawlRan: true,
+            findings: []).Value;
+
+    private static SiteReport CrawledGeoReport(Guid workspaceId, Guid runId) =>
+        SiteReport.Create(
+            workspaceId,
+            SiteReportKind.Geo,
             runId,
             pagesCrawled: 1,
             crawlRan: true,

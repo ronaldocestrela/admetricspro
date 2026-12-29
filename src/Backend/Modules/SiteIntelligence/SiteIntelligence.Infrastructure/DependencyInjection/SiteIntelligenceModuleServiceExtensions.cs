@@ -1,6 +1,7 @@
 using System.Reflection;
 using BuildingBlocks.Application.DependencyInjection;
 using BuildingBlocks.Infrastructure.Persistence;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -11,10 +12,11 @@ using SiteIntelligence.Application.Reports;
 using SiteIntelligence.Application.Geo;
 using SiteIntelligence.Application.Seo;
 using SiteIntelligence.Infrastructure.Crawl;
+using SiteIntelligence.Infrastructure.Geo;
+using SiteIntelligence.Infrastructure.Persistence.Repositories;
 using SiteIntelligence.Infrastructure.Reports;
 using SiteIntelligence.Infrastructure.Seo;
 using SiteIntelligence.Infrastructure.Persistence;
-using SiteIntelligence.Infrastructure.Persistence.Repositories;
 
 namespace SiteIntelligence.Infrastructure.DependencyInjection;
 
@@ -43,9 +45,12 @@ public static class SiteIntelligenceModuleServiceExtensions
             sp.GetRequiredService<SiteIntelligenceDbContextFactory>());
         services.AddScoped<SiteIntelligenceDbContextAccessor>();
         services.AddScoped<ISiteReportRepository, SiteReportRepository>();
+        services.AddScoped<ISiteCrawlSnapshotRepository, SiteCrawlSnapshotRepository>();
         services.AddScoped<ISiteReportStore, SiteReportStore>();
+        services.AddScoped<ISiteCrawlSnapshotStore, ObjectStoreSiteCrawlSnapshotStore>();
         services.AddScoped<ISiteIntelligenceUnitOfWork, SiteIntelligenceUnitOfWork>();
         services.AddScoped<ISiteIntelligenceSchemaMigrator, SiteIntelligenceSchemaMigrator>();
+        services.TryAddSingleton(TimeProvider.System);
 
         services.Configure<SiteCrawlOptions>(configuration.GetSection(SiteCrawlOptions.SectionName));
         services.AddHttpClient<ISiteCrawler, HttpSiteCrawler>((sp, client) =>
@@ -82,6 +87,19 @@ public static class SiteIntelligenceModuleServiceExtensions
         services.AddSingleton<ISiteReportPdfGenerator, PeachPdfSiteReportPdfGenerator>();
 
         services.AddHttpClient<ISeoReportSummarizer, HttpSeoReportSummarizer>((sp, client) =>
+            {
+                var options = sp.GetRequiredService<IOptions<SiteAiOptions>>().Value;
+                if (!string.IsNullOrWhiteSpace(options.BaseUrl))
+                {
+                    client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
+                }
+
+                var timeoutSeconds = options.TimeoutSeconds > 0 ? options.TimeoutSeconds : 30;
+                client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+            })
+            .RemoveAllLoggers();
+
+        services.AddHttpClient<IGeoReportSummarizer, HttpGeoReportSummarizer>((sp, client) =>
             {
                 var options = sp.GetRequiredService<IOptions<SiteAiOptions>>().Value;
                 if (!string.IsNullOrWhiteSpace(options.BaseUrl))

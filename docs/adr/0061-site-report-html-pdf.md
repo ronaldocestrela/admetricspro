@@ -36,5 +36,5 @@ O gerador white-label de Analytics usa QuestPDF e um modelo próprio. QuestPDF n
 
 - PeachPDF cobre um subconjunto de CSS. O template usa HTML simples e estilo inline mínimo.
   - *Mitigação:* o conteúdo do PDF é o agregado já persistido, não o layout do site auditado.
-- Um PDF GEO reutiliza o mesmo pipeline na subfase 4.2; esta decisão não entrega a tela Blazor.
+- Um PDF GEO reutiliza o mesmo pipeline a partir da subfase 4.2 e omite a seção Velocidade; esta decisão não entrega a tela Blazor.
   - *Mitigação:* `pdfAvailable` e o `GET` autenticado já existem para a 3.4.

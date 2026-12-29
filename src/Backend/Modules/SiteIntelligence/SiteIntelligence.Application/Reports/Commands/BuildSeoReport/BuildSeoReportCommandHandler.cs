@@ -17,6 +17,7 @@ public sealed class BuildSeoReportCommandHandler : ICommandHandler<BuildSeoRepor
     private readonly ISeoFindingEvaluator _evaluator;
     private readonly ISiteReportStore _store;
     private readonly ISeoReportSummarizer _summarizer;
+    private readonly ISiteCrawlSnapshotStore _snapshots;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="BuildSeoReportCommandHandler"/>.
@@ -25,16 +26,19 @@ public sealed class BuildSeoReportCommandHandler : ICommandHandler<BuildSeoRepor
     /// <param name="evaluator">Avaliador das regras SEO e da velocidade opcional.</param>
     /// <param name="store">Store dos relatórios no schema siteintel.</param>
     /// <param name="summarizer">Porta da síntese opcional. Falha não derruba o relatório.</param>
+    /// <param name="snapshots">Store do snapshot para reuso GEO. Falha de put não derruba o relatório SEO.</param>
     public BuildSeoReportCommandHandler(
         ISiteCrawler crawler,
         ISeoFindingEvaluator evaluator,
         ISiteReportStore store,
-        ISeoReportSummarizer summarizer)
+        ISeoReportSummarizer summarizer,
+        ISiteCrawlSnapshotStore snapshots)
     {
         _crawler = crawler ?? throw new ArgumentNullException(nameof(crawler));
         _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _summarizer = summarizer ?? throw new ArgumentNullException(nameof(summarizer));
+        _snapshots = snapshots ?? throw new ArgumentNullException(nameof(snapshots));
     }
 
     /// <inheritdoc />
@@ -71,6 +75,13 @@ public sealed class BuildSeoReportCommandHandler : ICommandHandler<BuildSeoRepor
         {
             return Result<SiteReport>.Failure(SiteIntelligenceErrors.ReportInvalid);
         }
+
+        await _snapshots.SaveAsync(
+            request.WorkspaceId,
+            request.RunId,
+            SiteReportKind.Seo,
+            crawled.Value,
+            cancellationToken);
 
         var evaluated = await _evaluator.EvaluateAsync(
             crawled.Value,

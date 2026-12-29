@@ -196,7 +196,7 @@ public sealed class SeoRunSiteReportProposalTests
             var summarizer = Substitute.For<ISeoReportSummarizer>();
             summarizer.SummarizeAsync(Arg.Any<SeoReportSummaryRequest>(), Arg.Any<CancellationToken>())
                 .Returns(Result<SeoReportSynthesisDraft>.Failure(SiteIntelligenceErrors.SummaryUnavailable));
-            var build = new BuildSeoReportCommandHandler(crawler, evaluator, store, summarizer);
+            var build = new BuildSeoReportCommandHandler(crawler, evaluator, store, summarizer, new FakeSiteCrawlSnapshotStore());
 
             var dossiers = new InMemoryDossierBag();
             var bus = new DispatchingCommandBus(record, discard, build, generatePdf);

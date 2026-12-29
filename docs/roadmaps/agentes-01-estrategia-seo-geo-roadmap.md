@@ -162,6 +162,8 @@ Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligenc
 
 ### Subfase 4.2 — Relatório e proposta
 
+Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligence.md). Decisões: [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md) e [ADR 0062](../adr/0062-site-crawl-snapshot-object-storage.md).
+
 * **4.2.1 (TDD - Red / Green):** `BuildGeoReportCommand` reutiliza o snapshot de páginas do último crawl SEO do workspace se tiver menos de 24 horas. Sem snapshot, dispara o crawler. Síntese opcional pelo mesmo padrão da Fase 3, com porta `IGeoReportSummarizer`. Falha do modelo não derruba os achados.
 * **4.2.2 (TDD - Red / Green):** Gate `GeoProposalGate`, flag `agents.geo`, PDF no mesmo bucket, rotas `kind=Geo`.
 * **4.2.3 (Docs):** JSON de exemplo.
