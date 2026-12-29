@@ -1,5 +1,6 @@
 using Agents.Application.Abstractions;
 using Agents.Application.Runs;
+using Agents.Application.Strategy;
 using Agents.Domain;
 using Agents.Domain.Dossiers;
 using Agents.Domain.Runs;
@@ -7,6 +8,7 @@ using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
 using NSubstitute;
+using UnitTests.Backend.Agents.Application;
 using SiteIntelligence.Application.Reports.Commands.BuildGeoReport;
 using SiteIntelligence.Application.Reports.Commands.BuildSeoReport;
 using SiteIntelligence.Application.Reports.Commands.DiscardSiteReport;
@@ -27,6 +29,8 @@ public sealed class HostAgentRunExecutorTests
     private readonly ICommandBus _bus = Substitute.For<ICommandBus>();
     private readonly IClientDossierRepository _dossiers = Substitute.For<IClientDossierRepository>();
     private readonly FakeAgentRunExecutor _fallback = new();
+    private readonly IStrategyInputAssembler _assembler = Substitute.For<IStrategyInputAssembler>();
+    private readonly IDigitalStrategistAgent _strategist = Substitute.For<IDigitalStrategistAgent>();
 
     /// <summary>
     /// Corrida Seo lê o dossiê, envia BuildSeoReportCommand e liquida um crawl, sem tokens.
@@ -190,20 +194,107 @@ public sealed class HostAgentRunExecutorTests
     }
 
     /// <summary>
-    /// Strategist continua no agente falso e não chama SiteIntelligence.
+    /// Strategist não usa o agente falso: monta o pacote, chama o modelo e devolve o JSON do contrato.
     /// </summary>
     [Fact]
-    public async Task ExecuteAsync_QuandoStrategist_DeveDelegarAoFake()
+    public async Task ExecuteAsync_QuandoStrategist_NaoDeveDelegarAoFake()
     {
         var run = Running(AgentKind.Strategist);
+        SeedDossier(run.WorkspaceId);
+        SeedPackage(run.WorkspaceId);
+        _strategist.GenerateAsync(Arg.Any<StrategyInputPackage>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Result<DigitalStrategistDraft>.Success(new DigitalStrategistDraft(DigitalStrategyDocumentTests.ValidJson(), 1800)));
         var executor = CreateExecutor();
 
         var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
 
         outcome.Payload.IsSuccess.Should().BeTrue();
-        outcome.Payload.Value.Should().Be(FakeAgentRunExecutor.MinimumPayloadJson);
+        outcome.Payload.Value.Should().Contain("agents.strategy.v1");
+        outcome.Payload.Value.Should().NotBe(FakeAgentRunExecutor.MinimumPayloadJson);
+        outcome.ProviderCalled.Should().BeTrue();
+        outcome.Usage.LanguageTokens.Should().Be(1800);
+        await _strategist.Received(1).GenerateAsync(Arg.Any<StrategyInputPackage>(), null, Arg.Any<CancellationToken>());
         await _bus.DidNotReceive().SendAsync(Arg.Any<BuildSeoReportCommand>(), Arg.Any<CancellationToken>());
-        await _bus.DidNotReceive().SendAsync(Arg.Any<BuildGeoReportCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Strategist sem dossiê devolve Agents.DossierNotFound e não chama o modelo.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_QuandoStrategistSemDossie_DeveRetornarDossierNotFound()
+    {
+        var run = Running(AgentKind.Strategist);
+        _assembler.AssembleAsync(run.WorkspaceId, Arg.Any<CancellationToken>())
+            .Returns(Result<StrategyInputPackage>.Failure(AgentsErrors.DossierNotFound));
+        var executor = CreateExecutor();
+
+        var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
+
+        outcome.Payload.IsFailure.Should().BeTrue();
+        outcome.Payload.Error.Code.Should().Be(AgentsErrors.DossierNotFound.Code);
+        outcome.ProviderCalled.Should().BeFalse();
+        await _strategist.DidNotReceive().GenerateAsync(Arg.Any<StrategyInputPackage>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Gate ok na primeira resposta não pede correção.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_QuandoStrategistGateOk_NaoDeveCorrigir()
+    {
+        var run = Running(AgentKind.Strategist);
+        SeedPackage(run.WorkspaceId);
+        _strategist.GenerateAsync(Arg.Any<StrategyInputPackage>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Result<DigitalStrategistDraft>.Success(new DigitalStrategistDraft(DigitalStrategyDocumentTests.ValidJson(), 900)));
+        var executor = CreateExecutor();
+
+        var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
+
+        outcome.Payload.IsSuccess.Should().BeTrue();
+        await _strategist.Received(1).GenerateAsync(Arg.Any<StrategyInputPackage>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Primeira falha de gate pede uma correção; a segunda resposta válida segue.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_QuandoStrategistPrimeiraFalha_DeveCorrigirUmaVez()
+    {
+        var run = Running(AgentKind.Strategist);
+        SeedPackage(run.WorkspaceId);
+        var invalid = DigitalStrategyDocumentTests.ValidJson().Replace("\"paidSharePercent\": 100", "\"paidSharePercent\": 40");
+        _strategist.GenerateAsync(Arg.Any<StrategyInputPackage>(), null, Arg.Any<CancellationToken>())
+            .Returns(Result<DigitalStrategistDraft>.Success(new DigitalStrategistDraft(invalid, 700)));
+        _strategist.GenerateAsync(Arg.Any<StrategyInputPackage>(), Arg.Is<string?>(hint => hint != null), Arg.Any<CancellationToken>())
+            .Returns(Result<DigitalStrategistDraft>.Success(new DigitalStrategistDraft(DigitalStrategyDocumentTests.ValidJson(), 800)));
+        var executor = CreateExecutor();
+
+        var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
+
+        outcome.Payload.IsSuccess.Should().BeTrue();
+        outcome.Usage.LanguageTokens.Should().Be(1500);
+        await _strategist.Received(2).GenerateAsync(Arg.Any<StrategyInputPackage>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Segunda falha de gate devolve Agents.ProposalInvalid e não deixa proposta vigente.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_QuandoStrategistDuasFalhas_DeveRetornarProposalInvalid()
+    {
+        var run = Running(AgentKind.Strategist);
+        SeedPackage(run.WorkspaceId);
+        var invalid = DigitalStrategyDocumentTests.ValidJson().Replace("\"paidSharePercent\": 100", "\"paidSharePercent\": 40");
+        _strategist.GenerateAsync(Arg.Any<StrategyInputPackage>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Result<DigitalStrategistDraft>.Success(new DigitalStrategistDraft(invalid, 500)));
+        var executor = CreateExecutor();
+
+        var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
+
+        outcome.Payload.IsFailure.Should().BeTrue();
+        outcome.Payload.Error.Code.Should().Be(AgentsErrors.ProposalInvalid.Code);
+        outcome.ProviderCalled.Should().BeTrue();
+        await _strategist.Received(2).GenerateAsync(Arg.Any<StrategyInputPackage>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -326,7 +417,37 @@ public sealed class HostAgentRunExecutorTests
         await _bus.DidNotReceive().SendAsync(Arg.Any<DiscardSiteReportCommand>(), Arg.Any<CancellationToken>());
     }
 
-    private HostAgentRunExecutor CreateExecutor() => new(_bus, _fallback, _dossiers);
+    private HostAgentRunExecutor CreateExecutor() => new(_bus, _fallback, _dossiers, _assembler, _strategist);
+
+    private void SeedPackage(Guid workspaceId)
+    {
+        var package = new StrategyInputPackage(
+            new StrategyDossierSlice(
+                Guid.NewGuid(),
+                workspaceId,
+                1,
+                "https://cliente.example/oferta",
+                "Consultoria de tráfego pago",
+                "Agências de médio porte no Brasil",
+                5000m,
+                [AcquisitionChannel.OrganicInstagram, AcquisitionChannel.MetaAds],
+                "Brasil",
+                "São Paulo",
+                ["garantido"],
+                [],
+                []),
+            BrandVoice: null,
+            Seo: null,
+            Geo: null,
+            new StrategyConnectionsSlice(true, true, ["MetaAds"]),
+            DateTime.UtcNow.AddDays(-28),
+            DateTime.UtcNow,
+            new StrategyPaidMetricsSlice([], null, null, null, null),
+            SocialMetrics: null,
+            ["brandVoice", "seoReport", "geoReport", "socialMetrics"]);
+        _assembler.AssembleAsync(workspaceId, Arg.Any<CancellationToken>())
+            .Returns(Result<StrategyInputPackage>.Success(package));
+    }
 
     private void SeedDossier(Guid workspaceId)
     {

@@ -143,6 +143,7 @@ builder.Services.AddScoped<WebApi.ProposalAudit.IAgentsProposalDecisionAudit, We
 builder.Services.RemoveAll<Agents.Application.Abstractions.IAgentsFeaturePolicy>();
 builder.Services.AddScoped<Agents.Application.Abstractions.IAgentsFeaturePolicy, WebApi.AgentsFlags.AgentsFeatureFlagPolicy>();
 builder.Services.AddScoped<Agents.Application.Runs.FakeAgentRunExecutor>();
+builder.Services.AddScoped<Agents.Application.Strategy.IStrategyInputAssembler, WebApi.AgentsRuns.StrategyInputAssembler>();
 builder.Services.RemoveAll<Agents.Application.Abstractions.IAgentRunExecutor>();
 builder.Services.AddScoped<Agents.Application.Abstractions.IAgentRunExecutor, WebApi.AgentsRuns.HostAgentRunExecutor>();
 builder.Services.RemoveAll<Agents.Application.Abstractions.IProposalGateRegistry>();
@@ -152,12 +153,14 @@ builder.Services.AddScoped<Agents.Application.Abstractions.IProposalGateRegistry
     var generic = new Agents.Application.Proposals.NonEmptyJsonProposalGate();
     var seo = new WebApi.AgentsRuns.SeoProposalGate(reports);
     var geo = new WebApi.AgentsRuns.GeoProposalGate(reports);
+    var strategy = new Agents.Application.Strategy.StrategyProposalGate();
     var gates = Enum.GetValues<Agents.Domain.Runs.AgentKind>().ToDictionary(
         kind => kind,
         kind => kind switch
         {
             Agents.Domain.Runs.AgentKind.Seo => (Agents.Application.Abstractions.IProposalGate)seo,
             Agents.Domain.Runs.AgentKind.Geo => geo,
+            Agents.Domain.Runs.AgentKind.Strategist => strategy,
             _ => generic,
         });
     return new Agents.Application.Proposals.ProposalGateRegistry(gates);

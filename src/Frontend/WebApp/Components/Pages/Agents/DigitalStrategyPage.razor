@@ -1,0 +1,528 @@
+@page "/agents/strategy"
+@page "/workspaces/{WorkspaceId:guid}/agents/strategy"
+@layout WebApp.Components.Layout.TenantMainLayout
+@using System.Text.Json
+@using global::Agents.Application.Dossiers.DTOs
+@using global::Agents.Application.Proposals.DTOs
+@using global::Agents.Application.Runs.DTOs
+@using global::Agents.Domain
+@using global::Agents.Domain.Runs
+@using BuildingBlocks.Domain.Primitives
+@using WebApp.Services.Agents
+@using WebApp.State
+@inject IAgentsClient AgentsClient
+@inject IWorkspaceContextStateProvider WorkspaceContextStateProvider
+@implements IDisposable
+
+<PageTitle>Estratégia digital</PageTitle>
+
+<div class="digital-strategy-page" data-testid="digital-strategy-page">
+    <header class="mb-4">
+        <h1 class="h3">Estratégia digital</h1>
+        <p class="text-muted mb-0">Proposta de aquisição de leads em 30/60/90. Aprovar não publica, não gera mídia e não cria campanha.</p>
+    </header>
+
+    @if (_activeWorkspaceId == Guid.Empty)
+    {
+        <div class="alert alert-info" data-testid="digital-strategy-select-workspace">
+            Selecione um cliente ativo na barra lateral para abrir a estratégia.
+        </div>
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="alert alert-danger" data-testid="digital-strategy-error">@_error</div>
+        }
+
+        @if (_isLoading)
+        {
+            <p class="text-muted" data-testid="digital-strategy-loading">Carregando estratégia…</p>
+        }
+        else
+        {
+            <section class="mb-4" data-testid="digital-strategy-dossier">
+                <h2 class="h5">Dossiê</h2>
+                @if (_dossierMissing)
+                {
+                    <div class="alert alert-warning" data-testid="digital-strategy-dossier-missing">
+                        Não há dossiê vigente neste workspace.
+                        <a data-testid="digital-strategy-dossier-link" href="@DossierHref">Abrir o formulário do dossiê</a>
+                    </div>
+                }
+                else if (_dossier is not null)
+                {
+                    <p class="mb-1"><strong>@_dossier.Offer</strong> · versão @_dossier.Version</p>
+                    <p class="text-muted mb-1">@_dossier.Icp</p>
+                    <p class="mb-0">@_dossier.Market.Country@CitySuffix</p>
+                }
+            </section>
+
+            <section class="mb-4">
+                <button type="button"
+                        class="btn btn-primary"
+                        data-testid="digital-strategy-generate"
+                        disabled="@(_dossierMissing || _isBusy || _runActive)"
+                        @onclick="GenerateAsync">
+                    Gerar estratégia
+                </button>
+            </section>
+
+            @if (_activeRun is not null)
+            {
+                <section class="mb-4" data-testid="digital-strategy-run">
+                    <AgentRunStatusPanel RunId="_activeRun.RunId"
+                                         WorkspaceId="_activeWorkspaceId"
+                                         InitialSnapshot="_activeRun"
+                                         OnTerminal="HandleRunTerminalAsync" />
+                </section>
+            }
+
+            @if (_document is not null)
+            {
+                <section class="mb-4">
+                    <h2 class="h5">Posicionamento</h2>
+                    <p data-testid="digital-strategy-positioning">@_document.Positioning</p>
+                </section>
+
+                <section class="mb-4" data-testid="digital-strategy-mix">
+                    <h2 class="h5">Mix de canais</h2>
+                    <ul class="list-group">
+                        @foreach (var channel in _document.ChannelMix)
+                        {
+                            <li class="list-group-item">
+                                @channel.Channel · @channel.Role · @(channel.Connected ? "conectado" : "desconectado")
+                                @if (channel.PaidSharePercent is decimal share)
+                                {
+                                    <span> · @share%</span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                </section>
+
+                <section class="mb-4" data-testid="digital-strategy-gaps">
+                    <h2 class="h5">Lacunas</h2>
+                    @if (_document.Gaps.Count == 0)
+                    {
+                        <p class="text-muted mb-0">Nenhuma lacuna declarada.</p>
+                    }
+                    else
+                    {
+                        <ul>
+                            @foreach (var gap in _document.Gaps)
+                            {
+                                <li>@gap</li>
+                            }
+                        </ul>
+                    }
+                </section>
+
+                <section class="mb-4" data-testid="digital-strategy-plan">
+                    <h2 class="h5">Plano 30/60/90</h2>
+                    <h3 class="h6">30 dias</h3>
+                    <ul>
+                        @foreach (var item in _document.PlanD30)
+                        {
+                            <li>@item</li>
+                        }
+                    </ul>
+                    <h3 class="h6">60 dias</h3>
+                    <ul>
+                        @foreach (var item in _document.PlanD60)
+                        {
+                            <li>@item</li>
+                        }
+                    </ul>
+                    <h3 class="h6">90 dias</h3>
+                    <ul>
+                        @foreach (var item in _document.PlanD90)
+                        {
+                            <li>@item</li>
+                        }
+                    </ul>
+                </section>
+            }
+
+            @if (_pending is not null)
+            {
+                <section class="mb-4" data-testid="digital-strategy-pending">
+                    <h2 class="h5">Decisão</h2>
+                    <div class="mb-2">
+                        <label class="form-label" for="digital-strategy-reject-comment">Comentário</label>
+                        <input id="digital-strategy-reject-comment"
+                               class="form-control"
+                               data-testid="digital-strategy-reject-comment"
+                               @bind="_decisionComment" />
+                    </div>
+                    <button type="button"
+                            class="btn btn-success me-2"
+                            data-testid="digital-strategy-approve"
+                            disabled="@_isBusy"
+                            @onclick="ApproveAsync">
+                        Aprovar
+                    </button>
+                    <button type="button"
+                            class="btn btn-outline-danger"
+                            data-testid="digital-strategy-reject"
+                            disabled="@_isBusy"
+                            @onclick="RejectAsync">
+                        Recusar
+                    </button>
+                </section>
+            }
+        }
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Workspace vindo da rota <c>/workspaces/{workspaceId}/agents/strategy</c>.
+    /// </summary>
+    [Parameter]
+    public Guid WorkspaceId { get; set; }
+
+    private Guid _activeWorkspaceId;
+    private bool _isLoading;
+    private bool _isBusy;
+    private bool _runActive;
+    private bool _dossierMissing;
+    private string? _error;
+    private string? _decisionComment;
+    private ClientDossierDto? _dossier;
+    private AgentRunDto? _activeRun;
+    private PendingAgentProposalDto? _pending;
+    private StrategyView? _document;
+
+    private string DossierHref => $"/workspaces/{_activeWorkspaceId}/agents/dossier";
+
+    private string CitySuffix =>
+        string.IsNullOrWhiteSpace(_dossier?.Market.City) ? string.Empty : $" · {_dossier.Market.City}";
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        WorkspaceContextStateProvider.OnWorkspaceChanged += HandleWorkspaceChanged;
+
+        if (WorkspaceId != Guid.Empty)
+        {
+            _activeWorkspaceId = WorkspaceId;
+            await WorkspaceContextStateProvider.SetActiveWorkspaceAsync(WorkspaceId, null);
+            await LoadAsync();
+            return;
+        }
+
+        if (WorkspaceContextStateProvider.CurrentWorkspaceId is Guid current && current != Guid.Empty)
+        {
+            _activeWorkspaceId = current;
+            await LoadAsync();
+        }
+    }
+
+    private async void HandleWorkspaceChanged()
+    {
+        var contextId = WorkspaceContextStateProvider.CurrentWorkspaceId;
+        if (contextId is not Guid workspaceId || workspaceId == Guid.Empty || workspaceId == _activeWorkspaceId)
+        {
+            return;
+        }
+
+        _activeWorkspaceId = workspaceId;
+        await InvokeAsync(async () =>
+        {
+            await LoadAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_activeWorkspaceId == Guid.Empty)
+        {
+            return;
+        }
+
+        _isLoading = true;
+        _error = null;
+        _dossierMissing = false;
+        _dossier = null;
+        _pending = null;
+        _document = null;
+
+        var dossier = await AgentsClient.GetClientDossierAsync(_activeWorkspaceId);
+        if (dossier.IsFailure)
+        {
+            if (dossier.Error.Code == AgentsErrors.DossierNotFound.Code)
+            {
+                _dossierMissing = true;
+            }
+            else
+            {
+                _error = FormatError(dossier.Error);
+            }
+        }
+        else
+        {
+            _dossier = dossier.Value;
+        }
+
+        var runs = await AgentsClient.ListAgentRunsAsync(_activeWorkspaceId);
+        if (runs.IsSuccess)
+        {
+            _activeRun = runs.Value.FirstOrDefault(run =>
+                run.AgentKind == AgentKind.Strategist
+                && run.Status is AgentRunStatus.Queued or AgentRunStatus.Running);
+            _runActive = _activeRun is not null;
+        }
+
+        await LoadProposalsAsync();
+        _isLoading = false;
+    }
+
+    private async Task LoadProposalsAsync()
+    {
+        var pending = await AgentsClient.ListPendingProposalsAsync(_activeWorkspaceId);
+        if (pending.IsFailure)
+        {
+            _error = FormatError(pending.Error);
+            _pending = null;
+        }
+        else
+        {
+            _pending = pending.Value.FirstOrDefault(proposal => proposal.AgentKind == AgentKind.Strategist);
+        }
+
+        if (_pending is not null)
+        {
+            _document = StrategyView.TryParse(_pending.PayloadJson);
+            return;
+        }
+
+        var current = await AgentsClient.GetCurrentApprovedProposalAsync(
+            _activeWorkspaceId,
+            AgentKind.Strategist);
+        if (current.IsSuccess)
+        {
+            _document = StrategyView.TryParse(current.Value.PayloadJson);
+        }
+    }
+
+    private async Task HandleRunTerminalAsync()
+    {
+        _runActive = false;
+        await LoadProposalsAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task GenerateAsync()
+    {
+        if (_dossierMissing || _dossier is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        var inputHash = $"strategy-v{_dossier.Version}";
+        var result = await AgentsClient.EnqueueAgentRunAsync(
+            _activeWorkspaceId,
+            AgentKind.Strategist,
+            inputHash);
+        _isBusy = false;
+
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        _activeRun = new AgentRunDto(
+            result.Value.RunId,
+            _activeWorkspaceId,
+            AgentKind.Strategist,
+            result.Value.Status,
+            result.Value.Attempt,
+            null,
+            null,
+            inputHash,
+            $"{_activeWorkspaceId:D}:Strategist:{inputHash}",
+            Guid.Empty,
+            DateTime.UtcNow,
+            null);
+        _runActive = result.Value.Status is AgentRunStatus.Queued or AgentRunStatus.Running;
+
+        if (result.Value.Status is AgentRunStatus.Succeeded or AgentRunStatus.Failed)
+        {
+            await HandleRunTerminalAsync();
+        }
+    }
+
+    private async Task ApproveAsync()
+    {
+        if (_pending is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        var result = await AgentsClient.ApproveProposalAsync(
+            _pending.ProposalId,
+            _activeWorkspaceId,
+            string.IsNullOrWhiteSpace(_decisionComment) ? null : _decisionComment);
+        _isBusy = false;
+
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        _decisionComment = null;
+        await LoadAsync();
+    }
+
+    private async Task RejectAsync()
+    {
+        if (_pending is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_decisionComment))
+        {
+            _error = "A recusa exige um comentário.";
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        var result = await AgentsClient.RejectProposalAsync(
+            _pending.ProposalId,
+            _activeWorkspaceId,
+            _decisionComment);
+        _isBusy = false;
+
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        _decisionComment = null;
+        await LoadAsync();
+    }
+
+    private static string FormatError(Error error) => $"{error.Code}: {error.Description}";
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        WorkspaceContextStateProvider.OnWorkspaceChanged -= HandleWorkspaceChanged;
+    }
+
+    private sealed record StrategyChannelView(string Channel, string Role, bool Connected, decimal? PaidSharePercent);
+
+    private sealed class StrategyView
+    {
+        public string Positioning { get; init; } = string.Empty;
+
+        public IReadOnlyList<StrategyChannelView> ChannelMix { get; init; } = [];
+
+        public IReadOnlyList<string> Gaps { get; init; } = [];
+
+        public IReadOnlyList<string> PlanD30 { get; init; } = [];
+
+        public IReadOnlyList<string> PlanD60 { get; init; } = [];
+
+        public IReadOnlyList<string> PlanD90 { get; init; } = [];
+
+        public static StrategyView? TryParse(string payloadJson)
+        {
+            if (string.IsNullOrWhiteSpace(payloadJson))
+            {
+                return null;
+            }
+
+            try
+            {
+                using var document = JsonDocument.Parse(payloadJson);
+                var root = document.RootElement;
+                return new StrategyView
+                {
+                    Positioning = ReadString(root, "positioning"),
+                    ChannelMix = ReadMix(root),
+                    Gaps = ReadStringArray(root, "gaps"),
+                    PlanD30 = ReadPlan(root, "d30"),
+                    PlanD60 = ReadPlan(root, "d60"),
+                    PlanD90 = ReadPlan(root, "d90"),
+                };
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        private static IReadOnlyList<StrategyChannelView> ReadMix(JsonElement root)
+        {
+            if (!root.TryGetProperty("channelMix", out var mix) || mix.ValueKind != JsonValueKind.Array)
+            {
+                return [];
+            }
+
+            var items = new List<StrategyChannelView>();
+            foreach (var item in mix.EnumerateArray())
+            {
+                decimal? share = null;
+                if (item.TryGetProperty("paidSharePercent", out var shareElement)
+                    && shareElement.ValueKind == JsonValueKind.Number
+                    && shareElement.TryGetDecimal(out var parsed))
+                {
+                    share = parsed;
+                }
+
+                items.Add(new StrategyChannelView(
+                    ReadString(item, "channel"),
+                    ReadString(item, "role"),
+                    item.TryGetProperty("connected", out var connected) && connected.ValueKind == JsonValueKind.True,
+                    share));
+            }
+
+            return items;
+        }
+
+        private static IReadOnlyList<string> ReadPlan(JsonElement root, string horizon)
+        {
+            if (!root.TryGetProperty("plan", out var plan) || plan.ValueKind != JsonValueKind.Object
+                || !plan.TryGetProperty(horizon, out var items) || items.ValueKind != JsonValueKind.Array)
+            {
+                return [];
+            }
+
+            return items.EnumerateArray()
+                .Select(item => ReadString(item, "action"))
+                .Where(action => !string.IsNullOrWhiteSpace(action))
+                .ToList();
+        }
+
+        private static IReadOnlyList<string> ReadStringArray(JsonElement root, string name)
+        {
+            if (!root.TryGetProperty(name, out var array) || array.ValueKind != JsonValueKind.Array)
+            {
+                return [];
+            }
+
+            return array.EnumerateArray()
+                .Where(item => item.ValueKind == JsonValueKind.String)
+                .Select(item => item.GetString() ?? string.Empty)
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .ToList();
+        }
+
+        private static string ReadString(JsonElement element, string name) =>
+            element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString() ?? string.Empty
+                : string.Empty;
+    }
+}

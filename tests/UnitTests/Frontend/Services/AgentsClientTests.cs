@@ -365,6 +365,39 @@ public sealed class AgentsClientTests
     }
 
     /// <summary>
+    /// GET lê a proposta aprovada vigente do kind informado.
+    /// </summary>
+    [Fact]
+    public async Task GetCurrentApprovedProposalAsync_ShouldDeserializeCurrentStrategy()
+    {
+        var workspaceId = Guid.NewGuid();
+        var dto = new CurrentApprovedProposalDto(
+            Guid.NewGuid(),
+            workspaceId,
+            AgentKind.Strategist,
+            Guid.NewGuid(),
+            1,
+            ProposalStatus.Approved,
+            """{"schema":"agents.strategy.v1"}""",
+            Guid.NewGuid(),
+            DateTime.UtcNow,
+            null);
+        var handler = new TestHttpMessageHandler((request, _) =>
+        {
+            request.Method.Should().Be(HttpMethod.Get);
+            request.RequestUri!.PathAndQuery.Should().Be(
+                $"/api/v1/agents/proposals/current?workspaceId={workspaceId}&agentKind=Strategist");
+            return Json(Result<CurrentApprovedProposalDto>.Success(dto));
+        });
+
+        var result = await CreateClient(handler).GetCurrentApprovedProposalAsync(workspaceId, AgentKind.Strategist);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AgentKind.Should().Be(AgentKind.Strategist);
+        result.Value.PayloadJson.Should().Contain("agents.strategy.v1");
+    }
+
+    /// <summary>
     /// GET lê os handoffs classificados, inclusive stale.
     /// </summary>
     [Fact]

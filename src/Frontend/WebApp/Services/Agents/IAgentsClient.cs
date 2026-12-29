@@ -86,6 +86,18 @@ public interface IAgentsClient
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Lê a proposta aprovada vigente do workspace e kind. Sem vigente: <c>Agents.ProposalNotFound</c>.
+    /// </summary>
+    /// <param name="workspaceId">Workspace dono da proposta.</param>
+    /// <param name="agentKind">Kind da vigente, em geral <see cref="AgentKind.Strategist"/>.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A vigente com o JSON do gate, ou falha semântica.</returns>
+    Task<Result<CurrentApprovedProposalDto>> GetCurrentApprovedProposalAsync(
+        Guid workspaceId,
+        AgentKind agentKind,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Lista os destinos de handoff elegíveis, bloqueados e stale.
     /// </summary>
     /// <param name="workspaceId">Workspace consultado.</param>

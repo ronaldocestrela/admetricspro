@@ -715,6 +715,42 @@ public sealed class AgentsArchitectureComplianceTests
     }
 
     /// <summary>
+    /// Roadmap 01 Fase 5: o builder do pacote de estratégia não referencia repositórios de Analytics, Social ou SiteIntelligence.
+    /// </summary>
+    [Fact]
+    public void StrategyDossierBuilder_MustNotDependOnForeignRepositories()
+    {
+        var assembly = AgentsComplianceAssemblyLoader.Load("Agents.Application");
+        var builder = assembly.GetTypes().FirstOrDefault(type => type.Name == "StrategyDossierBuilder");
+        builder.Should().NotBeNull("StrategyDossierBuilder deve existir em Agents.Application.");
+
+        var referenced = builder!.GetConstructors()
+            .SelectMany(ctor => ctor.GetParameters())
+            .Select(parameter => parameter.ParameterType.FullName ?? parameter.ParameterType.Name)
+            .Concat(builder.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)
+                .Select(field => field.FieldType.FullName ?? field.FieldType.Name))
+            .ToList();
+
+        referenced.Should().NotContain(name => name.Contains("Analytics.", StringComparison.Ordinal));
+        referenced.Should().NotContain(name => name.Contains("SocialPublishing.", StringComparison.Ordinal));
+        referenced.Should().NotContain(name => name.Contains("SiteIntelligence.", StringComparison.Ordinal));
+        referenced.Should().NotContain(name => name.Contains("Integrations.", StringComparison.Ordinal));
+        referenced.Should().NotContain(name => name.Contains("Repository", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Roadmap 01 Fase 5: Agents.Application não referencia SiteIntelligence.
+    /// </summary>
+    [Fact]
+    public void AgentsApplication_MustNotReferenceSiteIntelligence()
+    {
+        var assembly = AgentsComplianceAssemblyLoader.Load("Agents.Application");
+        assembly.GetReferencedAssemblies()
+            .Select(reference => reference.Name)
+            .Should().NotContain(name => name != null && name.StartsWith("SiteIntelligence.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Roadmap Agents Subfase 1.1: Contracts expõe apenas tipos de integração leves sobre BuildingBlocks.
     /// </summary>
     [Fact]
