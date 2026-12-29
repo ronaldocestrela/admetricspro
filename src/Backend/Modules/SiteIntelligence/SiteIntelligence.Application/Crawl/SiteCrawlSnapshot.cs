@@ -12,6 +12,7 @@ namespace SiteIntelligence.Application.Crawl;
 /// <param name="Findings">Achados de coleta: robots, HTTP e teto.</param>
 /// <param name="PagesCrawled">Quantidade de páginas HTML contabilizadas.</param>
 /// <param name="LimitReached">Verdadeiro quando o teto de páginas interrompeu a amostra.</param>
+/// <param name="LlmsTxt">Corpo de llms.txt quando baixado com sucesso. Nulo quando ausente, 404 ou bloqueado.</param>
 public sealed record SiteCrawlSnapshot(
     string SeedUrl,
     IReadOnlyList<SiteCrawledPage> Pages,
@@ -19,4 +20,5 @@ public sealed record SiteCrawlSnapshot(
     string? SitemapXml,
     IReadOnlyList<SiteFinding> Findings,
     int PagesCrawled,
-    bool LimitReached);
+    bool LimitReached,
+    string? LlmsTxt = null);

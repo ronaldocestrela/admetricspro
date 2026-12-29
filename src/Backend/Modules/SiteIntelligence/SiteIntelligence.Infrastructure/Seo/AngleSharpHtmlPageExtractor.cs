@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
@@ -12,6 +13,15 @@ public sealed class AngleSharpHtmlPageExtractor : IHtmlPageExtractor
 {
     private static readonly HtmlParser Parser = new();
     private static readonly Regex Whitespace = new(@"\s+", RegexOptions.Compiled);
+    private static readonly Regex PhonePattern = new(
+        @"(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2}\)?[\s.-]?)?\d{4,5}[\s.-]?\d{4}",
+        RegexOptions.Compiled);
+    private static readonly Regex VisibleDatePattern = new(
+        @"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b",
+        RegexOptions.Compiled);
+    private static readonly Regex BylinePattern = new(
+        @"\b(?:por|by)\s+[A-ZÁÉÍÓÚÂÊÔÃÕ][\p{L}'-]+(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕ][\p{L}'-]+)?",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     /// <inheritdoc />
     public ExtractedHtmlPage Extract(SiteCrawledPage page)
@@ -49,8 +59,22 @@ public sealed class AngleSharpHtmlPageExtractor : IHtmlPageExtractor
             .Select(node => node.TextContent?.Trim() ?? string.Empty)
             .Where(text => text.Length > 0)
             .ToList();
+        var authorName = ReadAuthorName(document, jsonLd);
+        var hasOrganization = JsonLdHasType(jsonLd, "Organization") || JsonLdHasType(jsonLd, "LocalBusiness");
+        var publishedDate = ReadPublishedDate(document, jsonLd);
+        var looksLikeArticle = DetectArticle(document, jsonLd, pageUri);
+        var phones = CollectPhones(document, jsonLd);
+        var addresses = CollectAddresses(document, jsonLd);
         var visibleText = ReadVisibleText(document);
         var hasFaq = DetectVisibleFaq(document, visibleText);
+        var visibleBlocks = CollectVisibleBlocks(document);
+        var hasByline = BylinePattern.IsMatch(visibleText);
+        var hasVisibleDate = !string.IsNullOrWhiteSpace(publishedDate) || VisibleDatePattern.IsMatch(visibleText);
+        if (string.IsNullOrWhiteSpace(publishedDate))
+        {
+            var dateMatch = VisibleDatePattern.Match(visibleText);
+            publishedDate = dateMatch.Success ? dateMatch.Value : null;
+        }
 
         return new ExtractedHtmlPage(
             page.Url,
@@ -66,7 +90,15 @@ public sealed class AngleSharpHtmlPageExtractor : IHtmlPageExtractor
             hrefs,
             jsonLd,
             visibleText,
-            hasFaq);
+            hasFaq,
+            authorName,
+            !string.IsNullOrWhiteSpace(authorName) || hasOrganization || hasByline,
+            publishedDate,
+            hasVisibleDate,
+            looksLikeArticle,
+            phones,
+            addresses,
+            visibleBlocks);
     }
 
     private static ExtractedHtmlPage Empty(SiteCrawledPage page) =>
@@ -84,7 +116,15 @@ public sealed class AngleSharpHtmlPageExtractor : IHtmlPageExtractor
             [],
             [],
             string.Empty,
-            false);
+            false,
+            null,
+            false,
+            null,
+            false,
+            false,
+            [],
+            [],
+            []);
 
     private static string? ReadMetaContent(IDocument document, string name)
     {
@@ -239,5 +279,310 @@ public sealed class AngleSharpHtmlPageExtractor : IHtmlPageExtractor
         }
 
         return Whitespace.Replace(value.Trim(), " ");
+    }
+
+    private static string? ReadAuthorName(IDocument document, IReadOnlyList<string> jsonLd)
+    {
+        var meta = NullIfBlank(ReadMetaContent(document, "author"));
+        if (meta is not null)
+        {
+            return meta;
+        }
+
+        foreach (var anchor in document.QuerySelectorAll("a[rel]"))
+        {
+            var rel = anchor.GetAttribute("rel") ?? string.Empty;
+            if (rel.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Any(token => token.Equals("author", StringComparison.OrdinalIgnoreCase)))
+            {
+                var text = NullIfBlank(anchor.TextContent);
+                if (text is not null)
+                {
+                    return text;
+                }
+            }
+        }
+
+        foreach (var node in EnumerateJsonLd(jsonLd))
+        {
+            if (!node.TryGetProperty("author", out var author))
+            {
+                continue;
+            }
+
+            var name = ReadJsonLdName(author);
+            if (name is not null)
+            {
+                return name;
+            }
+        }
+
+        var byline = document.QuerySelector("[class*='byline'], [id*='byline'], [rel='author']");
+        return NullIfBlank(byline?.TextContent);
+    }
+
+    private static string? ReadPublishedDate(IDocument document, IReadOnlyList<string> jsonLd)
+    {
+        foreach (var time in document.QuerySelectorAll("time[datetime]"))
+        {
+            var datetime = NullIfBlank(time.GetAttribute("datetime"));
+            if (datetime is not null)
+            {
+                return datetime;
+            }
+        }
+
+        foreach (var node in EnumerateJsonLd(jsonLd))
+        {
+            if (node.TryGetProperty("datePublished", out var published)
+                && published.ValueKind == JsonValueKind.String)
+            {
+                var value = NullIfBlank(published.GetString());
+                if (value is not null)
+                {
+                    return value;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool DetectArticle(IDocument document, IReadOnlyList<string> jsonLd, Uri pageUri)
+    {
+        if (document.QuerySelector("article") is not null)
+        {
+            return true;
+        }
+
+        if (JsonLdHasType(jsonLd, "Article")
+            || JsonLdHasType(jsonLd, "BlogPosting")
+            || JsonLdHasType(jsonLd, "NewsArticle"))
+        {
+            return true;
+        }
+
+        var path = pageUri.AbsolutePath;
+        return path.Contains("/blog", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("/artigo", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("/noticias", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static IReadOnlyList<string> CollectPhones(IDocument document, IReadOnlyList<string> jsonLd)
+    {
+        var phones = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var anchor in document.QuerySelectorAll("a[href]"))
+        {
+            var href = anchor.GetAttribute("href") ?? string.Empty;
+            if (href.StartsWith("tel:", StringComparison.OrdinalIgnoreCase))
+            {
+                AddPhone(phones, href[4..]);
+            }
+        }
+
+        foreach (var node in EnumerateJsonLd(jsonLd))
+        {
+            if (node.TryGetProperty("telephone", out var telephone)
+                && telephone.ValueKind == JsonValueKind.String)
+            {
+                AddPhone(phones, telephone.GetString());
+            }
+        }
+
+        var visible = document.Body?.TextContent ?? string.Empty;
+        foreach (Match match in PhonePattern.Matches(visible))
+        {
+            AddPhone(phones, match.Value);
+        }
+
+        return phones.ToList();
+    }
+
+    private static IReadOnlyList<string> CollectAddresses(IDocument document, IReadOnlyList<string> jsonLd)
+    {
+        var addresses = new List<string>();
+        foreach (var address in document.QuerySelectorAll("address"))
+        {
+            var text = NullIfBlank(address.TextContent);
+            if (text is not null)
+            {
+                addresses.Add(text);
+            }
+        }
+
+        foreach (var node in EnumerateJsonLd(jsonLd))
+        {
+            if (!node.TryGetProperty("address", out var address))
+            {
+                continue;
+            }
+
+            if (address.ValueKind == JsonValueKind.String)
+            {
+                var text = NullIfBlank(address.GetString());
+                if (text is not null)
+                {
+                    addresses.Add(text);
+                }
+            }
+            else if (address.ValueKind == JsonValueKind.Object
+                && address.TryGetProperty("streetAddress", out var street)
+                && street.ValueKind == JsonValueKind.String)
+            {
+                var text = NullIfBlank(street.GetString());
+                if (text is not null)
+                {
+                    addresses.Add(text);
+                }
+            }
+        }
+
+        return addresses.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static IReadOnlyList<string> CollectVisibleBlocks(IDocument document)
+    {
+        var blocks = new List<string>();
+        foreach (var element in document.QuerySelectorAll("p, li, blockquote, address, h1, h2, h3, td"))
+        {
+            var text = NullIfBlank(element.TextContent);
+            if (text is not null)
+            {
+                blocks.Add(text);
+            }
+        }
+
+        if (blocks.Count == 0)
+        {
+            var fallback = NullIfBlank(document.Body?.TextContent);
+            if (fallback is not null)
+            {
+                blocks.Add(fallback);
+            }
+        }
+
+        return blocks;
+    }
+
+    private static void AddPhone(HashSet<string> phones, string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return;
+        }
+
+        var digits = new string(raw.Where(char.IsDigit).ToArray());
+        if (digits.Length >= 8)
+        {
+            phones.Add(digits);
+        }
+    }
+
+    private static bool JsonLdHasType(IReadOnlyList<string> documents, string typeName) =>
+        EnumerateJsonLd(documents).Any(node => JsonLdTypeMatches(node, typeName));
+
+    private static string? ReadJsonLdName(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.String)
+        {
+            return NullIfBlank(element.GetString());
+        }
+
+        if (element.ValueKind == JsonValueKind.Object
+            && element.TryGetProperty("name", out var name)
+            && name.ValueKind == JsonValueKind.String)
+        {
+            return NullIfBlank(name.GetString());
+        }
+
+        if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in element.EnumerateArray())
+            {
+                var nested = ReadJsonLdName(item);
+                if (nested is not null)
+                {
+                    return nested;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<JsonElement> EnumerateJsonLd(IReadOnlyList<string> documents)
+    {
+        foreach (var document in documents)
+        {
+            JsonDocument parsed;
+            try
+            {
+                parsed = JsonDocument.Parse(document);
+            }
+            catch (JsonException)
+            {
+                continue;
+            }
+
+            using (parsed)
+            {
+                foreach (var node in WalkJsonLd(parsed.RootElement))
+                {
+                    yield return node.Clone();
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<JsonElement> WalkJsonLd(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in element.EnumerateArray())
+            {
+                foreach (var nested in WalkJsonLd(item))
+                {
+                    yield return nested;
+                }
+            }
+
+            yield break;
+        }
+
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            yield break;
+        }
+
+        yield return element;
+        if (element.TryGetProperty("@graph", out var graph))
+        {
+            foreach (var nested in WalkJsonLd(graph))
+            {
+                yield return nested;
+            }
+        }
+    }
+
+    private static bool JsonLdTypeMatches(JsonElement node, string typeName)
+    {
+        if (!node.TryGetProperty("@type", out var type))
+        {
+            return false;
+        }
+
+        if (type.ValueKind == JsonValueKind.String)
+        {
+            return string.Equals(type.GetString(), typeName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (type.ValueKind == JsonValueKind.Array)
+        {
+            return type.EnumerateArray().Any(item =>
+                item.ValueKind == JsonValueKind.String
+                && string.Equals(item.GetString(), typeName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return false;
     }
 }

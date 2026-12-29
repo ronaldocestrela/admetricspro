@@ -1,7 +1,7 @@
 namespace SiteIntelligence.Application.Crawl;
 
 /// <summary>
-/// Página HTML já extraída para as regras SEO. Não carrega o HTML bruto.
+/// Página HTML já extraída para as regras SEO e GEO. Não carrega o HTML bruto.
 /// </summary>
 /// <param name="Url">URL final da página.</param>
 /// <param name="StatusCode">Status HTTP coletado.</param>
@@ -17,6 +17,14 @@ namespace SiteIntelligence.Application.Crawl;
 /// <param name="JsonLdDocuments">Blocos JSON-LD, na ordem do documento.</param>
 /// <param name="VisibleText">Texto visível, sem script nem style, com espaços colapsados.</param>
 /// <param name="HasVisibleFaq">Verdadeiro quando há FAQ visível por texto ou bloco faq.</param>
+/// <param name="AuthorName">Nome do autor quando declarado, ou nulo.</param>
+/// <param name="HasIdentifiableAuthor">Verdadeiro quando há autor, byline ou organização identificável.</param>
+/// <param name="PublishedDate">Data de publicação observada, ou nulo.</param>
+/// <param name="HasVisibleDate">Verdadeiro quando há data visível ou datePublished.</param>
+/// <param name="LooksLikeArticle">Verdadeiro quando a página parece artigo.</param>
+/// <param name="Phones">Telefones observados, preferencialmente só dígitos.</param>
+/// <param name="Addresses">Endereços observados no texto ou no JSON-LD.</param>
+/// <param name="VisibleBlocks">Blocos de texto visível, na ordem do documento.</param>
 public sealed record ExtractedHtmlPage(
     string Url,
     int StatusCode,
@@ -31,4 +39,28 @@ public sealed record ExtractedHtmlPage(
     IReadOnlyList<string> InternalHrefs,
     IReadOnlyList<string> JsonLdDocuments,
     string VisibleText,
-    bool HasVisibleFaq);
+    bool HasVisibleFaq,
+    string? AuthorName = null,
+    bool HasIdentifiableAuthor = false,
+    string? PublishedDate = null,
+    bool HasVisibleDate = false,
+    bool LooksLikeArticle = false,
+    IReadOnlyList<string>? Phones = null,
+    IReadOnlyList<string>? Addresses = null,
+    IReadOnlyList<string>? VisibleBlocks = null)
+{
+    /// <summary>
+    /// Telefones observados. Lista vazia quando o extrator não informou.
+    /// </summary>
+    public IReadOnlyList<string> Phones { get; init; } = Phones ?? [];
+
+    /// <summary>
+    /// Endereços observados. Lista vazia quando o extrator não informou.
+    /// </summary>
+    public IReadOnlyList<string> Addresses { get; init; } = Addresses ?? [];
+
+    /// <summary>
+    /// Blocos de texto visível. Lista vazia quando o extrator não informou.
+    /// </summary>
+    public IReadOnlyList<string> VisibleBlocks { get; init; } = VisibleBlocks ?? [];
+}

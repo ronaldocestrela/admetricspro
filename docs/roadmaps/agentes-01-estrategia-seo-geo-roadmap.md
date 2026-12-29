@@ -151,6 +151,8 @@ Objetivo: em cima do mesmo crawl (reutilizado, não um segundo download se o rel
 
 ### Subfase 4.1 — Regras
 
+Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligence.md). Decisão: [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md).
+
 * **4.1.1 (TDD - Red / Green):** `llms.txt` na raiz. Ausente → `Geo.LlmsTxtMissing` severidade `Medium`. Presente e com nome de marca divergente do dossiê → `Geo.BrandInconsistent`.
 * **4.1.2 (TDD - Red / Green):** Política de crawlers de IA em `robots.txt` (`GPTBot`, `Google-Extended`, `PerplexityBot`, `ClaudeBot`). Cada um bloqueado vira achado `Info` com a recomendação de decidir conscientemente. O relatório não recomenda “liberar todos” como ação automática.
 * **4.1.3 (TDD - Red / Green):** Citabilidade da página de oferta: definição da oferta nos primeiros 500 caracteres visíveis, autor ou organização identificável, data visível em conteúdo que parece artigo, estatística sem fonte atribuída (heurística: número percentual sem menção de fonte no mesmo bloco). Cada uma tem código `Geo.*` e teste com HTML fixture.

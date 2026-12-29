@@ -87,6 +87,7 @@ public sealed class HttpSiteCrawlerIntegrationTests
             var (status, contentType, body) = path switch
             {
                 "/robots.txt" => (200, "text/plain", "User-agent: AdMetricsProSiteAudit\nDisallow:\n"),
+                "/llms.txt" => (404, "text/plain", string.Empty),
                 "/sitemap.xml" => (200, "application/xml",
                     """
                     <?xml version="1.0" encoding="UTF-8"?>

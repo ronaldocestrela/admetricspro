@@ -8,7 +8,7 @@ namespace SiteIntelligence.Application.Crawl;
 public interface ISiteCrawler
 {
     /// <summary>
-    /// Coleta a home, robots.txt, sitemap.xml e até o teto de URLs do mesmo host.
+    /// Coleta a home, robots.txt, sitemap.xml, llms.txt e até o teto de URLs do mesmo host.
     /// </summary>
     /// <param name="seedUrl">URL absoluta https da página inicial.</param>
     /// <param name="cancellationToken">Token de cancelamento.</param>

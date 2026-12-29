@@ -83,6 +83,11 @@ public sealed class SiteCrawlerTests
                 return Text(string.Empty, HttpStatusCode.NotFound);
             }
 
+            if (path == "/llms.txt")
+            {
+                return Text(string.Empty, HttpStatusCode.NotFound);
+            }
+
             if (path == "/sitemap.xml")
             {
                 var locs = string.Join(
@@ -426,6 +431,109 @@ public sealed class SiteCrawlerTests
         result.IsSuccess.Should().BeTrue();
         result.Value.PagesCrawled.Should().BeGreaterThanOrEqualTo(1);
         result.Value.Findings.Should().Contain(finding => finding.Code == SiteIntelligenceErrors.HttpError.Code);
+    }
+
+    /// <summary>
+    /// llms.txt com HTTP 2xx entra no snapshot e não conta como página HTML.
+    /// </summary>
+    [Fact]
+    public async Task CrawlAsync_QuandoLlmsTxt200_DeveGravarCorpoSemContarPagina()
+    {
+        var handler = new TestHttpMessageHandler((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/robots.txt")
+            {
+                return Text("User-agent: *\nDisallow:");
+            }
+
+            if (path == "/sitemap.xml")
+            {
+                return Text(string.Empty, HttpStatusCode.NotFound);
+            }
+
+            if (path == "/llms.txt")
+            {
+                return Text("# Clinica\n> Oferta local.");
+            }
+
+            return Html("<html><body>home</body></html>");
+        });
+
+        var result = await CreateCrawler(handler).CrawlAsync(Seed, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.LlmsTxt.Should().Contain("Clinica");
+        result.Value.PagesCrawled.Should().Be(1);
+        result.Value.Pages.Should().NotContain(page => page.Url.Contains("llms.txt", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// llms.txt 404 deixa o campo nulo e não vira Site.HttpError.
+    /// </summary>
+    [Fact]
+    public async Task CrawlAsync_QuandoLlmsTxt404_DeveDeixarNuloSemHttpError()
+    {
+        var handler = new TestHttpMessageHandler((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path is "/robots.txt" or "/sitemap.xml" or "/llms.txt")
+            {
+                return Text(string.Empty, HttpStatusCode.NotFound);
+            }
+
+            return Html("<html><body>home</body></html>");
+        });
+
+        var result = await CreateCrawler(handler).CrawlAsync(Seed, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.LlmsTxt.Should().BeNull();
+        result.Value.Findings.Should().NotContain(finding =>
+            finding.Code == SiteIntelligenceErrors.HttpError.Code
+            && finding.Url != null
+            && finding.Url.Contains("llms.txt", StringComparison.OrdinalIgnoreCase));
+        result.Value.PagesCrawled.Should().Be(1);
+    }
+
+    /// <summary>
+    /// robots.txt bloqueando /llms.txt impede o download do arquivo.
+    /// </summary>
+    [Fact]
+    public async Task CrawlAsync_QuandoRobotsBloqueiaLlmsTxt_NaoDeveBaixarArquivo()
+    {
+        var requested = new List<string>();
+        var handler = new TestHttpMessageHandler((request, _) =>
+        {
+            requested.Add(request.RequestUri!.AbsolutePath);
+            var path = request.RequestUri.AbsolutePath;
+            if (path == "/robots.txt")
+            {
+                return Text("""
+                    User-agent: AdMetricsProSiteAudit
+                    Disallow: /llms.txt
+                    """);
+            }
+
+            if (path is "/sitemap.xml")
+            {
+                return Text(string.Empty, HttpStatusCode.NotFound);
+            }
+
+            if (path == "/llms.txt")
+            {
+                return Text("# Nao deveria baixar");
+            }
+
+            return Html("<html><body>home</body></html>");
+        });
+
+        var result = await CreateCrawler(handler).CrawlAsync(Seed, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        requested.Should().NotContain("/llms.txt");
+        result.Value.LlmsTxt.Should().BeNull();
+        result.Value.PagesCrawled.Should().Be(1);
     }
 
     private static HttpSiteCrawler CreateCrawler(TestHttpMessageHandler handler, SiteCrawlOptions? options = null)

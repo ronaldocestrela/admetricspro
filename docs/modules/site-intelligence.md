@@ -6,7 +6,7 @@ O bounded context **SiteIntelligence** é o dono dos relatórios de SEO e de GEO
 
 Os agentes deste módulo produzem relatório e estratégia de correção. Eles não alteram o site, não publicam post e não criam campanha. A aprovação é da agência.
 
-A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. A subfase 2.2 entrega as regras determinísticas `Seo.*` e o avaliador sobre o snapshot. A subfase 2.3 fecha a coleta SEO: `BuildSeoReportCommand` crawleia, avalia e persiste o relatório com achados e seção de velocidade. A subfase 3.1 acrescenta a síntese opcional: o modelo redige sumário e plano de ação sobre os achados já calculados. Falha do modelo grava o relatório determinístico com o aviso `Site.SummaryUnavailable`. A subfase 3.2 troca o gate genérico da proposta `Seo` por `SeoProposalGate` e expõe a leitura HTTP do relatório. A subfase 3.3 gera o PDF a partir de template HTML do módulo, grava no bucket de relatórios e serve o arquivo só pela Web API autenticada. A subfase 3.4 mostra o relatório SEO no Blazor: achados por severidade, velocidade, aviso de síntese, geração da corrida e download do PDF pela API. A corrida `Geo` permanece no stub da 1.3 até a Fase 4.
+A subfase 1.1 abre os quatro projetos, a composição `AddSiteIntelligenceModule` e as fronteiras de referência. A subfase 1.2 introduz o agregado `SiteReport`, o achado `SiteFinding` e a persistência no schema `siteintel`. A subfase 1.3 liga a corrida `Seo`/`Geo` da plataforma ao relatório e à proposta: o host coordena os dois módulos, o relatório nasce sem crawl e o gate genérico ainda aceita o JSON com `reportId`. A subfase 2.1 entrega o cliente de crawl limitado. A subfase 2.2 entrega as regras determinísticas `Seo.*` e o avaliador sobre o snapshot. A subfase 2.3 fecha a coleta SEO: `BuildSeoReportCommand` crawleia, avalia e persiste o relatório com achados e seção de velocidade. A subfase 3.1 acrescenta a síntese opcional: o modelo redige sumário e plano de ação sobre os achados já calculados. Falha do modelo grava o relatório determinístico com o aviso `Site.SummaryUnavailable`. A subfase 3.2 troca o gate genérico da proposta `Seo` por `SeoProposalGate` e expõe a leitura HTTP do relatório. A subfase 3.3 gera o PDF a partir de template HTML do módulo, grava no bucket de relatórios e serve o arquivo só pela Web API autenticada. A subfase 3.4 mostra o relatório SEO no Blazor: achados por severidade, velocidade, aviso de síntese, geração da corrida e download do PDF pela API. A subfase 4.1 entrega as regras determinísticas `Geo.*` e o avaliador sobre o snapshot. A corrida `Geo` permanece no stub da 1.3 até a subfase 4.2. O relatório GEO diz o que fazer; não edita o site e não injeta `llms.txt`.
 
 Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md)):
 
@@ -16,7 +16,7 @@ Stack e limites (detalhados no [ADR 0057](../adr/0057-site-intelligence-seo-and-
 - `SiteIntelligence.Infrastructure` referencia `SiteIntelligence.Application` e `BuildingBlocks.Infrastructure`.
 - `WebApi` referencia Application e Infrastructure e chama `AddSiteIntelligenceModule` uma vez. `WebApp` referencia `SiteIntelligence.Contracts` para os DTOs da tela. `WebApp` e `BackofficeApp` não referenciam `SiteIntelligence.Infrastructure` nem `SiteIntelligence.Application`.
 
-`AddSiteIntelligenceModule` registra o pipeline in-process (`AddMessaging`) do assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteReportStore`, o `ISiteIntelligenceUnitOfWork`, o `ISiteIntelligenceSchemaMigrator`, o cliente HTTP `ISiteCrawler` (`HttpSiteCrawler`), o extrator `IHtmlPageExtractor` (`AngleSharpHtmlPageExtractor`), o avaliador `ISeoFindingEvaluator`, o cliente `IPageSpeedClient` (`HttpPageSpeedClient`, seção `PageSpeed`), o sintetizador `ISeoReportSummarizer` (`HttpSeoReportSummarizer`, seção `SiteAi`) e o gerador `ISiteReportPdfGenerator` (`PeachPdfSiteReportPdfGenerator`). `IReportPdfStore` entra por `AddObjectStorage`. Não registra hosted service. O host inclui o assembly de Application na descoberta Wolverine. O host aplica a migração `siteintel` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. `SiteIntelligence.*` não referencia `Agents.*`.
+`AddSiteIntelligenceModule` registra o pipeline in-process (`AddMessaging`) do assembly `SiteIntelligence.Application`, o `SiteIntelligenceDbContext`, o `ISiteReportRepository`, o `ISiteReportStore`, o `ISiteIntelligenceUnitOfWork`, o `ISiteIntelligenceSchemaMigrator`, o cliente HTTP `ISiteCrawler` (`HttpSiteCrawler`), o extrator `IHtmlPageExtractor` (`AngleSharpHtmlPageExtractor`), o avaliador `ISeoFindingEvaluator`, o avaliador `IGeoFindingEvaluator`, o cliente `IPageSpeedClient` (`HttpPageSpeedClient`, seção `PageSpeed`), o sintetizador `ISeoReportSummarizer` (`HttpSeoReportSummarizer`, seção `SiteAi`) e o gerador `ISiteReportPdfGenerator` (`PeachPdfSiteReportPdfGenerator`). `IReportPdfStore` entra por `AddObjectStorage`. Não registra hosted service. O host inclui o assembly de Application na descoberta Wolverine. O host aplica a migração `siteintel` no provisionamento e no startup, depois de `agents`. Master não referencia repositório de SiteIntelligence. `SiteIntelligence.*` não referencia `Agents.*`.
 
 ## 2. Catálogo de erros de negócio
 
@@ -209,7 +209,7 @@ O stub da 1.3 não chama crawl nem modelo: `providerCalled: false`, uso zero. A 
 
 `ISiteCrawler.CrawlAsync` recebe a URL semente e devolve `Result<SiteCrawlSnapshot>`. A porta fica em `SiteIntelligence.Application`. `HttpSiteCrawler` fica em Infrastructure e usa `HttpClient` tipado com redirect automático desligado. SiteIntelligence não lê o dossiê: o host passa a URI `https` na subfase 2.3.
 
-O coletor busca `/robots.txt`, a home, `/sitemap.xml` e no máximo 25 URLs do sitemap do mesmo host. Não segue `<a href>` do HTML, não autentica e não envia POST. Redirect só no mesmo host, até 5 saltos. `http` só entra como destino de redirect de semente `https`, ou como semente de loopback no teste de integração com `SiteCrawl:AllowLoopback=true`. `www` e apex são hosts distintos. User-agent de todo request: `AdMetricsProSiteAudit`. No máximo 2 requests simultâneos.
+O coletor busca `/robots.txt`, `/llms.txt`, a home, `/sitemap.xml` e no máximo 25 URLs do sitemap do mesmo host. `/llms.txt` não conta como página HTML. 404 ou corpo ausente deixa `LlmsTxt` nulo e não gera `Site.HttpError`. Se `robots.txt` proíbe `/llms.txt` para `AdMetricsProSiteAudit`, o arquivo não é baixado. Não segue `<a href>` do HTML, não autentica e não envia POST. Redirect só no mesmo host, até 5 saltos. `http` só entra como destino de redirect de semente `https`, ou como semente de loopback no teste de integração com `SiteCrawl:AllowLoopback=true`. `www` e apex são hosts distintos. User-agent de todo request: `AdMetricsProSiteAudit`. No máximo 2 requests simultâneos.
 
 `robots.txt` ausente ou 404 libera tudo. Grupo do user-agent prevalece sobre `*`. `Disallow` pula o HTML e gera `Site.RobotsDisallow`. `Content-Type` diferente de `text/html` e `application/xhtml+xml` é ignorado e não conta como página. Corpo acima do teto é truncado. Home 404 ou 500 ainda é resposta do host: snapshot com `Site.HttpError`. Home sem resposta: `Site.UrlUnreachable`.
 
@@ -239,6 +239,7 @@ Defaults em `SiteIntelligenceLimits` e sobrescrevíveis pela seção `SiteCrawl`
 | `Pages` | Páginas HTML: URL final, status, Content-Type, corpo truncado e `X-Robots-Tag` quando o header veio na resposta. |
 | `RobotsTxt` | Corpo de robots.txt quando HTTP 2xx. |
 | `SitemapXml` | Corpo de sitemap.xml quando HTTP 2xx. |
+| `LlmsTxt` | Corpo de llms.txt quando HTTP 2xx. Nulo quando ausente, 404 ou bloqueado. |
 | `Findings` | Achados de coleta (`Site.RobotsDisallow`, `Site.HttpError`, `Site.CrawlLimitExceeded`). |
 | `PagesCrawled` | Quantidade de páginas HTML contabilizadas. |
 | `LimitReached` | `true` quando o teto interrompeu a amostra. |
@@ -252,6 +253,7 @@ Exemplo de snapshot após crawl da home e de uma URL do sitemap:
   "limitReached": false,
   "robotsTxt": "User-agent: *\nDisallow:",
   "sitemapXml": "<urlset><url><loc>https://cliente.example/sobre</loc></url></urlset>",
+  "llmsTxt": "# Clinica Aurora\n> Consultoria.",
   "pages": [
     {
       "url": "https://cliente.example/",
@@ -354,6 +356,71 @@ Seção `PageSpeed`. Sem `PageSpeed:ApiKey`, `Speed.Status` é `NotMeasured` com
 ```
 
 A corrida `Seo` chama este avaliador a partir da 2.3, via `BuildSeoReportCommand`.
+
+## 7.5 Regras de achado GEO (Subfase 4.1)
+
+GEO aqui é Generative Engine Optimization. `IGeoFindingEvaluator.EvaluateAsync` recebe o snapshot (já com `LlmsTxt`) e um `GeoRuleContext`. Extrai cada página HTML com `IHtmlPageExtractor`, aplica as regras puras e devolve `Result<GeoEvaluationResult>` com os achados de coleta mais os achados `Geo.*`. FAQ visível sem schema reutiliza `Seo.FaqWithoutSchema`; o GEO não duplica esse código.
+
+A página de oferta é a URL semente. A marca de referência é `Workspace.Name`, o mesmo sinal de `Seo.OrganizationNameMismatch`. Sem nome de workspace, `Geo.BrandInconsistent` não dispara. O objetivo de geração de leads é o dossiê vigente com `Offer` preenchida: sem `Offer` no contexto, `Geo.FaqMissing` e `Geo.OfferDefinitionMissing` não disparam. SiteIntelligence continua sem ler Agents nem Tenants.
+
+O relatório recomenda correções. Não edita o HTML do cliente, não abre PR e não injeta `llms.txt`. A corrida `Geo` só chama este avaliador na subfase 4.2, via `BuildGeoReportCommand`. Nesta subfase o avaliador é exercitado por testes.
+
+### 7.5.1 Contexto e heurísticas
+
+| Campo / heurística | Padrão |
+| :--- | :--- |
+| `OfferPageUrl` | URL semente |
+| `WorkspaceName` | nulo |
+| `Offer` | nulo |
+| Recorte da oferta | primeiros 500 caracteres visíveis |
+| Tokens da oferta | palavras com 4+ letras, comparação sem acento |
+| Artigo | `<article>`, JSON-LD `Article`/`BlogPosting`/`NewsArticle`, ou caminho `/blog`, `/artigo`, `/noticias` |
+| Contato | caminho com `contato`, `contact`, `fale-conosco` ou `contact-us` |
+| Fonte de estatística | `fonte`, `source`, `segundo`, `IBGE` ou `pesquisa` no mesmo bloco |
+
+Marca no `llms.txt`: primeiro heading `#` ou primeira linha não vazia. Grafia da marca na home: `title`, primeiro `h1` e `name` do JSON-LD; dois valores são compatíveis quando iguais ou um contém o outro após normalizar caixa e acento. NAP só é comparado quando home e contato entraram na amostra.
+
+Crawler de IA bloqueado é `Info`. A recomendação pede decisão consciente sobre aquele bot. O texto não manda liberar todos.
+
+### 7.5.2 Catálogo `Geo.*`
+
+| Código | Severidade | Quando |
+| :--- | :--- | :--- |
+| `Geo.LlmsTxtMissing` | Medium | `LlmsTxt` nulo, 404 ou corpo vazio. |
+| `Geo.BrandInconsistent` | Medium | `llms.txt` presente e nome de marca diferente do workspace, quando o nome foi informado. |
+| `Geo.AiCrawlerBlocked` | Info | `robots.txt` bloqueia `GPTBot`, `Google-Extended`, `PerplexityBot` ou `ClaudeBot` em `/`. Um achado por bot. |
+| `Geo.OfferDefinitionMissing` | High | Menos da metade dos tokens significativos da `Offer` aparece nos primeiros 500 caracteres visíveis da página de oferta. |
+| `Geo.AuthorMissing` | Medium | Página de oferta sem autor, byline ou `Organization`/`LocalBusiness` identificável. |
+| `Geo.ArticleDateMissing` | Medium | Página com cara de artigo sem data visível nem `datePublished`. |
+| `Geo.UnsourcedStatistic` | Low | Percentual no bloco visível da oferta sem menção de fonte no mesmo bloco. |
+| `Geo.BrandSpellingDivergent` | Medium | Grafias incompatíveis da marca entre `title`, primeiro `h1` e JSON-LD, quando pelo menos dois valores existem. |
+| `Geo.NapInconsistent` | Medium | Home e contato na amostra com nome, telefone ou endereço divergentes. |
+| `Geo.FaqMissing` | Medium | Página de oferta sem FAQ visível e contexto com `Offer`. |
+
+FAQ visível sem `FAQPage` continua `Seo.FaqWithoutSchema` (`Medium`).
+
+### 7.5.3 JSON de exemplo
+
+```json
+{
+  "findings": [
+    {
+      "code": "Geo.LlmsTxtMissing",
+      "severity": "Medium",
+      "url": "https://cliente.example/",
+      "evidence": "O arquivo llms.txt não foi encontrado na raiz do site.",
+      "recommendation": "Publicar llms.txt na raiz descrevendo a marca e a oferta, sem alterar o restante do site por conta própria."
+    },
+    {
+      "code": "Geo.AiCrawlerBlocked",
+      "severity": "Info",
+      "url": "https://cliente.example/",
+      "evidence": "O robots.txt bloqueia o crawler de IA GPTBot na raiz.",
+      "recommendation": "Decidir conscientemente se este crawler de IA deve acessar o site."
+    }
+  ]
+}
+```
 
 ## 8. Comando do relatório SEO (Subfase 2.3)
 
@@ -668,6 +735,6 @@ A tela não replica a matriz de papéis. Os botões ficam visíveis; a API devol
 
 - Kind GEO na mesma página: subfase 4.3.
 - PDF GEO: a subfase 4.2 reutiliza o mesmo pipeline.
-- Coleta e relatório GEO: Fase 4. A corrida `Geo` continua no stub da 1.3. O gate `GeoProposalGate` entra na 4.2.
+- Relatório GEO aprovável, síntese, PDF e tela: subfases 4.2 e 4.3. A corrida `Geo` continua no stub da 1.3. O gate `GeoProposalGate` entra na 4.2. As regras `Geo.*` da 4.1 já existem.
 - Estrategista digital, vigência e handoff: fases 5 e 6, no módulo Agents.
 - Correção do HTML do cliente, injeção de `llms.txt`, crawl autenticado e raspagem de buscador.

@@ -8,6 +8,7 @@ using SiteIntelligence.Application.Abstractions;
 using SiteIntelligence.Application.Crawl;
 using SiteIntelligence.Application.Options;
 using SiteIntelligence.Application.Reports;
+using SiteIntelligence.Application.Geo;
 using SiteIntelligence.Application.Seo;
 using SiteIntelligence.Infrastructure.Crawl;
 using SiteIntelligence.Infrastructure.Reports;
@@ -25,7 +26,7 @@ public static class SiteIntelligenceModuleServiceExtensions
     private const int SiteCrawlOptionsDefaultTimeoutSeconds = 10;
 
     /// <summary>
-    /// Registra o pipeline in-process, a persistência do schema siteintel, o migrador, o crawl, o extrator HTML, o avaliador SEO, o PageSpeed e a síntese SiteAi.
+    /// Registra o pipeline in-process, a persistência do schema siteintel, o migrador, o crawl, o extrator HTML, os avaliadores SEO e GEO, o PageSpeed e a síntese SiteAi.
     /// </summary>
     /// <param name="services">Coleção de serviços da aplicação.</param>
     /// <param name="configuration">Configuração da aplicação, inclusive as seções <c>SiteCrawl</c>, <c>PageSpeed</c> e <c>SiteAi</c>.</param>
@@ -63,6 +64,7 @@ public static class SiteIntelligenceModuleServiceExtensions
 
         services.AddSingleton<IHtmlPageExtractor, AngleSharpHtmlPageExtractor>();
         services.AddScoped<ISeoFindingEvaluator, SeoFindingEvaluator>();
+        services.AddScoped<IGeoFindingEvaluator, GeoFindingEvaluator>();
         services.Configure<PageSpeedOptions>(configuration.GetSection(PageSpeedOptions.SectionName));
         services.AddHttpClient<IPageSpeedClient, HttpPageSpeedClient>(client =>
             {

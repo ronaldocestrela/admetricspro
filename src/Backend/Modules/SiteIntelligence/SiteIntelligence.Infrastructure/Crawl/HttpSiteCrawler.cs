@@ -50,11 +50,14 @@ public sealed class HttpSiteCrawler : ISiteCrawler
 
         var robotsUri = new Uri(seedUrl, "/robots.txt");
         var sitemapUri = new Uri(seedUrl, "/sitemap.xml");
+        var llmsUri = new Uri(seedUrl, "/llms.txt");
 
         var robotsFetch = await FetchAsync(robotsUri, seedUrl.Host, gate, cancellationToken, expectHome: false);
         var robotsTxt = robotsFetch.Succeeded && robotsFetch.StatusCode is >= 200 and < 300
             ? robotsFetch.Body
             : null;
+
+        var llmsTxt = await FetchLlmsTxtAsync(llmsUri, seedUrl.Host, robotsTxt, gate, cancellationToken);
 
         var homeFetch = await FetchFollowingRedirectsAsync(seedUrl, seedUrl.Host, gate, cancellationToken, expectHome: true);
         if (!homeFetch.Succeeded)
@@ -167,7 +170,8 @@ public sealed class HttpSiteCrawler : ISiteCrawler
             sitemapXml,
             findings,
             pages.Count,
-            limitReached);
+            limitReached,
+            llmsTxt);
 
         return Result<SiteCrawlSnapshot>.Success(snapshot);
     }
@@ -494,7 +498,32 @@ public sealed class HttpSiteCrawler : ISiteCrawler
     {
         var path = uri.AbsolutePath;
         return path.Equals("/robots.txt", StringComparison.OrdinalIgnoreCase)
-            || path.Equals("/sitemap.xml", StringComparison.OrdinalIgnoreCase);
+            || path.Equals("/sitemap.xml", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/llms.txt", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Baixa /llms.txt quando o robots.txt permite. 404 ou falha devolve nulo, sem achado HTTP.
+    /// </summary>
+    private async Task<string?> FetchLlmsTxtAsync(
+        Uri llmsUri,
+        string expectedHost,
+        string? robotsTxt,
+        SemaphoreSlim gate,
+        CancellationToken cancellationToken)
+    {
+        if (!RobotsTxtParser.IsAllowed(robotsTxt, _options.UserAgent, "/llms.txt"))
+        {
+            return null;
+        }
+
+        var fetch = await FetchAsync(llmsUri, expectedHost, gate, cancellationToken, expectHome: false);
+        if (!fetch.Succeeded || fetch.StatusCode is < 200 or >= 300)
+        {
+            return null;
+        }
+
+        return fetch.Body;
     }
 
     private static bool IsSameDocument(Uri left, Uri right) =>
