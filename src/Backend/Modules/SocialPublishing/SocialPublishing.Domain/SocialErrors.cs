@@ -20,6 +20,14 @@ public static class SocialErrors
         Error.Validation("Social.PlatformUnsupported", "A plataforma orgânica informada não é suportada.");
 
     /// <summary>
+    /// Erro quando o formato não é permitido na rede informada.
+    /// </summary>
+    public static Error FormatNotAllowedOnPlatform { get; } =
+        Error.Validation(
+            "Social.FormatNotAllowedOnPlatform",
+            "O formato informado não é permitido nesta rede orgânica.");
+
+    /// <summary>
     /// Erro quando a conexão foi revogada ou o token não pode ser rotacionado.
     /// </summary>
     public static Error TokenRevoked { get; } =
@@ -362,7 +370,7 @@ public static class SocialErrors
         Error.Failure("Social.PublishFailed", "Não foi possível publicar o conteúdo na rede.");
 
     /// <summary>
-    /// Erro quando o formato não é suportado por este adaptador de plataforma.
+    /// Erro quando o formato não é suportado para publicação automática nesta versão.
     /// </summary>
     public static Error PublishFormatUnsupported { get; } =
         Error.Validation("Social.PublishFormatUnsupported", "O formato de post não é suportado por este adaptador de publicação.");

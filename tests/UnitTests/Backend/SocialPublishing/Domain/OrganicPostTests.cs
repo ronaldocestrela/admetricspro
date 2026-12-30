@@ -158,10 +158,14 @@ public sealed class OrganicPostTests
     [InlineData(OrganicPostFormat.TikTokVideo)]
     public void Create_VideoVerticalSemMidiaOuProporcaoInvalida_DeveRetornarMediaAspectInvalid(OrganicPostFormat format)
     {
+        var platform = format == OrganicPostFormat.TikTokVideo
+            ? OrganicPlatform.TikTok
+            : OrganicPlatform.Instagram;
+
         var withoutMedia = OrganicPost.Create(
             Guid.NewGuid(),
             Guid.NewGuid(),
-            OrganicPlatform.Instagram,
+            platform,
             format,
             ContentPillar.Sale,
             "Hook",
@@ -174,7 +178,7 @@ public sealed class OrganicPostTests
         var wrongRatio = OrganicPost.Create(
             Guid.NewGuid(),
             Guid.NewGuid(),
-            OrganicPlatform.Instagram,
+            platform,
             format,
             ContentPillar.Sale,
             "Hook",
@@ -204,6 +208,264 @@ public sealed class OrganicPostTests
             [(1080, 1920, 0)]);
 
         result.IsSuccess.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Story aceita mídia 9:16 com a mesma tolerância já usada em Reel.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPostFormat.StoryVideo)]
+    public void Create_StoryComProporcao916_DeveTerSucesso(OrganicPostFormat format)
+    {
+        var result = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            format,
+            ContentPillar.Authority,
+            "Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            [(1080, 1920, 0)]);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Format.Should().Be(format);
+        result.Value.Media.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Story rejeita proporção diferente de 9:16.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.StoryImage, 1080, 1080)]
+    [InlineData(OrganicPostFormat.StoryImage, 1080, 1350)]
+    [InlineData(OrganicPostFormat.StoryVideo, 1080, 1080)]
+    [InlineData(OrganicPostFormat.StoryVideo, 1920, 1080)]
+    public void Create_StoryComProporcaoInvalida_DeveRetornarMediaAspectInvalid(
+        OrganicPostFormat format,
+        int width,
+        int height)
+    {
+        var result = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            format,
+            ContentPillar.Sale,
+            "Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            [(width, height, 0)]);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SocialErrors.MediaAspectInvalid.Code);
+    }
+
+    /// <summary>
+    /// Create de StoryVideo sem mídia segue o precedente de Reel.
+    /// </summary>
+    [Fact]
+    public void Create_StoryVideoSemMidia_DeveRetornarMediaAspectInvalid()
+    {
+        var result = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.StoryVideo,
+            ContentPillar.Sale,
+            "Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SocialErrors.MediaAspectInvalid.Code);
+    }
+
+    /// <summary>
+    /// Legenda de Story acima de 250 caracteres é recusada; 250 caracteres passam.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPostFormat.StoryVideo)]
+    public void Create_StoryComLegendaAcimaDoTeto_DeveRetornarCaptionTooLong(OrganicPostFormat format)
+    {
+        CaptionLimits.Story.Should().Be(250);
+        CaptionLimits.GetMaxLength(OrganicPlatform.Instagram, format).Should().Be(CaptionLimits.Story);
+
+        var overLimit = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            format,
+            ContentPillar.Connection,
+            new string('x', CaptionLimits.Story + 1),
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            [(1080, 1920, 0)]);
+
+        overLimit.IsFailure.Should().BeTrue();
+        overLimit.Error.Code.Should().Be(SocialErrors.CaptionTooLong.Code);
+
+        var atLimit = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            format,
+            ContentPillar.Connection,
+            new string('x', CaptionLimits.Story),
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            [(1080, 1920, 0)]);
+
+        atLimit.IsSuccess.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Feed continua aceitando legenda até o teto da rede, acima do teto de Story.
+    /// </summary>
+    [Fact]
+    public void Create_FeedImageComLegendaAcimaDoTetoDeStory_DeveTerSucesso()
+    {
+        var caption = new string('x', CaptionLimits.Story + 1);
+
+        var result = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedImage,
+            ContentPillar.Authority,
+            caption,
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone);
+
+        result.IsSuccess.Should().BeTrue();
+        CaptionLimits.GetMaxLength(OrganicPlatform.Instagram, OrganicPostFormat.FeedImage)
+            .Should().Be(CaptionLimits.Instagram);
+    }
+
+    /// <summary>
+    /// Rascunho editorial permite Story sem mídia, no mesmo precedente de Reel.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPostFormat.StoryVideo)]
+    public void CreateEditorialDraft_StorySemMidia_DeveIniciarEmDraftComMidiaVazia(OrganicPostFormat format)
+    {
+        var result = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            format,
+            ContentPillar.Sale,
+            "Gancho de Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(OrganicPostStatus.Draft);
+        result.Value.Format.Should().Be(format);
+        result.Value.Media.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Revisão de legenda de Story respeita o teto de 250 caracteres.
+    /// </summary>
+    [Fact]
+    public void ReviseCaption_StoryAcimaDoTeto_DeveRetornarCaptionTooLong()
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.StoryImage,
+            ContentPillar.Authority,
+            "Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone).Value;
+
+        post.ReviseCaption(new string('x', CaptionLimits.Story + 1))
+            .Error.Code.Should().Be(SocialErrors.CaptionTooLong.Code);
+        post.ReviseCaption(new string('x', CaptionLimits.Story)).IsSuccess.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Combinações ilegais de rede e formato falham na criação do post.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPlatform.TikTok, OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPlatform.TikTok, OrganicPostFormat.StoryVideo)]
+    [InlineData(OrganicPlatform.FacebookPage, OrganicPostFormat.Reel)]
+    [InlineData(OrganicPlatform.TikTok, OrganicPostFormat.Reel)]
+    [InlineData(OrganicPlatform.Instagram, OrganicPostFormat.TikTokVideo)]
+    [InlineData(OrganicPlatform.FacebookPage, OrganicPostFormat.TikTokVideo)]
+    [InlineData(OrganicPlatform.TikTok, OrganicPostFormat.FeedCarousel)]
+    public void Create_ComRedeEFormatoIncompativeis_DeveRetornarFormatNotAllowedOnPlatform(
+        OrganicPlatform platform,
+        OrganicPostFormat format)
+    {
+        var media = format is OrganicPostFormat.FeedCarousel
+            ? new List<(int, int, int)> { (1080, 1080, 0), (1080, 1080, 1) }
+            : [(1080, 1920, 0)];
+
+        var create = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            platform,
+            format,
+            ContentPillar.Authority,
+            "Legenda",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            media);
+
+        create.IsFailure.Should().BeTrue();
+        create.Error.Code.Should().Be(SocialErrors.FormatNotAllowedOnPlatform.Code);
+
+        var draft = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            platform,
+            format,
+            ContentPillar.Authority,
+            "Legenda",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone);
+
+        draft.IsFailure.Should().BeTrue();
+        draft.Error.Code.Should().Be(SocialErrors.FormatNotAllowedOnPlatform.Code);
+    }
+
+    /// <summary>
+    /// Combinações legais da matriz rede × formato são aceitas no rascunho editorial.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPlatform.Instagram, OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPlatform.FacebookPage, OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPlatform.Instagram, OrganicPostFormat.StoryVideo)]
+    [InlineData(OrganicPlatform.FacebookPage, OrganicPostFormat.StoryVideo)]
+    [InlineData(OrganicPlatform.Instagram, OrganicPostFormat.Reel)]
+    [InlineData(OrganicPlatform.TikTok, OrganicPostFormat.TikTokVideo)]
+    [InlineData(OrganicPlatform.Instagram, OrganicPostFormat.FeedCarousel)]
+    [InlineData(OrganicPlatform.FacebookPage, OrganicPostFormat.FeedCarousel)]
+    [InlineData(OrganicPlatform.TikTok, OrganicPostFormat.FeedImage)]
+    public void CreateEditorialDraft_ComRedeEFormatoCompativeis_DeveTerSucesso(
+        OrganicPlatform platform,
+        OrganicPostFormat format)
+    {
+        var result = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            platform,
+            format,
+            ContentPillar.Connection,
+            "Legenda",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Platform.Should().Be(platform);
+        result.Value.Format.Should().Be(format);
     }
 
     /// <summary>

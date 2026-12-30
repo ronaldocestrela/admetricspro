@@ -20,7 +20,7 @@ public static class CopyBriefBuilder
         ArgumentNullException.ThrowIfNull(slot);
 
         var formatInstruction = CopyFormatInstructions.Get(slot.Platform, slot.Format);
-        var maxCaption = CaptionLimits.GetMaxLength(slot.Platform);
+        var maxCaption = CaptionLimits.GetMaxLength(slot.Platform, slot.Format);
 
         return new CopyBrief(
             brandVoice.Persona,

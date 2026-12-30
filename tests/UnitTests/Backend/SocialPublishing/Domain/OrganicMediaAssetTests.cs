@@ -170,4 +170,95 @@ public sealed class OrganicMediaAssetTests
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be(SocialErrors.MediaMimeInvalid.Code);
     }
+
+    /// <summary>
+    /// StoryImage aceita JPEG/PNG em 9:16.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicMediaMimeTypes.Jpeg)]
+    [InlineData(OrganicMediaMimeTypes.Png)]
+    public void Register_StoryImage916_DeveTerSucesso(string mimeType)
+    {
+        var result = OrganicMediaAsset.Register(
+            WorkspaceId,
+            OrganicPostFormat.StoryImage,
+            mimeType,
+            durationMilliseconds: null,
+            width: 1080,
+            height: 1920,
+            ObjectKey);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AspectLabel.Should().Be(AspectRatioRules.Label916);
+    }
+
+    /// <summary>
+    /// StoryVideo aceita MP4 em 9:16.
+    /// </summary>
+    [Fact]
+    public void Register_StoryVideo916_DeveTerSucesso()
+    {
+        var result = OrganicMediaAsset.Register(
+            WorkspaceId,
+            OrganicPostFormat.StoryVideo,
+            OrganicMediaMimeTypes.Mp4,
+            durationMilliseconds: 8_000,
+            width: 1080,
+            height: 1920,
+            ObjectKey);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AspectLabel.Should().Be(AspectRatioRules.Label916);
+    }
+
+    /// <summary>
+    /// Story rejeita proporção fora de 9:16.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.StoryImage, OrganicMediaMimeTypes.Jpeg, null, 1080, 1080)]
+    [InlineData(OrganicPostFormat.StoryImage, OrganicMediaMimeTypes.Png, null, 1080, 1350)]
+    [InlineData(OrganicPostFormat.StoryVideo, OrganicMediaMimeTypes.Mp4, 10_000, 1920, 1080)]
+    public void Register_StoryForaDe916_DeveRetornarMediaAspectInvalid(
+        OrganicPostFormat format,
+        string mimeType,
+        int? durationMilliseconds,
+        int width,
+        int height)
+    {
+        var result = OrganicMediaAsset.Register(
+            WorkspaceId,
+            format,
+            mimeType,
+            durationMilliseconds,
+            width,
+            height,
+            ObjectKey);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SocialErrors.MediaAspectInvalid.Code);
+    }
+
+    /// <summary>
+    /// MIME cruzado entre Story estático e Story em vídeo é rejeitado.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.StoryImage, OrganicMediaMimeTypes.Mp4, 5_000)]
+    [InlineData(OrganicPostFormat.StoryVideo, OrganicMediaMimeTypes.Png, null)]
+    public void Register_StoryComMimeCruzado_DeveRetornarMediaMimeInvalid(
+        OrganicPostFormat format,
+        string mimeType,
+        int? durationMilliseconds)
+    {
+        var result = OrganicMediaAsset.Register(
+            WorkspaceId,
+            format,
+            mimeType,
+            durationMilliseconds,
+            1080,
+            1920,
+            ObjectKey);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SocialErrors.MediaMimeInvalid.Code);
+    }
 }

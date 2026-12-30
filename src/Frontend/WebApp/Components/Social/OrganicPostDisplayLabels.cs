@@ -32,6 +32,8 @@ public static class OrganicPostDisplayLabels
         OrganicPostFormat.FeedCarousel => "Carrossel no feed",
         OrganicPostFormat.Reel => "Reel",
         OrganicPostFormat.TikTokVideo => "Vídeo TikTok",
+        OrganicPostFormat.StoryImage => "Story em imagem",
+        OrganicPostFormat.StoryVideo => "Story em vídeo",
         _ => format.ToString(),
     };
 }

@@ -681,6 +681,45 @@ public sealed class SocialPublishingRepositoryTests(SqlServerFixture fixture)
         reloaded.Media[0].Height.Should().Be(1350);
     }
 
+    /// <summary>
+    /// Formatos Story persistem e recarregam pelo repositório.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPostFormat.StoryVideo)]
+    public async Task OrganicPostRepository_Should_RoundTripStoryFormats(OrganicPostFormat format)
+    {
+        var tenantId = Guid.NewGuid();
+        var workspaceId = Guid.NewGuid();
+        var connectionString = await PrepareMigratedDatabaseAsync();
+
+        var resolver = new FakeTenantConnectionResolver(new Dictionary<Guid, string> { [tenantId] = connectionString });
+        resolver.SetCurrentTenant(tenantId);
+
+        var accessor = new SocialPublishingDbContextAccessor(new SocialPublishingDbContextFactory(resolver));
+        var postRepository = new OrganicPostRepository(accessor);
+        var unitOfWork = new SocialPublishingUnitOfWork(accessor);
+
+        var post = OrganicPost.CreateEditorialDraft(
+            workspaceId,
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            format,
+            ContentPillar.Authority,
+            "Story persistido",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            "America/Sao_Paulo").Value;
+
+        await postRepository.AddAsync(post, CancellationToken.None);
+        await unitOfWork.CommitAsync(CancellationToken.None);
+
+        var loaded = await postRepository.GetByIdAsync(post.Id, CancellationToken.None);
+        loaded.Should().NotBeNull();
+        loaded!.Format.Should().Be(format);
+        loaded.Caption.Should().Be("Story persistido");
+        loaded.Platform.Should().Be(OrganicPlatform.Instagram);
+    }
+
     private async Task<string> PrepareMigratedDatabaseAsync()
     {
         var databaseName = $"Tenant_SocialRepo_{Guid.NewGuid():N}";

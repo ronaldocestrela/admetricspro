@@ -66,7 +66,7 @@ public sealed class GenerateSlotCopyCommandHandler : ICommandHandler<GenerateSlo
             brandVoice.HashtagLimit,
             generated.Value);
 
-        var accepted = CopyAcceptanceGate.Validate(brandVoice, request.Platform, sanitizedDraft);
+        var accepted = CopyAcceptanceGate.Validate(brandVoice, request.Platform, request.Format, sanitizedDraft);
         if (accepted.IsFailure)
         {
             return Result<GeneratedCopyDto>.Failure(accepted.Error);

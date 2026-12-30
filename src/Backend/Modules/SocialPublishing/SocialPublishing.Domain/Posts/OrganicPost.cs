@@ -146,7 +146,13 @@ public sealed class OrganicPost : AggregateRoot<Guid>
             return Result<OrganicPost>.Failure(SocialErrors.ConnectionRequired);
         }
 
-        var captionValidation = ValidateCaption(platform, caption);
+        var formatSupport = OrganicFormatSupport.Validate(platform, format);
+        if (formatSupport.IsFailure)
+        {
+            return Result<OrganicPost>.Failure(formatSupport.Error);
+        }
+
+        var captionValidation = ValidateCaption(platform, format, caption);
         if (captionValidation.IsFailure)
         {
             return Result<OrganicPost>.Failure(captionValidation.Error);
@@ -194,7 +200,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Cria um rascunho editorial sem exigir mídia (Reel, carrossel e TikTok podem nascer vazios até anexação na UI).
+    /// Cria um rascunho editorial sem exigir mídia (Reel, carrossel, TikTok e Story podem nascer vazios até anexação na UI).
     /// </summary>
     /// <param name="workspaceId">Identificador do workspace.</param>
     /// <param name="connectionId">Conexão orgânica. <see cref="Guid.Empty"/> deixa o rascunho sem conta até a publicação.</param>
@@ -220,7 +226,13 @@ public sealed class OrganicPost : AggregateRoot<Guid>
             return Result<OrganicPost>.Failure(SocialErrors.WorkspaceRequired);
         }
 
-        var captionValidation = ValidateCaption(platform, caption);
+        var formatSupport = OrganicFormatSupport.Validate(platform, format);
+        if (formatSupport.IsFailure)
+        {
+            return Result<OrganicPost>.Failure(formatSupport.Error);
+        }
+
+        var captionValidation = ValidateCaption(platform, format, caption);
         if (captionValidation.IsFailure)
         {
             return Result<OrganicPost>.Failure(captionValidation.Error);
@@ -279,7 +291,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
             return Result.Failure(SocialErrors.CaptionRequired);
         }
 
-        var captionValidation = ValidateCaption(Platform, trimmed);
+        var captionValidation = ValidateCaption(Platform, Format, trimmed);
         if (captionValidation.IsFailure)
         {
             return captionValidation;
@@ -526,9 +538,9 @@ public sealed class OrganicPost : AggregateRoot<Guid>
         return Result.Success();
     }
 
-    private static Result ValidateCaption(OrganicPlatform platform, string caption)
+    private static Result ValidateCaption(OrganicPlatform platform, OrganicPostFormat format, string caption)
     {
-        var max = CaptionLimits.GetMaxLength(platform);
+        var max = CaptionLimits.GetMaxLength(platform, format);
         if (caption.Length > max)
         {
             return Result.Failure(SocialErrors.CaptionTooLong);
@@ -568,6 +580,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
 
             case OrganicPostFormat.Reel:
             case OrganicPostFormat.TikTokVideo:
+            case OrganicPostFormat.StoryVideo:
                 if (count == 0)
                 {
                     return Result.Failure(SocialErrors.MediaAspectInvalid);
@@ -584,6 +597,19 @@ public sealed class OrganicPost : AggregateRoot<Guid>
 
                 return Result.Success();
 
+            case OrganicPostFormat.StoryImage:
+                if (count == 0)
+                {
+                    return Result.Success();
+                }
+
+                if (count != 1)
+                {
+                    return Result.Failure(SocialErrors.MediaAspectInvalid);
+                }
+
+                return ValidateVerticalAspect(mediaItems![0].Width, mediaItems[0].Height);
+
             default:
                 return Result.Success();
         }
@@ -598,6 +624,23 @@ public sealed class OrganicPost : AggregateRoot<Guid>
         }
 
         return AspectRatioRules.ValidateForFormat(OrganicPostFormat.FeedImage, classify.Value);
+    }
+
+    /// <summary>
+    /// Valida proporção vertical 9:16 com a tolerância de <see cref="AspectRatio"/>.
+    /// </summary>
+    /// <param name="width">Largura em pixels.</param>
+    /// <param name="height">Altura em pixels.</param>
+    /// <returns>Sucesso ou <see cref="SocialErrors.MediaAspectInvalid"/>.</returns>
+    private static Result ValidateVerticalAspect(int width, int height)
+    {
+        var aspect = AspectRatio.From(width, height);
+        if (aspect.IsFailure || !aspect.Value.IsVertical916())
+        {
+            return Result.Failure(SocialErrors.MediaAspectInvalid);
+        }
+
+        return Result.Success();
     }
 
     private static Result ValidateCarouselAspects(IReadOnlyList<(int Width, int Height, int SortOrder)> mediaItems)

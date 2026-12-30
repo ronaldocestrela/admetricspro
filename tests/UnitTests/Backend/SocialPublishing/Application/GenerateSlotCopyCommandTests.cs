@@ -121,6 +121,24 @@ public sealed class GenerateSlotCopyCommandTests
     }
 
     /// <summary>
+    /// Legenda de Story acima de 250 caracteres é recusada.
+    /// </summary>
+    [Fact]
+    public async Task Handle_StoryComLegendaAcimaDoTeto_RetornaCaptionTooLong()
+    {
+        _repository.Seed(CreateProfile());
+        var over = new string('a', CaptionLimits.Story + 1);
+        _generator.SetSuccess(over, ["tag"], [], []);
+
+        var command = DefaultCommand() with { Format = OrganicPostFormat.StoryImage };
+        var result = await CreateHandler().Handle(command, CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SocialErrors.CaptionTooLong.Code);
+        _generator.LastBrief!.MaxCaptionLength.Should().Be(CaptionLimits.Story);
+    }
+
+    /// <summary>
     /// Hashtags válidas em três grupos são aceitas.
     /// </summary>
     [Fact]

@@ -108,6 +108,39 @@ public sealed class SocialPostLifecycleEndpointTests : IClassFixture<WebApplicat
     }
 
     /// <summary>
+    /// Schedule de Story aprovado retorna 422 sem publicar.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPostFormat.StoryVideo)]
+    public async Task SchedulePost_StoryApproved_ShouldReturn422(OrganicPostFormat format)
+    {
+        var workspaceId = Guid.NewGuid();
+        var post = OrganicPost.CreateEditorialDraft(
+            workspaceId,
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            format,
+            global::SocialPublishing.Domain.Brand.ContentPillar.Authority,
+            "Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            "America/Sao_Paulo").Value;
+        post.SubmitForApproval().IsSuccess.Should().BeTrue();
+        post.Approve().IsSuccess.Should().BeTrue();
+        var client = CreateClient(workspaceId, post);
+
+        var response = await client.PostAsync(
+            $"/api/v1/social/posts/{post.Id}:schedule?workspaceId={workspaceId}",
+            null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        var envelope = DeserializePost(await response.Content.ReadAsStringAsync());
+        envelope!.IsSuccess.Should().BeFalse();
+        envelope.Error!.Code.Should().Be(SocialErrors.PublishFormatUnsupported.Code);
+        post.Status.Should().Be(OrganicPostStatus.Approved);
+    }
+
+    /// <summary>
     /// Approve ilegal retorna 409.
     /// </summary>
     [Fact]

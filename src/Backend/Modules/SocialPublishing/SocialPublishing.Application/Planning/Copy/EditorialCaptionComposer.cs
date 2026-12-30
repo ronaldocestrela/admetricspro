@@ -15,10 +15,15 @@ public static class EditorialCaptionComposer
     /// Concatena legenda e hashtags validadas, respeitando o teto da rede.
     /// </summary>
     /// <param name="platform">Rede de destino.</param>
+    /// <param name="format">Formato de publicação, usado no teto de legenda.</param>
     /// <param name="caption">Legenda validada pelo gate de aceitação.</param>
     /// <param name="hashtagGroups">Grupos de hashtags normalizados.</param>
     /// <returns>Texto final ou erro se exceder <see cref="CaptionLimits"/>.</returns>
-    public static Result<string> Compose(OrganicPlatform platform, string caption, GeneratedHashtagGroupsDto hashtagGroups)
+    public static Result<string> Compose(
+        OrganicPlatform platform,
+        OrganicPostFormat format,
+        string caption,
+        GeneratedHashtagGroupsDto hashtagGroups)
     {
         var trimmedCaption = caption.Trim();
         var tags = hashtagGroups.Brand
@@ -30,12 +35,12 @@ public static class EditorialCaptionComposer
 
         if (tags.Count == 0)
         {
-            return ValidateLength(platform, trimmedCaption);
+            return ValidateLength(platform, format, trimmedCaption);
         }
 
         var hashtagLine = string.Join(' ', tags);
         var composed = $"{trimmedCaption}{Environment.NewLine}{Environment.NewLine}{hashtagLine}";
-        return ValidateLength(platform, composed);
+        return ValidateLength(platform, format, composed);
     }
 
     private static string NormalizeTag(string tag)
@@ -44,9 +49,9 @@ public static class EditorialCaptionComposer
         return trimmed.StartsWith('#') ? trimmed : $"#{trimmed}";
     }
 
-    private static Result<string> ValidateLength(OrganicPlatform platform, string text)
+    private static Result<string> ValidateLength(OrganicPlatform platform, OrganicPostFormat format, string text)
     {
-        var max = CaptionLimits.GetMaxLength(platform);
+        var max = CaptionLimits.GetMaxLength(platform, format);
         if (text.Length > max)
         {
             return Result<string>.Failure(SocialErrors.CaptionTooLong);

@@ -6,17 +6,17 @@ namespace SocialPublishing.Domain.Posts;
 public static class OrganicMediaMimeTypes
 {
     /// <summary>
-    /// JPEG permitido para imagens de feed e carrossel.
+    /// JPEG permitido para imagens de feed, carrossel e Story estático.
     /// </summary>
     public const string Jpeg = "image/jpeg";
 
     /// <summary>
-    /// PNG permitido para imagens de feed e carrossel.
+    /// PNG permitido para imagens de feed, carrossel e Story estático.
     /// </summary>
     public const string Png = "image/png";
 
     /// <summary>
-    /// MP4 permitido para Reels e TikTok.
+    /// MP4 permitido para Reels, TikTok e Story em vídeo.
     /// </summary>
     public const string Mp4 = "video/mp4";
 

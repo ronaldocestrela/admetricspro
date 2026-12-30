@@ -284,6 +284,44 @@ public sealed class OrganicPublishAdapterTests
     }
 
     /// <summary>
+    /// Story nos adaptadores atuais retorna PublishFormatUnsupported sem HTTP.
+    /// </summary>
+    [Theory]
+    [InlineData("facebook", OrganicPostFormat.StoryImage)]
+    [InlineData("facebook", OrganicPostFormat.StoryVideo)]
+    [InlineData("instagram", OrganicPostFormat.StoryImage)]
+    [InlineData("instagram", OrganicPostFormat.StoryVideo)]
+    [InlineData("tiktok", OrganicPostFormat.StoryImage)]
+    [InlineData("tiktok", OrganicPostFormat.StoryVideo)]
+    public async Task Adapter_Story_RetornaFormatUnsupported_SemHttp(string platform, OrganicPostFormat format)
+    {
+        var callCount = 0;
+        var handler = new TestHttpMessageHandler((_, _) =>
+        {
+            callCount++;
+            return Json(HttpStatusCode.OK, """{"id":"x"}""");
+        });
+
+        var request = new OrganicPublishRequest(
+            TestAccessToken,
+            platform == "tiktok" ? "open-id-tt" : platform == "instagram" ? IgUserId : PageId,
+            format,
+            "Story",
+            [new OrganicPublishMediaItem("https://cdn.example/story.jpg", 0)]);
+
+        var result = platform switch
+        {
+            "facebook" => await CreateFacebookAdapter(handler).PublishAsync(request, CancellationToken.None),
+            "instagram" => await CreateInstagramAdapter(handler).PublishAsync(request, CancellationToken.None),
+            _ => await CreateTikTokAdapter(handler).PublishAsync(request, CancellationToken.None),
+        };
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SocialErrors.PublishFormatUnsupported.Code);
+        callCount.Should().Be(0);
+    }
+
+    /// <summary>
     /// Token de acesso não aparece na URI das requisições Meta.
     /// </summary>
     [Fact]

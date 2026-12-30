@@ -16,11 +16,13 @@ public static class CopyAcceptanceGate
     /// </summary>
     /// <param name="brandVoice">Perfil de marca.</param>
     /// <param name="platform">Rede de destino.</param>
+    /// <param name="format">Formato de publicação, usado no teto de legenda.</param>
     /// <param name="draft">Rascunho retornado pelo provedor.</param>
     /// <returns>Legenda e hashtags aceitas ou erro de validação.</returns>
     public static Result<(string Caption, HashtagGroup Hashtags, IReadOnlyList<string> Warnings)> Validate(
         BrandVoiceProfile brandVoice,
         OrganicPlatform platform,
+        OrganicPostFormat format,
         GeneratedCopyDraft draft)
     {
         var caption = draft.Caption?.Trim() ?? string.Empty;
@@ -33,7 +35,7 @@ public static class CopyAcceptanceGate
             }
         }
 
-        var max = CaptionLimits.GetMaxLength(platform);
+        var max = CaptionLimits.GetMaxLength(platform, format);
         if (caption.Length > max)
         {
             return Result<(string, HashtagGroup, IReadOnlyList<string>)>.Failure(SocialErrors.CaptionTooLong);

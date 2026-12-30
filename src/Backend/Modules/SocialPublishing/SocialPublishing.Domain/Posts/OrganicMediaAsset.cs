@@ -214,8 +214,12 @@ public sealed class OrganicMediaAsset : Entity<Guid>
 
     private static Result ValidateMimeForFormat(OrganicPostFormat format, string mimeType)
     {
-        var requiresImage = format is OrganicPostFormat.FeedImage or OrganicPostFormat.FeedCarousel;
-        var requiresVideo = format is OrganicPostFormat.Reel or OrganicPostFormat.TikTokVideo;
+        var requiresImage = format is OrganicPostFormat.FeedImage
+            or OrganicPostFormat.FeedCarousel
+            or OrganicPostFormat.StoryImage;
+        var requiresVideo = format is OrganicPostFormat.Reel
+            or OrganicPostFormat.TikTokVideo
+            or OrganicPostFormat.StoryVideo;
 
         if (requiresImage && !OrganicMediaMimeTypes.IsImage(mimeType))
         {

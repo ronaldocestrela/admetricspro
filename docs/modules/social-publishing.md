@@ -31,7 +31,9 @@ Reagendamento permitido em `Draft`, `PendingApproval`, `Approved`, `Scheduled` e
 
 Após o cliente solicitar alterações (`ChangesRequested`), a equipe pode revisar a legenda (`:revise-caption`), reagendar e reenviar para aprovação (`:submit`).
 
-Formatos previstos: `FeedImage`, `FeedCarousel`, `Reel`, `TikTokVideo`.
+Formatos previstos: `FeedImage`, `FeedCarousel`, `Reel`, `TikTokVideo`, `StoryImage`, `StoryVideo`.
+
+Story existe no domínio (proporção 9:16, teto de legenda próprio e rascunho editorial sem mídia). A publicação automática de Story permanece desligada até existir adaptador da rede: `:schedule` devolve `Social.PublishFormatUnsupported` e não cria `PublicationJob`. O planner editorial desta fase não inclui Story no ciclo.
 
 Pilares de conteúdo: `Authority`, `Sale`, `Connection`, `SocialProof`.
 
@@ -53,6 +55,7 @@ Pilares de conteúdo: `Authority`, `Sale`, `Connection`, `SocialProof`.
 | `Social.OrganicAccountNotFound` | Nenhuma conta elegível para publicação após o consentimento. |
 | `Social.OrganicAccountAmbiguous` | Mais de uma conta elegível (seleção automática não permitida). |
 | `Social.PlatformUnsupported` | Rede fora de `Instagram`, `FacebookPage`, `TikTok`. |
+| `Social.FormatNotAllowedOnPlatform` | Combinação de rede e formato fora da matriz (ex.: Story no TikTok, Reel na Page, `TikTokVideo` no Instagram, carrossel no TikTok). |
 | `Social.MediaAspectInvalid` | Mídia fora da proporção exigida pelo formato. |
 | `Social.MediaMimeInvalid` | MIME fora de `image/jpeg`, `image/png`, `video/mp4` ou incompatível com o formato. |
 | `Social.MediaUnreadable` | Cabeçalho do arquivo não permite ler dimensões/duração. |
@@ -90,7 +93,7 @@ Pilares de conteúdo: `Authority`, `Sale`, `Connection`, `SocialProof`.
 | `Social.ApprovalTokenInvalid` | Token ausente, expirado, revogado ou de outro workspace. |
 | `Social.PublishRateLimited` | Rede respondeu 429 ou quota esgotada. |
 | `Social.PublishFailed` | Falha definitiva após o teto de tentativas ou erro funcional da rede. |
-| `Social.PublishFormatUnsupported` | Formato não suportado pelo adaptador da plataforma do post. |
+| `Social.PublishFormatUnsupported` | Formato sem publicação automática nesta versão (Story) ou formato recusado pelo adaptador da plataforma do post. |
 | `Social.BoostAlreadyRequested` | Já existe sugestão aberta para o mesmo post. |
 | `Social.BoostSuggestionNotFound` | Sugestão inexistente ou de outro workspace (mesma resposta nos dois casos). |
 | `OrganicTraction.InsufficientData` | Menos de três posts com impressões na janela de 28 dias em todas as redes do workspace. |
@@ -117,12 +120,13 @@ Implementação em `SocialPublishing.Domain`, sem Entity Framework. Fábricas es
 
 | Tipo | Invariantes |
 | :--- | :--- |
-| `AspectRatio` / `AspectRatioRules` | Proporções nomeadas com tolerância relativa de **1%**: `1:1`, `4:5` (feed/carrossel), `9:16` (Reel/TikTok). Constantes: `AspectRatioRules.Label11`, `Label45`, `Label916`. |
+| `AspectRatio` / `AspectRatioRules` | Proporções nomeadas com tolerância relativa de **1%**: `1:1`, `4:5` (feed/carrossel), `9:16` (Reel/TikTok/Story). Constantes: `AspectRatioRules.Label11`, `Label45`, `Label916`. |
+| `OrganicFormatSupport` | Matriz rede × formato. `Create` e `CreateEditorialDraft` recusam combinação ilegal com `Social.FormatNotAllowedOnPlatform`. O gate da ideia da Fase 2 reusa esta regra; `Social.IdeaPackInvalid` ainda não entra nesta fase. |
 | `HashtagGroup` | Sem duplicata (case insensitive, `#` opcional), sem espaço interno; quantidade ≤ `min(tetoDoPerfil, tetoDaRede)` (Instagram/Page: 30, TikTok: 8). |
 | `PillarWeights` | Quatro inteiros ≥ 0 somando exatamente 100. |
 | `BrandBusinessProfile` | Resumo do negócio, público-alvo, oferta principal e diferenciais (todos opcionais, com tetos de tamanho). |
 | `BrandVisualIdentity` | Cores primária, secundária e de destaque em hexadecimal (`#RGB`, `#RRGGBB`, `#RRGGBBAA`). |
-| `CaptionLimits` | Instagram, Facebook Page e TikTok: **2200** caracteres (constantes nomeadas, revisáveis). |
+| `CaptionLimits` | Instagram, Facebook Page e TikTok: **2200** caracteres no feed, carrossel, Reel e TikTok. Story (`StoryImage` / `StoryVideo`): constante `CaptionLimits.Story` = **250**. |
 | `EditorialSlot` | Slot planejado: `LocalDate`, `UtcInstant`, pilar, rede e formato; sem legenda. |
 | `EditorialCalendarPlanner` | Serviço estático de domínio; entrada intervalo, fuso IANA, posts/semana e semente; usa pesos de `BrandVoiceProfile`. |
 
@@ -143,6 +147,21 @@ Reagendamento (`Reschedule`): permitido em `Draft`, `PendingApproval`, `Approved
 **Persistência:** colunas `datetime2` do schema `social` não armazenam fuso; o `SocialPublishingDbContext` aplica conversores EF que materializam todos os `DateTime` / `DateTime?` relidos com `DateTimeKind.Utc`, alinhando o domínio (`ScheduleRevision`, `PublicationJob`, etc.) sem alterar o tipo SQL.
 
 Carrossel (`FeedCarousel`): entre **2** e **10** itens de mídia.
+
+Rascunho editorial (`CreateEditorialDraft`) permite Story sem mídia, no mesmo precedente de Reel. `Create` de `StoryVideo` exige mídia 9:16; `StoryImage` aceita nascer sem mídia e, quando houver item, exige exatamente um arquivo 9:16.
+
+### Matriz rede × formato
+
+| Formato | Instagram | Facebook Page | TikTok |
+| :--- | :---: | :---: | :---: |
+| `FeedImage` | sim | sim | sim |
+| `FeedCarousel` | sim | sim | não |
+| `Reel` | sim | não | não |
+| `TikTokVideo` | não | não | sim |
+| `StoryImage` | sim | sim | não |
+| `StoryVideo` | sim | sim | não |
+
+Combinação marcada como não → `Social.FormatNotAllowedOnPlatform` na criação do post. `FeedImage` no TikTok permanece permitido no domínio; a publicação continua sujeita ao adaptador.
 
 ### Exemplo JSON — post em `Draft`
 
@@ -388,13 +407,13 @@ O SQL Server do tenant guarda **somente metadados** (`ObjectKey`, MIME, dimensõ
 | Formato | Proporções aceitas |
 | :--- | :--- |
 | `FeedImage`, `FeedCarousel` | `1:1`, `4:5` |
-| `Reel`, `TikTokVideo` | `9:16` |
+| `Reel`, `TikTokVideo`, `StoryImage`, `StoryVideo` | `9:16` |
 | `FeedCarousel` (itens após o primeiro) | Mesmo rótulo da mídia âncora (`carouselAnchorAssetId`) |
 
 ### MIME permitidos
 
-- Imagens: `image/jpeg`, `image/png` (feed/carrossel).
-- Vídeo: `video/mp4` (Reel/TikTok).
+- Imagens: `image/jpeg`, `image/png` (feed/carrossel/`StoryImage`).
+- Vídeo: `video/mp4` (Reel/TikTok/`StoryVideo`).
 
 ### Porta `IOrganicMediaStore`
 
@@ -413,7 +432,7 @@ Implementação: com `ObjectStorage:Provider=Local` (padrão), **`LocalOrganicMe
 - **Autenticação:** esquema `Tenant` + tenant resolvido.
 - **Autorização:** `social.media.manage` (`TenantPermission.SocialMediaManage`).
 - **Content-Type:** `multipart/form-data`
-- **Campos:** `workspaceId` (GUID), `format` (`FeedImage`…), `file`, `carouselAnchorAssetId` (opcional).
+- **Campos:** `workspaceId` (GUID), `format` (`FeedImage`, `FeedCarousel`, `Reel`, `TikTokVideo`, `StoryImage`, `StoryVideo`), `file`, `carouselAnchorAssetId` (opcional).
 - **Limite:** `SocialPublishing:Media:MaxUploadBytes` (padrão 110 MB); acima → **413**.
 
 **Resposta 201:**
@@ -859,6 +878,8 @@ A imagem gerada pode incluir marca d'água **SynthID** (política Google). Carro
 
 Transição `Approved` → `Scheduled` e criação de `PublicationJob` em `Pending` com chave `{postId:D}:{scheduledAtUtc:O}` no mesmo `CommitAsync` do post.
 
+`StoryImage` e `StoryVideo` não entram nesse fluxo: a resposta é **422** com `Social.PublishFormatUnsupported`, o post permanece `Approved` e nenhum job é aberto. Os formatos `FeedImage`, `FeedCarousel`, `Reel` e `TikTokVideo` continuam criando job.
+
 ### `POST /api/v1/social/posts/{id}:reject`
 
 Transição `PendingApproval` → `Rejected`.
@@ -902,6 +923,7 @@ Resposta de sucesso (`Result<OrganicPostDto>`):
 | Reagendar em `Publishing` / `Published` / `Cancelled` | **409** | `Social.SlotNotReschedulable` |
 | `Scheduled` com horário no passado | **422** | `Social.ScheduleInThePast` |
 | `scheduledAtUtc` sem kind UTC | **422** | `Social.ScheduleInstantNotUtc` |
+| `:schedule` de `StoryImage` ou `StoryVideo` | **422** | `Social.PublishFormatUnsupported` |
 
 ---
 
@@ -990,6 +1012,7 @@ Publicação orgânica na borda HTTP: `IOrganicPlatformAdapter.PublishAsync` rec
 | `FeedCarousel` | `MetaInstagramOrganicAdapter` | `POST /{ig-user-id}/media` por item (`is_carousel_item=true`) → container `media_type=CAROUSEL` + `children` → `POST .../media_publish` |
 | `Reel` | `MetaInstagramOrganicAdapter` | `POST /media` (`media_type=REELS`, `video_url`) → `GET /{container-id}?fields=status_code` (exige `FINISHED`) → `media_publish` |
 | `TikTokVideo` | `TikTokContentPostingAdapter` | `POST .../video/init/` (`PULL_FROM_URL`) → `POST .../status/fetch/` (`PUBLISH_COMPLETE`) |
+| `StoryImage`, `StoryVideo` | nenhum nesta versão | Sem chamada HTTP; `Social.PublishFormatUnsupported`. O worker não publica Story. |
 
 `OrganicPublishOptions` (`SocialPublishing:Publish`): `MaxAttempts` (3), `BaseDelayMs` (500), `MaxDelayMs` (10_000), `TikTokPrivacyLevel` (`PUBLIC_TO_EVERYONE`).
 
@@ -1029,6 +1052,7 @@ Backoff puro no domínio: `OrganicPublishRateLimitPolicy.CalculateDelayMs(attemp
 | Erro funcional / 4xx–5xx Meta ou TikTok | `Social.PublishFailed` | Sem exceção propagada ao handler |
 | Reel com container não `FINISHED` na primeira leitura | `Social.PublishFailed` | Retentativa fica a cargo do worker |
 | Formato fora do adaptador (ex.: Reel na Page) | `Social.PublishFormatUnsupported` | Nenhuma chamada HTTP |
+| `StoryImage` ou `StoryVideo` | `Social.PublishFormatUnsupported` | Nenhuma chamada HTTP; `:schedule` já recusa antes de abrir job |
 
 ---
 

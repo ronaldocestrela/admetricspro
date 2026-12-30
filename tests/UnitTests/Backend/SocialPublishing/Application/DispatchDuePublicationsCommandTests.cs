@@ -132,6 +132,48 @@ public sealed class DispatchDuePublicationsCommandTests
         host.PostRepository.AllPosts.Single().Status.Should().Be(OrganicPostStatus.Publishing);
     }
 
+    /// <summary>
+    /// Job de Story não chama o adaptador de rede.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPostFormat.StoryVideo)]
+    public async Task Handle_JobDeStory_NaoChamaAdaptador(OrganicPostFormat format)
+    {
+        var host = CreateHost();
+        var connectionId = Guid.NewGuid();
+        var connection = OrganicConnection.Create(
+            host.WorkspaceId,
+            OrganicPlatform.Instagram,
+            "ig-user-1",
+            "Conta",
+            "scopes",
+            "cipher-token",
+            id: connectionId).Value;
+        host.ConnectionRepository.AllConnections.Add(connection);
+
+        var post = OrganicPost.CreateEditorialDraft(
+            host.WorkspaceId,
+            connectionId,
+            OrganicPlatform.Instagram,
+            format,
+            global::SocialPublishing.Domain.Brand.ContentPillar.Authority,
+            "Story",
+            FixedUtc.AddMinutes(-1),
+            "UTC").Value;
+        OrganicPostLifecycleCommandTestHost.AdvanceTo(post, OrganicPostStatus.Scheduled);
+        host.PostRepository.AllPosts.Add(post);
+
+        var job = PublicationJob.Open(post.Id, post.WorkspaceId, post.ScheduledAtUtc, FixedUtc.AddDays(-1)).Value;
+        await host.PublicationJobRepository.AddAsync(job, CancellationToken.None);
+
+        var result = await host.Handler.Handle(new DispatchDuePublicationsCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await host.Adapter.DidNotReceive().PublishAsync(Arg.Any<OrganicPublishRequest>(), Arg.Any<CancellationToken>());
+        post.Status.Should().NotBe(OrganicPostStatus.Published);
+    }
+
     private static async Task<(OrganicPost Post, PublicationJob Job)> SeedScheduledJobAsync(
         DispatchTestHost host,
         DateTime scheduledAtUtc)
