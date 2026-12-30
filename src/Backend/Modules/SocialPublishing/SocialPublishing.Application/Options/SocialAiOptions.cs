@@ -21,6 +21,16 @@ public sealed class SocialAiOptions
     public string Model { get; set; } = string.Empty;
 
     /// <summary>
+    /// Modelo usado só na ideação de conteúdo. Vazio reutiliza <see cref="Model"/>.
+    /// </summary>
+    public string IdeationModel { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Teto de tokens da resposta de ideação. Zero reutiliza <see cref="MaxTokens"/>.
+    /// </summary>
+    public int IdeationMaxTokens { get; set; }
+
+    /// <summary>
     /// Chave de API do provedor.
     /// </summary>
     public string ApiKey { get; set; } = string.Empty;

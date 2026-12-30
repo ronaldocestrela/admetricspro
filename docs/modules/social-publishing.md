@@ -98,6 +98,9 @@ Pilares de conteúdo: `Authority`, `Sale`, `Connection`, `SocialProof`.
 | `Social.BoostSuggestionNotFound` | Sugestão inexistente ou de outro workspace (mesma resposta nos dois casos). |
 | `OrganicTraction.InsufficientData` | Menos de três posts com impressões na janela de 28 dias em todas as redes do workspace. |
 | `Social.InsightsReadFailed` | Falha HTTP ou corpo inválido ao ler métricas orgânicas na rede. |
+| `Social.StrategyRequired` | Ideação com flag `agents.social.ideation` ligada e sem estratégia vigente neste workspace. |
+| `Social.IdeaPackInvalid` | Gate recusou o pacote (pilar, formato, rede, termo proibido, roteiro, citação ou intervalo). |
+| `Social.IdeaPackNotFound` | Pacote inexistente, de outro workspace, ou corrida ainda sem pacote persistido. |
 
 Todas as operações futuras devem retornar `Result` / `Result<T>` com esses códigos estáveis, sem `throw` para regra de negócio.
 
@@ -121,7 +124,7 @@ Implementação em `SocialPublishing.Domain`, sem Entity Framework. Fábricas es
 | Tipo | Invariantes |
 | :--- | :--- |
 | `AspectRatio` / `AspectRatioRules` | Proporções nomeadas com tolerância relativa de **1%**: `1:1`, `4:5` (feed/carrossel), `9:16` (Reel/TikTok/Story). Constantes: `AspectRatioRules.Label11`, `Label45`, `Label916`. |
-| `OrganicFormatSupport` | Matriz rede × formato. `Create` e `CreateEditorialDraft` recusam combinação ilegal com `Social.FormatNotAllowedOnPlatform`. O gate da ideia da Fase 2 reusa esta regra; `Social.IdeaPackInvalid` ainda não entra nesta fase. |
+| `OrganicFormatSupport` | Matriz rede × formato. `Create` e `CreateEditorialDraft` recusam combinação ilegal com `Social.FormatNotAllowedOnPlatform`. O gate da ideia reusa esta regra e devolve `Social.IdeaPackInvalid` quando a combinação é ilegal no pacote. |
 | `HashtagGroup` | Sem duplicata (case insensitive, `#` opcional), sem espaço interno; quantidade ≤ `min(tetoDoPerfil, tetoDaRede)` (Instagram/Page: 30, TikTok: 8). |
 | `PillarWeights` | Quatro inteiros ≥ 0 somando exatamente 100. |
 | `BrandBusinessProfile` | Resumo do negócio, público-alvo, oferta principal e diferenciais (todos opcionais, com tetos de tamanho). |
@@ -827,6 +830,189 @@ Chave lógica: **`workspaceId` + `rangeStart` + `rangeEnd` + `seed`**. Persistid
 | Mesma chave após falha total de IA/config (`createdPostIds` vazio) | **200** | Reabre materialização e chama o provedor novamente (configure `SocialAi` no `webapi` antes). |
 | Geração concorrente mesma chave (registro `InProgress`) | **409** | `Social.PlanGenerationInProgress`. |
 | `to` &lt; `from` no GET | **422** | `Social.PostsRangeInvalid`. |
+
+---
+
+## 7.5 Pacote de ideias alinhado à estratégia (roadmap 02, fase 2)
+
+O agente de social media propõe um `ContentIdeaPack` a partir da estratégia vigente, do Brand Voice e do intervalo pedido. Nenhum `OrganicPost` nasce nesta fase. Aprovação do pacote, drop, materialização, imagem, vídeo e calendário ficam nas fases 3 a 6. `POST /api/v1/social/plans:generate` e o fallback do ADR 0054 permanecem intactos.
+
+### Diferença entre os dois agentes
+
+| Porta | Entrada | Saída | Fallback |
+| :--- | :--- | :--- | :--- |
+| `IEditorialPlanningAgent` | Brand Voice, intervalo, redes | Grade de slots (data, pilar, rede, formato) | Planner determinístico (`EditorialCalendarPlanner`) |
+| `ISocialIdeationAgent` | Estratégia vigente, Brand Voice, intervalo, ganchos já aprovados | Ideias com gancho, ângulo, CTA, roteiro ou slides, citando a estratégia | Sem fallback: segunda recusa devolve `Social.IdeaPackInvalid` e a corrida `SocialIdeation` termina `Failed` |
+
+### Domínio
+
+`ContentIdeaPack` é a unidade de decisão. Status: `Proposed`, `PendingApproval`, `Approved`, `Rejected`. Nesta fase o pacote só nasce `Proposed`. A ideia não tem status próprio. O campo `Dropped` nasce `false`; a mutação de drop fica na Fase 3.
+
+`ContentIdea.Create` exige rede, formato, pilar, gancho, ângulo, CTA e `strategyProposalId`. Reel, TikTok e `StoryVideo` exigem roteiro com lista não vazia e teto `ContentIdeaLimits.MaxScenes` (12). Carrossel exige 2 a 10 slides com título e direção visual. `FeedImage` e `StoryImage` exigem uma direção visual. Par rede × formato reusa `OrganicFormatSupport`. Termo proibido do Brand Voice ou do dossiê devolve `Social.IdeaPackInvalid`. `Social.CarouselSlideCountInvalid` permanece reservado à Fase 4.
+
+O gate do pacote exige data local dentro do intervalo, soma de pilares igual a `EditorialCalendarPlanner.ComputeExpectedPillarCounts`, no máximo um `Sale` em dias civis adjacentes, slots por semana ISO até `postsPerWeek`, e ao menos uma citação estável da estratégia: `plan.d30.{i}`, `plan.d60.{i}`, `plan.d90.{i}`, `message.attract`, `message.capture`, `message.convert`.
+
+O pedido de geração fica em `social.ContentIdeaPackGenerations` (intervalo, fuso, `postsPerWeek`, `strategyProposalId`). O `InputHash` da corrida é o id desse pedido em formato `N`. O payload da outbox continua só `{ tenantId, runId }`.
+
+### JSON de um pacote com os cinco formatos
+
+```json
+{
+  "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "workspaceId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "runId": "9b2c1d0e-4f5a-6789-abcd-ef0123456789",
+  "strategyProposalId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+  "rangeStart": "2026-11-02",
+  "rangeEnd": "2026-11-06",
+  "timeZoneId": "America/Sao_Paulo",
+  "postsPerWeek": 5,
+  "status": "Proposed",
+  "ideas": [
+    {
+      "id": "11111111-1111-1111-1111-111111111111",
+      "localDate": "2026-11-02",
+      "platform": "Instagram",
+      "format": "FeedImage",
+      "pillar": "Authority",
+      "hook": "O erro que esvazia o funil",
+      "angle": "Diagnóstico em 3 passos",
+      "cta": "Salve este post",
+      "strategyProposalId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "strategyCitation": "plan.d30.0",
+      "visualDirection": "Produto em fundo claro, texto curto no terço superior",
+      "scenes": [],
+      "slides": [],
+      "dropped": false
+    },
+    {
+      "id": "22222222-2222-2222-2222-222222222222",
+      "localDate": "2026-11-03",
+      "platform": "Instagram",
+      "format": "FeedCarousel",
+      "pillar": "Authority",
+      "hook": "Três sinais de oferta fraca",
+      "angle": "Checklist visual",
+      "cta": "Arraste para o último slide",
+      "strategyProposalId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "strategyCitation": "message.attract",
+      "visualDirection": null,
+      "scenes": [],
+      "slides": [
+        { "title": "Sinal 1", "visualDirection": "Ícone de alerta em fundo neutro" },
+        { "title": "Sinal 2", "visualDirection": "Comparativo antes e depois" }
+      ],
+      "dropped": false
+    },
+    {
+      "id": "33333333-3333-3333-3333-333333333333",
+      "localDate": "2026-11-04",
+      "platform": "Instagram",
+      "format": "Reel",
+      "pillar": "Sale",
+      "hook": "Fecha hoje com condição da semana",
+      "angle": "Prova rápida da oferta",
+      "cta": "Chame no direct",
+      "strategyProposalId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "strategyCitation": "message.convert",
+      "visualDirection": null,
+      "scenes": [
+        { "text": "Abre no problema do ICP" },
+        { "text": "Mostra a oferta em 5 segundos" }
+      ],
+      "slides": [],
+      "dropped": false
+    },
+    {
+      "id": "44444444-4444-4444-4444-444444444444",
+      "localDate": "2026-11-05",
+      "platform": "Instagram",
+      "format": "StoryImage",
+      "pillar": "Connection",
+      "hook": "Bastidor da equipe",
+      "angle": "Pessoa por trás da marca",
+      "cta": "Responda o story",
+      "strategyProposalId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "strategyCitation": "plan.d60.0",
+      "visualDirection": "Selfie no escritório, sticker de enquete",
+      "scenes": [],
+      "slides": [],
+      "dropped": false
+    },
+    {
+      "id": "55555555-5555-5555-5555-555555555555",
+      "localDate": "2026-11-06",
+      "platform": "TikTok",
+      "format": "TikTokVideo",
+      "pillar": "SocialProof",
+      "hook": "Cliente resume o resultado em 15s",
+      "angle": "Depoimento curto",
+      "cta": "Veja o caso completo",
+      "strategyProposalId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "strategyCitation": "plan.d90.0",
+      "visualDirection": null,
+      "scenes": [
+        { "text": "Gancho falado nos 2 primeiros segundos" },
+        { "text": "Prova e CTA final" }
+      ],
+      "slides": [],
+      "dropped": false
+    }
+  ]
+}
+```
+
+A proposta da plataforma guarda só o JSON fino `{ "schema": "social.idea-pack.v1", "packId": "..." }`. Aprovar essa proposta no estúdio não aprova o pacote e não cria post. O GET do pacote não devolve prompt nem nome de modelo.
+
+### Rotas
+
+| Método | Rota | Permissão |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/social/idea-packs:generate` | `social.copilot.generate` |
+| `GET` | `/api/v1/social/idea-packs/{id}?workspaceId=` | `social.read` |
+| `GET` | `/api/v1/social/idea-packs?workspaceId=&runId=` | `social.read` |
+
+O POST não exige `agents.runs.write`. O host chama `IAgentRunEnqueueService` depois da permissão social. Status HTTP do generate: `200` + `runId`, igual a `POST /api/v1/agents/runs`. Com broker desligado, o execute pode concluir na mesma requisição e `packId` pode vir preenchido.
+
+#### Entrada (`GenerateIdeaPackRequest`)
+
+```json
+{
+  "workspaceId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "rangeStart": "2026-11-02",
+  "rangeEnd": "2026-11-06",
+  "timeZoneId": "America/Sao_Paulo",
+  "postsPerWeek": 5
+}
+```
+
+#### Saída do generate (`Result<IdeaPackGenerationAcceptedDto>`)
+
+```json
+{
+  "isSuccess": true,
+  "value": {
+    "runId": "9b2c1d0e-4f5a-6789-abcd-ef0123456789",
+    "status": "Queued",
+    "attempt": 1,
+    "packId": null
+  },
+  "error": null
+}
+```
+
+### Erros de borda
+
+| Cenário | HTTP | Código |
+| :--- | :---: | :--- |
+| Flag `agents.social.ideation` ou `agents.studio` desligada | **403** | `Agents.AgentDisabled` |
+| Sem estratégia vigente | **422** | `Social.StrategyRequired` |
+| Sem handoff `Current` de `SocialIdeation` | **409** | `Agents.HandoffStale` |
+| Sem Brand Voice | **404** | `Social.BrandVoiceNotFound` |
+| Pacote ou corrida sem pacote | **404** | `Social.IdeaPackNotFound` |
+| Gate recusou depois da correção única | corrida `Failed` | `Social.IdeaPackInvalid` |
+| Sem permissão | **403** | `Auth.Forbidden` |
+
+Testes: `ContentIdeaTests`, `ContentIdeaPackGateTests`, `ContentIdeaPackTests`, `ExecuteSocialIdeationCommandTests`, `HttpSocialIdeationAgentTests`, `SocialIdeaPackEndpointTests`, round-trip em `SocialPublishingRepositoryTests`. ADR: [0059](../adr/0059-content-ideation-from-strategy.md).
 
 ---
 

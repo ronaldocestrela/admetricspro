@@ -7,6 +7,7 @@ using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Domain.Brand;
 using SocialPublishing.Domain.Connections;
 using SocialPublishing.Domain.Connections.Events;
+using SocialPublishing.Domain.Ideation;
 using SocialPublishing.Domain.Planning;
 using SocialPublishing.Domain.Posts;
 using SocialPublishing.Domain.Publications;
@@ -718,6 +719,77 @@ public sealed class SocialPublishingRepositoryTests(SqlServerFixture fixture)
         loaded!.Format.Should().Be(format);
         loaded.Caption.Should().Be("Story persistido");
         loaded.Platform.Should().Be(OrganicPlatform.Instagram);
+    }
+
+    /// <summary>
+    /// Pacote de ideias e pedido de geração persistem e recarregam no schema social.
+    /// </summary>
+    [Fact]
+    public async Task ContentIdeaPackRepository_Should_RoundTripPackAndGeneration()
+    {
+        var tenantId = Guid.NewGuid();
+        var workspaceId = Guid.NewGuid();
+        var strategyId = Guid.NewGuid();
+        var runId = Guid.NewGuid();
+        var connectionString = await PrepareMigratedDatabaseAsync();
+
+        var resolver = new FakeTenantConnectionResolver(new Dictionary<Guid, string> { [tenantId] = connectionString });
+        resolver.SetCurrentTenant(tenantId);
+
+        var accessor = new SocialPublishingDbContextAccessor(new SocialPublishingDbContextFactory(resolver));
+        var generations = new ContentIdeaPackGenerationRepository(accessor);
+        var packs = new ContentIdeaPackRepository(accessor);
+        var unitOfWork = new SocialPublishingUnitOfWork(accessor);
+
+        var generation = ContentIdeaPackGeneration.Create(
+            workspaceId,
+            new DateOnly(2026, 11, 2),
+            new DateOnly(2026, 11, 6),
+            "America/Sao_Paulo",
+            5,
+            strategyId).Value;
+        generation.BindRun(runId);
+        await generations.AddAsync(generation, CancellationToken.None);
+
+        var idea = ContentIdea.Create(
+            new DateOnly(2026, 11, 3),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedImage,
+            ContentPillar.Authority,
+            "Gancho persistido",
+            "Ângulo",
+            "CTA",
+            strategyId,
+            "plan.d30.0",
+            "Direção visual",
+            scenes: null,
+            slides: null,
+            forbiddenTerms: []).Value;
+        var pack = ContentIdeaPack.CreateProposed(
+            workspaceId,
+            generation.Id,
+            runId,
+            strategyId,
+            generation.RangeStart,
+            generation.RangeEnd,
+            generation.TimeZoneId,
+            generation.PostsPerWeek,
+            [idea]).Value;
+        generation.BindPack(pack.Id);
+        await packs.AddAsync(pack, CancellationToken.None);
+        await generations.UpdateAsync(generation, CancellationToken.None);
+        await unitOfWork.CommitAsync(CancellationToken.None);
+
+        var loadedPack = await packs.GetByIdAsync(pack.Id, CancellationToken.None);
+        loadedPack.Should().NotBeNull();
+        loadedPack!.Status.Should().Be(ContentIdeaPackStatus.Proposed);
+        loadedPack.Ideas.Should().ContainSingle();
+        loadedPack.Ideas[0].Hook.Should().Be("Gancho persistido");
+        loadedPack.Ideas[0].Dropped.Should().BeFalse();
+
+        var loadedGeneration = await generations.GetByRunIdAsync(runId, CancellationToken.None);
+        loadedGeneration.Should().NotBeNull();
+        loadedGeneration!.PackId.Should().Be(pack.Id);
     }
 
     private async Task<string> PrepareMigratedDatabaseAsync()

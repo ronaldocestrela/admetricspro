@@ -23,6 +23,10 @@ using SocialPublishing.Application.Media.DTOs;
 using SocialPublishing.Application.Options;
 using SocialPublishing.Application.Planning.Commands.GenerateEditorialPlan;
 using SocialPublishing.Application.Planning.DTOs;
+using SocialPublishing.Application.Ideation.DTOs;
+using SocialPublishing.Application.Ideation.Queries.GetContentIdeaPack;
+using SocialPublishing.Application.Ideation.Queries.GetContentIdeaPackByRun;
+using WebApi.Social;
 using SocialPublishing.Application.Approvals.Commands.CreateApprovalLink;
 using SocialPublishing.Application.Approvals.DTOs;
 using SocialPublishing.Application.Posts.Commands.ApprovePost;
@@ -60,6 +64,7 @@ public sealed class SocialController : ControllerBase
     private readonly ICommandBus _sender;
     private readonly OrganicMediaOptions _mediaOptions;
     private readonly IMessagingFeatureGate _messagingFeatureGate;
+    private readonly SocialIdeationGenerationCoordinator _ideation;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="SocialController"/>.
@@ -67,14 +72,17 @@ public sealed class SocialController : ControllerBase
     /// <param name="sender">Mediador in-process ICommandBus.</param>
     /// <param name="mediaOptions">Limites de upload de mídia orgânica.</param>
     /// <param name="messagingFeatureGate">Feature flag de mensageria durável.</param>
+    /// <param name="ideation">Coordenador do POST de pacote de ideias.</param>
     public SocialController(
         ICommandBus sender,
         IOptions<OrganicMediaOptions> mediaOptions,
-        IMessagingFeatureGate messagingFeatureGate)
+        IMessagingFeatureGate messagingFeatureGate,
+        SocialIdeationGenerationCoordinator ideation)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         _mediaOptions = mediaOptions?.Value ?? throw new ArgumentNullException(nameof(mediaOptions));
         _messagingFeatureGate = messagingFeatureGate ?? throw new ArgumentNullException(nameof(messagingFeatureGate));
+        _ideation = ideation ?? throw new ArgumentNullException(nameof(ideation));
     }
 
     /// <summary>
@@ -657,6 +665,99 @@ public sealed class SocialController : ControllerBase
             cancellationToken);
 
         return MapEnvelopeToActionResult(planResult);
+    }
+
+    /// <summary>
+    /// Enfileira a corrida de ideação e devolve o identificador da execução.
+    /// </summary>
+    /// <param name="request">Workspace, intervalo, fuso e teto semanal.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Snapshot da corrida.</returns>
+    [HttpPost("idea-packs:generate")]
+    [EndpointSummary("Enfileira a geração de um pacote de ideias alinhado à estratégia vigente")]
+    [ProducesResponseType(typeof(Result<IdeaPackGenerationAcceptedDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<IdeaPackGenerationAcceptedDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<IdeaPackGenerationAcceptedDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<IdeaPackGenerationAcceptedDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<IdeaPackGenerationAcceptedDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<IdeaPackGenerationAcceptedDto>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(Result<IdeaPackGenerationAcceptedDto>), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult> GenerateIdeaPack(
+        [FromBody] GenerateIdeaPackRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.WorkspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<IdeaPackGenerationAcceptedDto>.Failure(SocialErrors.WorkspaceRequired));
+        }
+
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(request.WorkspaceId), cancellationToken);
+        if (workspaceResult.IsFailure)
+        {
+            return workspaceResult.Error.Type switch
+            {
+                ErrorType.NotFound => NotFound(Result<IdeaPackGenerationAcceptedDto>.Failure(workspaceResult.Error)),
+                ErrorType.Unauthorized => Unauthorized(Result<IdeaPackGenerationAcceptedDto>.Failure(workspaceResult.Error)),
+                _ => BadRequest(Result<IdeaPackGenerationAcceptedDto>.Failure(workspaceResult.Error))
+            };
+        }
+
+        var result = await _ideation.GenerateAsync(
+            request.WorkspaceId,
+            request.RangeStart,
+            request.RangeEnd,
+            request.TimeZoneId,
+            request.PostsPerWeek,
+            cancellationToken);
+        return MapEnvelopeToActionResult(result);
+    }
+
+    /// <summary>
+    /// Lê um pacote de ideias pelo identificador.
+    /// </summary>
+    /// <param name="id">Identificador do pacote.</param>
+    /// <param name="workspaceId">Workspace dono.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Pacote e ideias.</returns>
+    [HttpGet("idea-packs/{id:guid}")]
+    [EndpointSummary("Lê um pacote de ideias de conteúdo")]
+    [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<Result<ContentIdeaPackDto>>> GetIdeaPack(
+        Guid id,
+        [FromQuery] Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _sender.SendAsync(new GetContentIdeaPackQuery(workspaceId, id), cancellationToken);
+        return MapSocialConnectionResult(result);
+    }
+
+    /// <summary>
+    /// Lê o pacote originado por uma corrida.
+    /// </summary>
+    /// <param name="workspaceId">Workspace dono.</param>
+    /// <param name="runId">Corrida de origem.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Pacote e ideias.</returns>
+    [HttpGet("idea-packs")]
+    [EndpointSummary("Lê o pacote de ideias originado por uma corrida")]
+    [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<Result<ContentIdeaPackDto>>> GetIdeaPackByRun(
+        [FromQuery] Guid workspaceId,
+        [FromQuery] Guid runId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _sender.SendAsync(new GetContentIdeaPackByRunQuery(workspaceId, runId), cancellationToken);
+        return MapSocialConnectionResult(result);
     }
 
     /// <summary>
@@ -1368,6 +1469,21 @@ public sealed record GenerateEditorialPlanRequest(
     string TimeZoneId,
     int PostsPerWeek,
     int Seed);
+
+/// <summary>
+/// Corpo da requisição para gerar um pacote de ideias.
+/// </summary>
+/// <param name="WorkspaceId">Workspace proprietário.</param>
+/// <param name="RangeStart">Data inicial inclusiva.</param>
+/// <param name="RangeEnd">Data final inclusiva.</param>
+/// <param name="TimeZoneId">Fuso IANA do workspace.</param>
+/// <param name="PostsPerWeek">Teto de ideias por semana (1–7).</param>
+public sealed record GenerateIdeaPackRequest(
+    Guid WorkspaceId,
+    DateOnly RangeStart,
+    DateOnly RangeEnd,
+    string TimeZoneId,
+    int PostsPerWeek);
 
 /// <summary>
 /// Corpo da requisição para emissão de link de aprovação orgânica compartilhável.

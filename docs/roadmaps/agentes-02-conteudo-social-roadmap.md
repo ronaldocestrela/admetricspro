@@ -80,6 +80,8 @@ Objetivo: o enum e as regras existem. Nenhum worker chama a rede para Story.
 
 ## 3. Fase 2 — Agente de social media
 
+**Status:** implementada em 2026-12-29. Spec em [social-publishing.md](../modules/social-publishing.md) seção 7.5. Decisão em [ADR 0059](../adr/0059-content-ideation-from-strategy.md).
+
 Objetivo: dado um intervalo e a estratégia vigente, devolver ideias. Não criar `OrganicPost` ainda.
 
 ### Subfase 2.1 — Ideia

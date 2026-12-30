@@ -436,4 +436,28 @@ public static class SocialErrors
         Error.Failure(
             "Social.InsightsReadFailed",
             "Não foi possível obter métricas orgânicas da rede para este post.");
+
+    /// <summary>
+    /// Erro quando a ideação exige estratégia vigente e o workspace não possui uma.
+    /// </summary>
+    public static Error StrategyRequired { get; } =
+        Error.Validation(
+            "Social.StrategyRequired",
+            "A ideação de conteúdo exige uma estratégia vigente neste workspace.");
+
+    /// <summary>
+    /// Erro quando o pacote de ideias viola o gate (pilar, formato, rede, termo proibido ou roteiro).
+    /// </summary>
+    public static Error IdeaPackInvalid { get; } =
+        Error.Validation(
+            "Social.IdeaPackInvalid",
+            "O pacote de ideias não atende às regras editoriais ou à estratégia vigente.");
+
+    /// <summary>
+    /// Erro quando o pacote de ideias não existe no workspace informado.
+    /// </summary>
+    public static Error IdeaPackNotFound { get; } =
+        Error.NotFound(
+            "Social.IdeaPackNotFound",
+            "Pacote de ideias não encontrado para este workspace.");
 }

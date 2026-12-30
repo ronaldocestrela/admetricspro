@@ -57,6 +57,8 @@ public static class SocialPublishingModuleServiceExtensions
         services.Configure<SocialPublishingDispatchOptions>(configuration.GetSection(SocialPublishingDispatchOptions.SectionName));
         services.AddScoped<IApprovalLinkRepository, ApprovalLinkRepository>();
         services.AddScoped<IPaidBoostSuggestionRepository, PaidBoostSuggestionRepository>();
+        services.AddScoped<IContentIdeaPackGenerationRepository, ContentIdeaPackGenerationRepository>();
+        services.AddScoped<IContentIdeaPackRepository, ContentIdeaPackRepository>();
         services.AddScoped<ISocialPublishingUnitOfWork, SocialPublishingUnitOfWork>();
         services.AddScoped<ISocialUserInitiatedJobCommitter, SocialUserInitiatedJobCommitter>();
         services.AddScoped<ISocialPublishingSchemaMigrator, SocialPublishingSchemaMigrator>();
@@ -108,6 +110,20 @@ public static class SocialPublishingModuleServiceExtensions
         }).RemoveAllLoggers();
 
         services.AddHttpClient<IEditorialPlanningAgent, HttpEditorialPlanningAgent>((sp, client) =>
+        {
+            var options = sp.GetRequiredService<IOptions<SocialAiOptions>>().Value;
+            if (!string.IsNullOrWhiteSpace(options.BaseUrl))
+            {
+                client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
+            }
+
+            if (options.TimeoutSeconds > 0)
+            {
+                client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
+            }
+        }).RemoveAllLoggers();
+
+        services.AddHttpClient<ISocialIdeationAgent, HttpSocialIdeationAgent>((sp, client) =>
         {
             var options = sp.GetRequiredService<IOptions<SocialAiOptions>>().Value;
             if (!string.IsNullOrWhiteSpace(options.BaseUrl))

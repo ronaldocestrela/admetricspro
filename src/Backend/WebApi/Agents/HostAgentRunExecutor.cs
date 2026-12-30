@@ -13,12 +13,17 @@ using SiteIntelligence.Application.Reports.Commands.DiscardSiteReport;
 using SiteIntelligence.Application.Reports.Commands.GenerateSiteReportPdf;
 using SiteIntelligence.Domain;
 using SiteIntelligence.Domain.Reports;
+using SocialPublishing.Application.Abstractions;
+using SocialPublishing.Application.Ideation.Commands.DiscardSocialIdeationPack;
+using SocialPublishing.Application.Ideation.Commands.ExecuteSocialIdeation;
+using SocialPublishing.Domain;
 using Tenants.Application.Workspaces.Queries.GetWorkspaceById;
+using WebApi.Social;
 
 namespace WebApi.AgentsRuns;
 
 /// <summary>
-/// Executor do host: Seo e Geo montam o relatório; Strategist monta o pacote e chama o modelo; os demais kinds usam o agente falso.
+/// Executor do host: Seo e Geo montam o relatório; Strategist monta o pacote e chama o modelo; SocialIdeation persiste o pacote de ideias; os demais kinds usam o agente falso.
 /// </summary>
 public sealed class HostAgentRunExecutor : IAgentRunExecutor
 {
@@ -27,11 +32,18 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
     /// </summary>
     public const string ReportSchema = "siteintel.report.v1";
 
+    /// <summary>
+    /// Schema do JSON fino que referencia o pacote de ideias.
+    /// </summary>
+    public const string IdeaPackSchema = "social.idea-pack.v1";
+
     private readonly ICommandBus _bus;
     private readonly FakeAgentRunExecutor _fallback;
     private readonly IClientDossierRepository _dossiers;
     private readonly IStrategyInputAssembler? _strategyAssembler;
     private readonly IDigitalStrategistAgent? _strategist;
+    private readonly ISocialIdeationInputAssembler? _ideationAssembler;
+    private readonly IContentIdeaPackGenerationRepository? _generations;
     private readonly StrategyProposalGate _strategyGate = new();
 
     /// <summary>
@@ -42,18 +54,24 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
     /// <param name="dossiers">Repositório do dossiê vigente. A leitura não passa pela consulta HTTP com RBAC, porque o consumidor restaura só o tenant.</param>
     /// <param name="strategyAssembler">Monta o pacote do estrategista. Nulo só nos testes de Seo/Geo.</param>
     /// <param name="strategist">Porta do modelo do estrategista. Nulo só nos testes de Seo/Geo.</param>
+    /// <param name="ideationAssembler">Monta o dossiê de ideação. Nulo só nos testes que não exercitam SocialIdeation.</param>
+    /// <param name="generations">Pedidos de geração. Nulo só nos testes que não exercitam SocialIdeation.</param>
     public HostAgentRunExecutor(
         ICommandBus bus,
         FakeAgentRunExecutor fallback,
         IClientDossierRepository dossiers,
         IStrategyInputAssembler? strategyAssembler = null,
-        IDigitalStrategistAgent? strategist = null)
+        IDigitalStrategistAgent? strategist = null,
+        ISocialIdeationInputAssembler? ideationAssembler = null,
+        IContentIdeaPackGenerationRepository? generations = null)
     {
         _bus = bus ?? throw new ArgumentNullException(nameof(bus));
         _fallback = fallback ?? throw new ArgumentNullException(nameof(fallback));
         _dossiers = dossiers ?? throw new ArgumentNullException(nameof(dossiers));
         _strategyAssembler = strategyAssembler;
         _strategist = strategist;
+        _ideationAssembler = ideationAssembler;
+        _generations = generations;
     }
 
     /// <inheritdoc />
@@ -77,6 +95,11 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
             return await ExecuteStrategistAsync(run, cancellationToken);
         }
 
+        if (run.Kind == AgentKind.SocialIdeation)
+        {
+            return await ExecuteSocialIdeationAsync(run, cancellationToken);
+        }
+
         return await _fallback.ExecuteAsync(run, cancellationToken);
     }
 
@@ -86,13 +109,19 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
         ArgumentNullException.ThrowIfNull(run);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (run.Kind is not (AgentKind.Seo or AgentKind.Geo))
+        if (run.Kind is AgentKind.Seo or AgentKind.Geo)
         {
-            await _fallback.CompensateAsync(run, cancellationToken);
+            await _bus.SendAsync(new DiscardSiteReportCommand(run.Id), cancellationToken);
             return;
         }
 
-        await _bus.SendAsync(new DiscardSiteReportCommand(run.Id), cancellationToken);
+        if (run.Kind == AgentKind.SocialIdeation)
+        {
+            await _bus.SendAsync(new DiscardSocialIdeationPackCommand(run.Id), cancellationToken);
+            return;
+        }
+
+        await _fallback.CompensateAsync(run, cancellationToken);
     }
 
     private async Task<AgentRunExecutionOutcome> ExecuteSeoAsync(AgentRun run, CancellationToken cancellationToken)
@@ -243,6 +272,66 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
             providerCalled: true,
             new AgentUsageReport(tokens, 0, 0, 0));
     }
+
+    private async Task<AgentRunExecutionOutcome> ExecuteSocialIdeationAsync(
+        AgentRun run,
+        CancellationToken cancellationToken)
+    {
+        if (_ideationAssembler is null || _generations is null)
+        {
+            return AgentRunExecutionOutcome.Failure(SocialErrors.IdeaPackInvalid, providerCalled: false, AgentUsageReport.Zero);
+        }
+
+        if (!TryReadGenerationId(run, out var generationId))
+        {
+            return AgentRunExecutionOutcome.Failure(SocialErrors.IdeaPackInvalid, providerCalled: false, AgentUsageReport.Zero);
+        }
+
+        var generation = await _generations.GetByIdAsync(generationId, cancellationToken);
+        if (generation is null || generation.WorkspaceId != run.WorkspaceId)
+        {
+            return AgentRunExecutionOutcome.Failure(SocialErrors.IdeaPackNotFound, providerCalled: false, AgentUsageReport.Zero);
+        }
+
+        var assembled = await _ideationAssembler.AssembleAsync(generation, cancellationToken);
+        if (assembled.IsFailure)
+        {
+            return AgentRunExecutionOutcome.Failure(assembled.Error, providerCalled: false, AgentUsageReport.Zero);
+        }
+
+        var executed = await _bus.SendAsync(
+            new ExecuteSocialIdeationCommand(run.WorkspaceId, run.Id, generation.Id, assembled.Value),
+            cancellationToken);
+        if (executed.IsFailure)
+        {
+            var providerCalled = executed.Error.Code != SocialErrors.AiConfigurationMissing.Code
+                && executed.Error.Code != SocialErrors.StrategyRequired.Code
+                && executed.Error.Code != SocialErrors.BrandVoiceNotFound.Code;
+            return AgentRunExecutionOutcome.Failure(
+                executed.Error,
+                providerCalled,
+                providerCalled ? new AgentUsageReport(0, 0, 0, 0) : AgentUsageReport.Zero);
+        }
+
+        return AgentRunExecutionOutcome.Success(
+            SerializeIdeaPack(executed.Value.PackId),
+            providerCalled: true,
+            new AgentUsageReport(executed.Value.LanguageTokens, 0, 0, 0));
+    }
+
+    private static bool TryReadGenerationId(AgentRun run, out Guid generationId)
+    {
+        generationId = Guid.Empty;
+        var parts = run.IdempotencyKey.Split(':');
+        return parts.Length == 3 && Guid.TryParseExact(parts[2], "N", out generationId);
+    }
+
+    private static string SerializeIdeaPack(Guid packId) =>
+        JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["schema"] = IdeaPackSchema,
+            ["packId"] = packId.ToString("D"),
+        });
 
     private static bool CrawlWasAttempted(Error error) =>
         error.Code is "Site.UrlUnreachable" or "Site.ReportInvalid";
