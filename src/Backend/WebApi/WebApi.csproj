@@ -39,6 +39,8 @@
     <ProjectReference Include="..\Modules\SocialPublishing\SocialPublishing.Infrastructure\SocialPublishing.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Agents\Agents.Application\Agents.Application.csproj" />
     <ProjectReference Include="..\Modules\Agents\Agents.Infrastructure\Agents.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\SiteIntelligence\SiteIntelligence.Application\SiteIntelligence.Application.csproj" />
+    <ProjectReference Include="..\Modules\SiteIntelligence\SiteIntelligence.Infrastructure\SiteIntelligence.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

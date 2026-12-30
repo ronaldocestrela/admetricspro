@@ -36,6 +36,10 @@ src/Frontend/WebApp/
 └── Program.cs                       # Pipeline ASP.NET Core e DI
 ```
 
+A tela de relatórios de site (roadmap 01, subfases 3.4 e 4.3) vive em `Components/Pages/SiteIntelligence/SiteReportPage.razor`. Rotas SEO: `/site-reports/seo` e `/workspaces/{workspaceId}/site-reports/seo`. Rotas GEO: `/site-reports/geo` e `/workspaces/{workspaceId}/site-reports/geo`. O cliente `ISiteReportsClient` (`Services/SiteIntelligence`) chama `/api/v1/site-reports`. A subfase 7.1 acrescenta o seletor de relatório anterior e `GetSiteReportDiffAsync`, que lê `GET /api/v1/site-reports/{id}/diff`. A geração da corrida reusa `IAgentsClient`. O frontend não referencia `SiteIntelligence.Infrastructure`.
+
+A tela da estratégia digital (roadmap 01, fase 5) vive em `Components/Pages/Agents/DigitalStrategyPage.razor`. Rotas: `/agents/strategy` e `/workspaces/{workspaceId}/agents/strategy`. Atalho «Estratégia digital» na barra lateral. A página lê o dossiê, enfileira `Strategist` com `inputHash` `strategy-v{versão}`, oferece **Atualizar estratégia** com hash `strategy-v{versão}-{yyyyMMddHHmmss}`, mostra mix, lacunas e plano 30/60/90, e aprova ou recusa pelos `POST` já existentes. A página não agenda a estratégia sozinha. `IAgentsClient.GetCurrentApprovedProposalAsync` lê `GET /api/v1/agents/proposals/current`. O frontend não chama SDK de modelo e não referencia `Agents.Infrastructure`.
+
 ---
 
 ## 2. Contratos de Estado: `ITenantStateProvider`

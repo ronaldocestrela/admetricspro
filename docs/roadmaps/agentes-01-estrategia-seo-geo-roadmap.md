@@ -59,7 +59,7 @@ Ordem interna: fundação do módulo, SEO determinístico, síntese do relatóri
 
 * **1.1.1 (TDD - Red):** Compliance no mesmo estilo da plataforma: Domain sem EF, AspNetCore, MassTransit, RabbitMQ e AWSSDK. Application sem Infrastructure e sem DbContext dos outros módulos. WebApp sem Infrastructure deste módulo. Handlers retornam `Result`. XML docs obrigatórios.
 * **1.1.2 (TDD - Green):** `SiteIntelligence.Domain`, `.Contracts`, `.Application`, `.Infrastructure`. `AddSiteIntelligenceModule` em `Program.cs`.
-* **1.1.3 (Docs):** `docs/modules/site-intelligence.md`. ADR `0056-site-intelligence-seo-and-geo.md` se o número estiver livre.
+* **1.1.3 (Docs):** `docs/modules/site-intelligence.md`. ADR `0057-site-intelligence-seo-and-geo.md` (0056 já registra o mediador Wolverine).
 
 ### Subfase 1.2 — Achado e relatório
 
@@ -129,12 +129,16 @@ Cada regra é uma classe pura com teste próprio. A evidência cita o que foi vi
 
 ### Subfase 3.3 — PDF
 
+Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligence.md). Decisão: [ADR 0061](../adr/0061-site-report-html-pdf.md).
+
 * **3.3.1 (TDD - Red):** A geração do PDF usa `IReportPdfStore` / `IObjectStore`. Falha de put devolve `Storage.WriteFailed` e a proposta continua disponível em JSON. A coluna de bytes não existe.
 * **3.3.2 (TDD - Green):** Chave `{tenant}/{workspace}/{report}.pdf` no bucket de relatórios. Put antes de gravar `PdfObjectKey`. HTML do PDF sai de template do módulo, sem SDK S3 fora de `BuildingBlocks.Infrastructure`.
 * **3.3.3 (TDD - Red / Green):** `GET` autenticado do PDF pela Web API. O browser não recebe endpoint do storage.
 * **3.3.4 (Docs):** Chave e erros `Storage.*` na spec.
 
 ### Subfase 3.4 — Tela
+
+Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligence.md).
 
 * **3.4.1 (TDD - Red / Green):** bUnit lista achados por severidade, mostra `NotMeasured` em velocidade e o aviso de síntese indisponível. Ação “gerar relatório” chama `POST` de corrida e acompanha `runId`.
 * **3.4.2 (Docs):** Fluxo na spec.
@@ -147,6 +151,8 @@ Objetivo: em cima do mesmo crawl (reutilizado, não um segundo download se o rel
 
 ### Subfase 4.1 — Regras
 
+Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligence.md). Decisão: [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md).
+
 * **4.1.1 (TDD - Red / Green):** `llms.txt` na raiz. Ausente → `Geo.LlmsTxtMissing` severidade `Medium`. Presente e com nome de marca divergente do dossiê → `Geo.BrandInconsistent`.
 * **4.1.2 (TDD - Red / Green):** Política de crawlers de IA em `robots.txt` (`GPTBot`, `Google-Extended`, `PerplexityBot`, `ClaudeBot`). Cada um bloqueado vira achado `Info` com a recomendação de decidir conscientemente. O relatório não recomenda “liberar todos” como ação automática.
 * **4.1.3 (TDD - Red / Green):** Citabilidade da página de oferta: definição da oferta nos primeiros 500 caracteres visíveis, autor ou organização identificável, data visível em conteúdo que parece artigo, estatística sem fonte atribuída (heurística: número percentual sem menção de fonte no mesmo bloco). Cada uma tem código `Geo.*` e teste com HTML fixture.
@@ -156,11 +162,15 @@ Objetivo: em cima do mesmo crawl (reutilizado, não um segundo download se o rel
 
 ### Subfase 4.2 — Relatório e proposta
 
+Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligence.md). Decisões: [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md) e [ADR 0062](../adr/0062-site-crawl-snapshot-object-storage.md).
+
 * **4.2.1 (TDD - Red / Green):** `BuildGeoReportCommand` reutiliza o snapshot de páginas do último crawl SEO do workspace se tiver menos de 24 horas. Sem snapshot, dispara o crawler. Síntese opcional pelo mesmo padrão da Fase 3, com porta `IGeoReportSummarizer`. Falha do modelo não derruba os achados.
 * **4.2.2 (TDD - Red / Green):** Gate `GeoProposalGate`, flag `agents.geo`, PDF no mesmo bucket, rotas `kind=Geo`.
 * **4.2.3 (Docs):** JSON de exemplo.
 
 ### Subfase 4.3 — Tela
+
+Entregue em 2026-12-28. Spec: [site-intelligence.md](../modules/site-intelligence.md). Decisão: [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md).
 
 * **4.3.1 (TDD - Red / Green):** A mesma página de relatórios ganha o kind GEO. bUnit cobre achado de `llms.txt` ausente e crawler de IA bloqueado como `Info`, não como erro da tela.
 * **4.3.2 (Docs):** Spec da UI.
@@ -168,6 +178,8 @@ Objetivo: em cima do mesmo crawl (reutilizado, não um segundo download se o rel
 ---
 
 ## 6. Fase 5 — Estrategista digital
+
+Entregue em 2026-12-28. Spec: [agents.md](../modules/agents.md). Decisão: [ADR 0058](../adr/0058-digital-strategist-agent.md).
 
 Objetivo: uma proposta de aquisição de leads que a agência consegue aprovar ou recusar. Orgânico e pago nascem no mesmo documento, com papéis diferentes.
 
@@ -193,7 +205,7 @@ O documento tem seções fixas. O gate recusa o que estiver fora.
   * hipóteses de teste, cada uma com canal e critério de parada.
 * **5.2.2 (TDD - Red):** Documento sem oferta, ou que prometa canal não conectado como “já ativo”, falha. Canal não conectado pode aparecer só como pré-requisito, com `connected: false`.
 * **5.2.3 (TDD - Green):** `DigitalStrategyDocument` no domínio de Agents, fábrica `Result`, gate registrado para `AgentKind.Strategist`.
-* **5.2.4 (Docs):** JSON completo de uma estratégia válida na spec. ADR `0057-digital-strategy-agent.md`.
+* **5.2.4 (Docs):** JSON completo de uma estratégia válida na spec. ADR `0058-digital-strategy-agent.md`.
 
 ### Subfase 5.3 — Adaptador
 
@@ -209,6 +221,8 @@ O documento tem seções fixas. O gate recusa o que estiver fora.
 ---
 
 ## 7. Fase 6 — Estratégia vigente e handoff
+
+Entregue em 2026-12-29. Spec: [agents.md](../modules/agents.md). Decisão: [ADR 0063](../adr/0063-current-strategy-and-channel-role-handoff.md).
 
 ### Subfase 6.1 — Aprovação
 
@@ -237,6 +251,8 @@ O documento tem seções fixas. O gate recusa o que estiver fora.
 * **7.2.2 (TDD - Green):** Hosted service no mesmo desenho dos workers já existentes, com lease se houver mais de uma instância (reusar o mecanismo de lease do dispatcher). A estratégia não é reagendada sozinha: a UI oferece “atualizar estratégia” e isso exige corrida explícita.
 * **7.2.3 (Docs):** Frequência e o que não é automático.
 
+Entregue em 2026-12-29. Spec: [site-intelligence.md](../modules/site-intelligence.md) e [agents.md](../modules/agents.md). Decisões: [ADR 0057](../adr/0057-site-intelligence-seo-and-geo.md) e [ADR 0064](../adr/0064-monthly-site-audit-schedule.md).
+
 ---
 
 ## 9. Variante: GEO como praça geográfica
@@ -262,5 +278,5 @@ Usar esta seção no lugar da Fase 4 somente se o produto confirmar que GEO é p
 * [ ] Falha da síntese ainda entrega o relatório determinístico.
 * [ ] PDF no object storage, sem coluna de bytes.
 * [ ] Estratégia com orçamento que não fecha é recusada pelo gate.
-* [ ] Aprovar a estratégia cria handoff e não cria post nem campanha.
-* [ ] Specs `site-intelligence.md` e atualização de `agents.md`, mais ADRs 0056 e 0057.
+* [x] Aprovar a estratégia cria handoff e não cria post nem campanha.
+* [ ] Specs `site-intelligence.md` e atualização de `agents.md`, mais ADRs 0057 e 0058.

@@ -31,4 +31,19 @@ public sealed class FakeAgentRunExecutorTests
         result.Usage.Images.Should().Be(0);
         result.Usage.VideoSeconds.Should().Be(0);
     }
+
+    /// <summary>
+    /// Compensate do agente falso é no-op e não lança.
+    /// </summary>
+    [Fact]
+    public async Task CompensateAsync_DeveSerNoOp()
+    {
+        var run = AgentRun.Queue(Guid.NewGuid(), AgentKind.Seo, "fake-key", Guid.NewGuid()).Value;
+        run.MarkRunning().IsSuccess.Should().BeTrue();
+        var executor = new FakeAgentRunExecutor();
+
+        var act = async () => await executor.CompensateAsync(run, CancellationToken.None);
+
+        await act.Should().NotThrowAsync();
+    }
 }

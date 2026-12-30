@@ -1,4 +1,3 @@
-using Analytics.Domain.Reports;
 using BuildingBlocks.Application.Storage;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Reports;

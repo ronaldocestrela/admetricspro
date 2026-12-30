@@ -181,6 +181,17 @@ public sealed class AgentsClient : IAgentsClient
             cancellationToken);
 
     /// <inheritdoc />
+    public Task<Result<CurrentApprovedProposalDto>> GetCurrentApprovedProposalAsync(
+        Guid workspaceId,
+        AgentKind agentKind,
+        CancellationToken cancellationToken = default) =>
+        GetForWorkspaceAsync<CurrentApprovedProposalDto>(
+            workspaceId,
+            $"/api/v1/agents/proposals/current?workspaceId={workspaceId}&agentKind={agentKind}",
+            "Erro de comunicação ao obter a proposta vigente",
+            cancellationToken);
+
+    /// <inheritdoc />
     public Task<Result<AgentHandoffsDto>> GetHandoffsAsync(
         Guid workspaceId,
         CancellationToken cancellationToken = default) =>

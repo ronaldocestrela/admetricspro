@@ -225,6 +225,87 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
     }
 
     /// <summary>
+    /// Flag agents.geo desligada devolve 403 Agents.AgentDisabled no enqueue Geo.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WhenGeoDisabled_ShouldReturnForbidden()
+    {
+        var workspaceId = Guid.NewGuid();
+        var host = CreateHost(
+            allowWrite: true,
+            seedDossier: true,
+            seedActiveRun: false,
+            workspaceId,
+            featurePolicy: new GeoDisabledAgentsFeaturePolicy());
+        var response = await host.Client.PostAsync(
+            "/api/v1/agents/runs",
+            JsonContent(new
+            {
+                workspaceId,
+                agentKind = "Geo",
+                inputHash = "hash-geo",
+                correlationId = Guid.NewGuid(),
+            }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be(AgentsErrors.AgentDisabled.Code);
+    }
+
+    /// <summary>
+    /// Com dossiê e flags ligadas o POST Strategist devolve 200 com runId e status Queued.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WhenStrategistEnabled_ShouldReturnQueuedRun()
+    {
+        var workspaceId = Guid.NewGuid();
+        var client = CreateHost(allowWrite: true, seedDossier: true, seedActiveRun: false, workspaceId).Client;
+        var response = await client.PostAsync(
+            "/api/v1/agents/runs",
+            JsonContent(new
+            {
+                workspaceId,
+                agentKind = "Strategist",
+                inputHash = "strategy-v1",
+                correlationId = Guid.NewGuid(),
+            }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions);
+        envelope!.IsSuccess.Should().BeTrue();
+        envelope.Value.RunId.Should().NotBe(Guid.Empty);
+        envelope.Value.Status.Should().Be(AgentRunStatus.Queued);
+    }
+
+    /// <summary>
+    /// Flag agents.strategist desligada devolve 403 Agents.AgentDisabled no enqueue Strategist.
+    /// </summary>
+    [Fact]
+    public async Task EnqueueRun_WhenStrategistDisabled_ShouldReturnForbidden()
+    {
+        var workspaceId = Guid.NewGuid();
+        var host = CreateHost(
+            allowWrite: true,
+            seedDossier: true,
+            seedActiveRun: false,
+            workspaceId,
+            featurePolicy: new StrategistDisabledAgentsFeaturePolicy());
+        var response = await host.Client.PostAsync(
+            "/api/v1/agents/runs",
+            JsonContent(new
+            {
+                workspaceId,
+                agentKind = "Strategist",
+                inputHash = "strategy-v1",
+                correlationId = Guid.NewGuid(),
+            }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<EnqueueAgentRunDto>>(JsonOptions);
+        envelope!.Error.Code.Should().Be(AgentsErrors.AgentDisabled.Code);
+    }
+
+    /// <summary>
     /// Replay de Succeeded devolve o snapshot mesmo com teto já estourado.
     /// </summary>
     [Fact]
@@ -518,6 +599,15 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
                 item.WorkspaceId == workspaceId && item.Status == DossierStatus.Current));
         }
 
+        public Task<IReadOnlyList<ClientDossier>> ListCurrentAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<ClientDossier> current = _items
+                .Where(item => item.Status == DossierStatus.Current)
+                .ToList();
+            return Task.FromResult(current);
+        }
+
         public Task AddAsync(ClientDossier dossier, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -636,6 +726,36 @@ public sealed class AgentsRunEndpointTests : IClassFixture<WebApplicationFactory
     {
         public Task<bool> IsRunEnabledAsync(Guid tenantId, AgentKind kind, CancellationToken cancellationToken = default) =>
             Task.FromResult(true);
+
+        public Task<bool> IsDispatchKilledAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<bool> IsPaidMutationsKilledAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<bool> IsAutoApplyEnabledAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+    }
+
+    private sealed class GeoDisabledAgentsFeaturePolicy : IAgentsFeaturePolicy
+    {
+        public Task<bool> IsRunEnabledAsync(Guid tenantId, AgentKind kind, CancellationToken cancellationToken = default) =>
+            Task.FromResult(kind != AgentKind.Geo);
+
+        public Task<bool> IsDispatchKilledAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<bool> IsPaidMutationsKilledAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<bool> IsAutoApplyEnabledAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+    }
+
+    private sealed class StrategistDisabledAgentsFeaturePolicy : IAgentsFeaturePolicy
+    {
+        public Task<bool> IsRunEnabledAsync(Guid tenantId, AgentKind kind, CancellationToken cancellationToken = default) =>
+            Task.FromResult(kind != AgentKind.Strategist);
 
         public Task<bool> IsDispatchKilledAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(false);

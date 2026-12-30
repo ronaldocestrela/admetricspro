@@ -33,18 +33,20 @@ public static class ObjectStorageServiceCollectionExtensions
         if (IsLocalProvider(options.Provider))
         {
             services.AddSingleton<IObjectStore, LocalObjectStore>();
-            return services;
         }
-
-        if (IsMinIoProvider(options.Provider))
+        else if (IsMinIoProvider(options.Provider))
         {
             services.AddSingleton<IAmazonS3>(sp => CreateAmazonS3Client(sp.GetRequiredService<IOptions<ObjectStorageOptions>>().Value));
             services.AddSingleton<IObjectStore, MinioObjectStore>();
-            return services;
+        }
+        else
+        {
+            throw new InvalidOperationException(
+                $"ObjectStorage:Provider '{options.Provider}' não é suportado. Use Local ou MinIO.");
         }
 
-        throw new InvalidOperationException(
-            $"ObjectStorage:Provider '{options.Provider}' não é suportado. Use Local ou MinIO.");
+        services.AddScoped<IReportPdfStore, ObjectStoreReportPdfStore>();
+        return services;
     }
 
     private static bool IsLocalProvider(string? provider) =>

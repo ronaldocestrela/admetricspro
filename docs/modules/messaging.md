@@ -204,8 +204,8 @@ O status vive em `agents.AgentRuns`, não em `messaging.UserInitiatedJobs`. O pu
 | :--- | :--- |
 | Tipo / routing key | `agents.run.requested.v1` |
 | Fila | `admetricspro.agents.run-requested` |
-| Consumidor | `AgentRunRequestedConsumer` (`WebApi/Messaging`) → `ExecuteAgentRunCommand` |
-| Payload | `tenantId` e `runId`. Sem token, senha, connection string, prompt ou hash |
+| Consumidor | `AgentRunRequestedConsumer` (`WebApi/Messaging`) → `ExecuteAgentRunCommand`. O despacho por `AgentKind` é interno ao execute (executor do host); o consumidor não ramifica |
+| Payload | `tenantId` e `runId`. Sem token, senha, connection string, prompt ou hash. Inalterado na subfase 1.3 de SiteIntelligence |
 | Prefetch | `Messaging:Consumers:AgentRun:Prefetch` (padrão 1, máx. 4) |
 | Sem `tenantId` | `Messaging.TenantRequired`; dead-letter; não abre `AgentsDbContext` |
 | Ack | `IntegrationResultDisposition`. `Agents.RunNotFound` é acknowledge com inbox |
@@ -213,6 +213,7 @@ O status vive em `agents.AgentRuns`, não em `messaging.UserInitiatedJobs`. O pu
 | `Messaging__Enabled=false` | Depois do commit da linha nova, `EnqueueAgentRunCommand` envia `ExecuteAgentRunCommand` no processo. A outbox permanece `Pending`. Replay de sucesso e conflito ativo não executam de novo |
 | Kill dispatch | `killswitch.agents.dispatch` no dispatcher, antes de publicar. Ligado, a corrida falha com `Agents.DispatchKilled` e o executor não é chamado |
 | Kill mutação paga | `killswitch.agents.paid-mutations` no guarda, antes de comando de escrita em Integrations. A proposta paga ainda pode ser gerada |
+| Agenda mensal SEO/GEO | `SiteAuditScheduleWorker` no mesmo lease `outbox-dispatch`. O tick envia `ScheduleMonthlySiteAuditsCommand` e grava outbox; não crawleia. Hash `seo-m{yyyyMM}` / `geo-m{yyyyMM}`. `Strategist` não entra. Papel `Api` não registra o worker |
 
 ## 5. Fluxo alvo (referência)
 
@@ -280,7 +281,7 @@ Consumidor **não** usa exceção para forçar retry em falha de negócio cobert
 | `Scheduler` | Publicação apenas | Sim (lease `outbox-dispatch` compartilhado) | Sim | Não |
 | `Consumer` | Consumidores | Não | Sim | Não |
 
-Lease único `MessagingSchedulerLeases.outbox-dispatch` via `IMessagingSchedulerLeader` — Meta, orgânico, dunning, trial e `OutboxDispatchWorker` competem pelo mesmo líder.
+Lease único `MessagingSchedulerLeases.outbox-dispatch` via `IMessagingSchedulerLeader` — Meta, orgânico, agenda SEO/GEO, dunning, trial e `OutboxDispatchWorker` competem pelo mesmo líder.
 
 **Dead-letter (Backoffice):** `GET /api/v1/admin/messaging/dead-letters`, `POST /api/v1/admin/messaging/dead-letters/{eventId}/reprocess` com corpo opcional `{ "tenantId": "..." }`. Detalhes em [backoffice-messaging-dead-letters.md](backoffice-messaging-dead-letters.md).
 

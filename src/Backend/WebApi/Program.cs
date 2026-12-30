@@ -21,6 +21,7 @@ using Automations.Application.DependencyInjection;
 using Automations.Infrastructure.DependencyInjection;
 using SocialPublishing.Infrastructure.DependencyInjection;
 using Agents.Infrastructure.DependencyInjection;
+using SiteIntelligence.Infrastructure.DependencyInjection;
 using WebApi.Extensions;
 using Wolverine;
 using JasperFx;
@@ -45,7 +46,8 @@ builder.Host.UseWolverine(opts =>
         typeof(Analytics.Application.DependencyInjection.AnalyticsApplicationServiceExtensions).Assembly,
         typeof(Automations.Application.DependencyInjection.AutomationsApplicationExtensions).Assembly,
         typeof(SocialPublishing.Application.Status.Queries.GetSocialModuleStatus.GetSocialModuleStatusQuery).Assembly,
-        typeof(Agents.Application.Runs.Commands.EnqueueAgentRun.EnqueueAgentRunCommand).Assembly);
+        typeof(Agents.Application.Runs.Commands.EnqueueAgentRun.EnqueueAgentRunCommand).Assembly,
+        typeof(SiteIntelligence.Application.SiteIntelligenceApplicationAssembly).Assembly);
 });
 // O callback contém code/state na query; não registrar URLs de entrada em logs padrão.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
@@ -136,9 +138,33 @@ builder.Services.AddAutomationsApplication();
 builder.Services.AddAutomationsInfrastructure(builder.Configuration);
 builder.Services.AddSocialPublishingModule(builder.Configuration);
 builder.Services.AddAgentsModule(builder.Configuration);
+builder.Services.AddSiteIntelligenceModule(builder.Configuration);
 builder.Services.AddScoped<WebApi.ProposalAudit.IAgentsProposalDecisionAudit, WebApi.ProposalAudit.AgentsProposalDecisionAudit>();
 builder.Services.RemoveAll<Agents.Application.Abstractions.IAgentsFeaturePolicy>();
 builder.Services.AddScoped<Agents.Application.Abstractions.IAgentsFeaturePolicy, WebApi.AgentsFlags.AgentsFeatureFlagPolicy>();
+builder.Services.AddScoped<Agents.Application.Runs.FakeAgentRunExecutor>();
+builder.Services.AddScoped<Agents.Application.Strategy.IStrategyInputAssembler, WebApi.AgentsRuns.StrategyInputAssembler>();
+builder.Services.RemoveAll<Agents.Application.Abstractions.IAgentRunExecutor>();
+builder.Services.AddScoped<Agents.Application.Abstractions.IAgentRunExecutor, WebApi.AgentsRuns.HostAgentRunExecutor>();
+builder.Services.RemoveAll<Agents.Application.Abstractions.IProposalGateRegistry>();
+builder.Services.AddScoped<Agents.Application.Abstractions.IProposalGateRegistry>(sp =>
+{
+    var reports = sp.GetRequiredService<SiteIntelligence.Application.Abstractions.ISiteReportRepository>();
+    var generic = new Agents.Application.Proposals.NonEmptyJsonProposalGate();
+    var seo = new WebApi.AgentsRuns.SeoProposalGate(reports);
+    var geo = new WebApi.AgentsRuns.GeoProposalGate(reports);
+    var strategy = new Agents.Application.Strategy.StrategyProposalGate();
+    var gates = Enum.GetValues<Agents.Domain.Runs.AgentKind>().ToDictionary(
+        kind => kind,
+        kind => kind switch
+        {
+            Agents.Domain.Runs.AgentKind.Seo => (Agents.Application.Abstractions.IProposalGate)seo,
+            Agents.Domain.Runs.AgentKind.Geo => geo,
+            Agents.Domain.Runs.AgentKind.Strategist => strategy,
+            _ => generic,
+        });
+    return new Agents.Application.Proposals.ProposalGateRegistry(gates);
+});
 builder.Services.RemoveAll<SocialPublishing.Application.Abstractions.IEditorialPlanningAgentPolicy>();
 builder.Services.AddScoped<SocialPublishing.Application.Abstractions.IEditorialPlanningAgentPolicy, WebApi.Social.EditorialPlanningAgentFeaturePolicy>();
 builder.Services.AddOrganicMediaVolumeMigration(builder.Configuration);
@@ -162,6 +188,13 @@ builder.Services.AddOptions<SocialPublishing.Application.Options.SocialPublishin
 if (MessagingHostRolePolicy.ShouldRegisterSchedulerWorkers(messagingHostRole))
 {
     builder.Services.AddHostedService<WebApi.Background.SocialPublishingDispatchWorker>();
+}
+builder.Services.AddOptions<WebApi.Background.SiteAuditScheduleOptions>()
+    .BindConfiguration(WebApi.Background.SiteAuditScheduleOptions.SectionName)
+    .Validate(o => o.IntervalSeconds >= 5, "Intervalo da agenda SEO/GEO deve ser >= 5 segundos.");
+if (MessagingHostRolePolicy.ShouldRegisterSchedulerWorkers(messagingHostRole))
+{
+    builder.Services.AddHostedService<WebApi.Background.SiteAuditScheduleWorker>();
 }
 builder.Services.Configure<Master.Infrastructure.Services.ImpersonationJwtOptions>(options =>
 {

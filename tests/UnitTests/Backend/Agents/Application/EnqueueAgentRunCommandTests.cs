@@ -1,5 +1,6 @@
 using Agents.Application.Abstractions;
 using Agents.Application.Messaging;
+using Agents.Application.Runs;
 using Agents.Application.Runs.Commands.EnqueueAgentRun;
 using Agents.Application.Runs.Commands.ExecuteAgentRun;
 using Agents.Domain;
@@ -848,6 +849,16 @@ public sealed class EnqueueAgentRunCommandTests
                 }
             }
 
+            return Task.FromResult(current);
+        }
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<ClientDossier>> ListCurrentAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<ClientDossier> current = _items
+                .Where(item => item.Status == DossierStatus.Current)
+                .ToList();
             return Task.FromResult(current);
         }
 

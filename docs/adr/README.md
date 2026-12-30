@@ -66,6 +66,12 @@ Este repositório registra todas as decisões arquiteturais fundamentais adotada
 | [0054](0054-editorial-planning-agent.md) | Agente de IA para proposta de cronograma editorial com gate de domínio | Aceito | 2026-11-30 |
 | [0055](0055-agents-studio-bounded-context.md) | Bounded context Agents e banco dedicado por tenant | Aceito | 2026-12-14 |
 | [0056](0056-wolverine-in-process-mediator.md) | Mediador in-process com Wolverine | Aceito | 2026-12-23 |
+| [0057](0057-site-intelligence-seo-and-geo.md) | Bounded context SiteIntelligence para relatórios de SEO e GEO | Aceito | 2026-12-25 |
+| [0058](0058-digital-strategist-agent.md) | Estrategista digital e proposta agents.strategy.v1 | Aceito | 2026-12-28 |
+| [0061](0061-site-report-html-pdf.md) | PDF do relatório de site a partir de template HTML | Aceito | 2026-12-28 |
+| [0062](0062-site-crawl-snapshot-object-storage.md) | Snapshot do crawl de site no bucket de relatórios | Aceito | 2026-12-28 |
+| [0063](0063-current-strategy-and-channel-role-handoff.md) | Estratégia vigente e handoff por papel de canal | Aceito | 2026-12-29 |
+| [0064](0064-monthly-site-audit-schedule.md) | Agenda mensal de auditoria SEO e GEO | Aceito | 2026-12-29 |
 
 ---
 

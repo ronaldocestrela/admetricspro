@@ -23,6 +23,7 @@ public sealed class ProposalGateRegistry : IProposalGateRegistry
 
     /// <summary>
     /// Cria o registro da plataforma com o gate genérico para os dez kinds.
+    /// O host substitui o kind <see cref="AgentKind.Seo"/> por <c>SeoProposalGate</c>.
     /// </summary>
     /// <returns>Registro pronto para a composição do módulo.</returns>
     public static ProposalGateRegistry CreateDefault()

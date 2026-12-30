@@ -50,6 +50,15 @@ public sealed class TenantSidebarTests : BunitTestBase
 
         var dossierLink = cut.Find("a[href='agents/dossier']");
         dossierLink.TextContent.Should().Contain("Dossiê do cliente");
+
+        var seoReportLink = cut.Find("a[href='site-reports/seo']");
+        seoReportLink.TextContent.Should().Contain("Relatório SEO");
+
+        var geoReportLink = cut.Find("a[href='site-reports/geo']");
+        geoReportLink.TextContent.Should().Contain("Relatório GEO");
+
+        var strategyLink = cut.Find("a[href='agents/strategy']");
+        strategyLink.TextContent.Should().Contain("Estratégia digital");
     }
 
     /// <summary>

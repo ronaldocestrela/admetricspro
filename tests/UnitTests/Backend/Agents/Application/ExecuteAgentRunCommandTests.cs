@@ -87,6 +87,7 @@ public sealed class ExecuteAgentRunCommandTests
         proposal.Version.Should().Be(1);
         proposal.Status.Should().Be(ProposalStatus.PendingApproval);
         proposal.PayloadJson.Should().Be(MinimumPayload);
+        await _executor.DidNotReceive().CompensateAsync(Arg.Any<AgentRun>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -107,6 +108,7 @@ public sealed class ExecuteAgentRunCommandTests
         run.Status.Should().Be(AgentRunStatus.Failed);
         run.FailureCode.Should().Be(AgentsErrors.ProposalInvalid.Code);
         _proposals.Items.Should().BeEmpty();
+        await _executor.Received(1).CompensateAsync(run, Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -308,6 +310,7 @@ public sealed class ExecuteAgentRunCommandTests
         run.Status.Should().Be(AgentRunStatus.Failed);
         run.FailureCode.Should().Be(AgentsErrors.DispatchKilled.Code);
         await _executor.DidNotReceive().ExecuteAsync(Arg.Any<AgentRun>(), Arg.Any<CancellationToken>());
+        await _executor.DidNotReceive().CompensateAsync(Arg.Any<AgentRun>(), Arg.Any<CancellationToken>());
         _proposals.Items.Should().BeEmpty();
         _ledger.Held(AgentUsageClass.LanguageTokens).Should().Be(0);
         _ledger.Reservations.Should().ContainSingle(item => item.Status == AgentUsageReservationStatus.Released);

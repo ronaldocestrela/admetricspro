@@ -129,6 +129,9 @@ public sealed class ClientDossierRepositoryTests(SqlServerFixture fixture)
 
         (await scope.Dossiers.GetCurrentByWorkspaceAsync(workspaceId, CancellationToken.None)).Should().NotBeNull();
         (await scope.Dossiers.GetCurrentByWorkspaceAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeNull();
+
+        var listed = await scope.Dossiers.ListCurrentAsync(CancellationToken.None);
+        listed.Should().ContainSingle(item => item.WorkspaceId == workspaceId && item.Status == DossierStatus.Current);
     }
 
     /// <summary>

@@ -11,11 +11,15 @@ namespace Agents.Application.Proposals;
 public sealed class NonEmptyJsonProposalGate : IProposalGate
 {
     /// <inheritdoc />
-    public Result<ProposalDocument> Evaluate(string payloadJson)
+    public Task<Result<ProposalDocument>> EvaluateAsync(
+        string payloadJson,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (string.IsNullOrWhiteSpace(payloadJson))
         {
-            return Result<ProposalDocument>.Failure(AgentsErrors.ProposalInvalid);
+            return Task.FromResult(Result<ProposalDocument>.Failure(AgentsErrors.ProposalInvalid));
         }
 
         var trimmed = payloadJson.Trim();
@@ -24,14 +28,14 @@ public sealed class NonEmptyJsonProposalGate : IProposalGate
             using var document = JsonDocument.Parse(trimmed);
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
-                return Result<ProposalDocument>.Failure(AgentsErrors.ProposalInvalid);
+                return Task.FromResult(Result<ProposalDocument>.Failure(AgentsErrors.ProposalInvalid));
             }
         }
         catch (JsonException)
         {
-            return Result<ProposalDocument>.Failure(AgentsErrors.ProposalInvalid);
+            return Task.FromResult(Result<ProposalDocument>.Failure(AgentsErrors.ProposalInvalid));
         }
 
-        return Result<ProposalDocument>.Success(new ProposalDocument(trimmed));
+        return Task.FromResult(Result<ProposalDocument>.Success(new ProposalDocument(trimmed)));
     }
 }

@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\Backend\Modules\Automations\Automations.Application\Automations.Application.csproj" />
     <ProjectReference Include="..\..\Backend\Modules\SocialPublishing\SocialPublishing.Application\SocialPublishing.Application.csproj" />
     <ProjectReference Include="..\..\Backend\Modules\Agents\Agents.Application\Agents.Application.csproj" />
+    <ProjectReference Include="..\..\Backend\Modules\SiteIntelligence\SiteIntelligence.Contracts\SiteIntelligence.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

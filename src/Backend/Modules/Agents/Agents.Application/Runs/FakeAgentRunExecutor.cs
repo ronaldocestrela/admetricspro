@@ -24,4 +24,12 @@ public sealed class FakeAgentRunExecutor : IAgentRunExecutor
             providerCalled: true,
             AgentUsageReservationTable.ReportFor(run.Kind)));
     }
+
+    /// <inheritdoc />
+    public Task CompensateAsync(AgentRun run, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.CompletedTask;
+    }
 }

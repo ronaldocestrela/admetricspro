@@ -1,3 +1,4 @@
+using Analytics.Domain.Reports;
 using Analytics.Infrastructure.Reports;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Application.Storage;
@@ -10,7 +11,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using UnitTests.Backend.ObjectStorage;
 using Xunit;
-using Analytics.Domain.Reports;
 
 namespace UnitTests.Backend.Reports;
 

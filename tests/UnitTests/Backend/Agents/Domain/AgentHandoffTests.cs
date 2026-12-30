@@ -3,8 +3,10 @@ using Agents.Domain.Dossiers;
 using Agents.Domain.Handoffs;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
+using Agents.Domain.Strategy;
 using BuildingBlocks.Domain.Primitives;
 using FluentAssertions;
+using UnitTests.Backend.Agents;
 
 namespace UnitTests.Backend.Agents.Domain;
 
@@ -18,18 +20,19 @@ public sealed class AgentHandoffTests
     private static readonly Guid DecidedByUserId = Guid.Parse("11111111-2222-3333-4444-555555555555");
     private static readonly DateTime DecidedAtUtc = new(2026, 12, 21, 21, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime CreatedAtUtc = new(2026, 12, 21, 21, 5, 0, DateTimeKind.Utc);
-    private const string PayloadJson = """{"schema":"agents.fake.v1"}""";
+    private const string FakePayloadJson = """{"schema":"agents.fake.v1"}""";
 
     /// <summary>
-    /// Estratégia aprovada com Instagram orgânico e Meta Ads libera SocialIdeation e PaidMeta.
+    /// Estratégia aprovada com Instagram orgânico e Meta Ads em papel Paid libera SocialIdeation e PaidMeta.
     /// </summary>
     [Fact]
-    public void OpenFromApprovedStrategy_ComOrganicoEMetaAds_DeveLiberarSocialEPaidMeta()
+    public void OpenFromApprovedStrategy_ComOrganicoEMetaAdsPaid_DeveLiberarSocialEPaidMeta()
     {
-        var strategy = SeedApproved(AgentKind.Strategist);
+        var document = Parse(StrategyPayloadFixtures.OrganicInstagramAndPaidMeta());
+        var strategy = SeedApproved(AgentKind.Strategist, document.PayloadJson);
         var dossier = SeedDossier(AcquisitionChannel.OrganicInstagram, AcquisitionChannel.MetaAds);
 
-        var destinations = StrategyHandoffEligibility.Resolve(dossier);
+        var destinations = StrategyHandoffEligibility.Resolve(dossier, document);
         destinations.Should().Equal(AgentKind.SocialIdeation, AgentKind.PaidMeta);
 
         var opened = AgentHandoff.OpenFromApprovedStrategy(strategy, dossier, CreatedAtUtc);
@@ -46,15 +49,57 @@ public sealed class AgentHandoffTests
     }
 
     /// <summary>
-    /// Dossiê só com Meta Ads libera SocialIdeation e PaidMeta, sem PaidGoogle.
+    /// Meta Ads no dossiê com papel Organic no mix não abre PaidMeta.
+    /// </summary>
+    [Fact]
+    public void OpenFromApprovedStrategy_MetaAdsComPapelOrganic_DeveLiberarSomenteSocialIdeation()
+    {
+        var document = Parse(StrategyPayloadFixtures.OrganicInstagramAndOrganicMeta());
+        var strategy = SeedApproved(AgentKind.Strategist, document.PayloadJson);
+        var dossier = SeedDossier(AcquisitionChannel.OrganicInstagram, AcquisitionChannel.MetaAds);
+
+        StrategyHandoffEligibility.Resolve(dossier, document)
+            .Should().Equal(AgentKind.SocialIdeation);
+
+        var opened = AgentHandoff.OpenFromApprovedStrategy(strategy, dossier, CreatedAtUtc);
+
+        opened.IsSuccess.Should().BeTrue();
+        opened.Value.Should().ContainSingle()
+            .Which.DestinationKind.Should().Be(AgentKind.SocialIdeation);
+        opened.Value.Should().NotContain(handoff => handoff.DestinationKind == AgentKind.PaidMeta);
+    }
+
+    /// <summary>
+    /// Meta Ads com papel Both abre PaidMeta.
+    /// </summary>
+    [Fact]
+    public void OpenFromApprovedStrategy_MetaAdsComPapelBoth_DeveLiberarPaidMeta()
+    {
+        var document = Parse(StrategyPayloadFixtures.OrganicInstagramAndBothMeta());
+        var strategy = SeedApproved(AgentKind.Strategist, document.PayloadJson);
+        var dossier = SeedDossier(AcquisitionChannel.OrganicInstagram, AcquisitionChannel.MetaAds);
+
+        StrategyHandoffEligibility.Resolve(dossier, document)
+            .Should().Equal(AgentKind.SocialIdeation, AgentKind.PaidMeta);
+
+        var opened = AgentHandoff.OpenFromApprovedStrategy(strategy, dossier, CreatedAtUtc);
+
+        opened.IsSuccess.Should().BeTrue();
+        opened.Value.Select(handoff => handoff.DestinationKind)
+            .Should().Equal(AgentKind.SocialIdeation, AgentKind.PaidMeta);
+    }
+
+    /// <summary>
+    /// Dossiê só com Meta Ads em papel Paid libera SocialIdeation e PaidMeta, sem PaidGoogle.
     /// </summary>
     [Fact]
     public void OpenFromApprovedStrategy_SomenteMetaAds_DeveLiberarSocialEPaidMetaSemPaidGoogle()
     {
-        var strategy = SeedApproved(AgentKind.Strategist);
+        var document = Parse(StrategyPayloadFixtures.PaidOnly(AcquisitionChannel.MetaAds));
+        var strategy = SeedApproved(AgentKind.Strategist, document.PayloadJson);
         var dossier = SeedDossier(AcquisitionChannel.MetaAds);
 
-        var destinations = StrategyHandoffEligibility.Resolve(dossier);
+        var destinations = StrategyHandoffEligibility.Resolve(dossier, document);
         destinations.Should().Equal(AgentKind.SocialIdeation, AgentKind.PaidMeta);
         destinations.Should().NotContain(AgentKind.PaidGoogle);
 
@@ -66,15 +111,51 @@ public sealed class AgentHandoffTests
     }
 
     /// <summary>
+    /// Google Ads no dossiê com papel Paid abre PaidGoogle.
+    /// </summary>
+    [Fact]
+    public void OpenFromApprovedStrategy_GoogleAdsPaid_DeveLiberarPaidGoogle()
+    {
+        var document = Parse(StrategyPayloadFixtures.PaidOnly(AcquisitionChannel.GoogleAds));
+        var strategy = SeedApproved(AgentKind.Strategist, document.PayloadJson);
+        var dossier = SeedDossier(AcquisitionChannel.GoogleAds);
+
+        StrategyHandoffEligibility.Resolve(dossier, document)
+            .Should().Equal(AgentKind.SocialIdeation, AgentKind.PaidGoogle);
+
+        var opened = AgentHandoff.OpenFromApprovedStrategy(strategy, dossier, CreatedAtUtc);
+
+        opened.IsSuccess.Should().BeTrue();
+        opened.Value.Select(handoff => handoff.DestinationKind)
+            .Should().Equal(AgentKind.SocialIdeation, AgentKind.PaidGoogle);
+    }
+
+    /// <summary>
+    /// Canal Ads no dossiê sem item correspondente no mix não abre o kind pago.
+    /// </summary>
+    [Fact]
+    public void Resolve_CanalAdsSemItemNoMix_NaoGeraKindPago()
+    {
+        var document = Parse(StrategyPayloadFixtures.OrganicOnly());
+        var dossier = SeedDossier(AcquisitionChannel.OrganicInstagram, AcquisitionChannel.GoogleAds);
+
+        var destinations = StrategyHandoffEligibility.Resolve(dossier, document);
+
+        destinations.Should().Equal(AgentKind.SocialIdeation);
+        destinations.Should().NotContain(AgentKind.PaidGoogle);
+    }
+
+    /// <summary>
     /// Lista de canais vazia ainda libera SocialIdeation e nenhum kind pago.
     /// </summary>
     [Fact]
     public void OpenFromApprovedStrategy_CanaisVazios_DeveLiberarSomenteSocialIdeation()
     {
-        var strategy = SeedApproved(AgentKind.Strategist);
+        var document = Parse(StrategyPayloadFixtures.OrganicOnly());
+        var strategy = SeedApproved(AgentKind.Strategist, document.PayloadJson);
         var dossier = SeedDossier();
 
-        StrategyHandoffEligibility.Resolve(dossier).Should().Equal(AgentKind.SocialIdeation);
+        StrategyHandoffEligibility.Resolve(dossier, document).Should().Equal(AgentKind.SocialIdeation);
 
         var opened = AgentHandoff.OpenFromApprovedStrategy(strategy, dossier, CreatedAtUtc);
 
@@ -84,7 +165,7 @@ public sealed class AgentHandoffTests
     }
 
     /// <summary>
-    /// Canal pago ausente no dossiê não gera o kind correspondente.
+    /// Canal pago ausente no dossiê não gera o kind correspondente, mesmo com papel Paid no mix.
     /// </summary>
     [Theory]
     [InlineData(AcquisitionChannel.GoogleAds, AgentKind.PaidGoogle)]
@@ -95,11 +176,13 @@ public sealed class AgentHandoffTests
         AgentKind expectedPaid)
     {
         var withChannel = SeedDossier(listed);
-        StrategyHandoffEligibility.Resolve(withChannel)
+        StrategyHandoffEligibility.Resolve(withChannel, Parse(StrategyPayloadFixtures.PaidOnly(listed)))
             .Should().Equal(AgentKind.SocialIdeation, expectedPaid);
 
         var withoutPaid = SeedDossier(AcquisitionChannel.OrganicFacebook);
-        var destinations = StrategyHandoffEligibility.Resolve(withoutPaid);
+        var destinations = StrategyHandoffEligibility.Resolve(
+            withoutPaid,
+            Parse(StrategyPayloadFixtures.PaidOnly(listed)));
         destinations.Should().Equal(AgentKind.SocialIdeation);
         destinations.Should().NotContain(expectedPaid);
         destinations.Should().NotContain(AgentKind.PaidMeta);
@@ -115,8 +198,12 @@ public sealed class AgentHandoffTests
             AcquisitionChannel.OrganicInstagram,
             AcquisitionChannel.OrganicFacebook,
             AcquisitionChannel.OrganicTikTok);
+        var document = Parse(StrategyPayloadFixtures.Document(
+            StrategyPayloadFixtures.MixItem("OrganicInstagram", "Organic"),
+            StrategyPayloadFixtures.MixItem("OrganicFacebook", "Organic"),
+            StrategyPayloadFixtures.MixItem("OrganicTikTok", "Organic")));
 
-        var destinations = StrategyHandoffEligibility.Resolve(dossier);
+        var destinations = StrategyHandoffEligibility.Resolve(dossier, document);
 
         destinations.Should().Equal(AgentKind.SocialIdeation);
         destinations.Should().NotContain(
@@ -129,12 +216,27 @@ public sealed class AgentHandoffTests
     }
 
     /// <summary>
+    /// Payload que não é agents.strategy.v1 não abre handoff.
+    /// </summary>
+    [Fact]
+    public void OpenFromApprovedStrategy_PayloadInvalido_DeveFalharComProposalInvalid()
+    {
+        var strategy = SeedApproved(AgentKind.Strategist, FakePayloadJson);
+        var dossier = SeedDossier(AcquisitionChannel.MetaAds);
+
+        var opened = AgentHandoff.OpenFromApprovedStrategy(strategy, dossier, CreatedAtUtc);
+
+        opened.IsFailure.Should().BeTrue();
+        opened.Error.Code.Should().Be(AgentsErrors.ProposalInvalid.Code);
+    }
+
+    /// <summary>
     /// Proposta ainda pendente não abre handoff.
     /// </summary>
     [Fact]
     public void OpenFromApprovedStrategy_Pendente_DeveFalharComApprovalRequired()
     {
-        var pending = AgentProposal.Create(WorkspaceId, AgentKind.Strategist, RunId, PayloadJson).Value;
+        var pending = AgentProposal.Create(WorkspaceId, AgentKind.Strategist, RunId, FakePayloadJson).Value;
         var dossier = SeedDossier(AcquisitionChannel.MetaAds);
 
         var opened = AgentHandoff.OpenFromApprovedStrategy(pending, dossier, CreatedAtUtc);
@@ -149,7 +251,7 @@ public sealed class AgentHandoffTests
     [Fact]
     public void OpenFromApprovedStrategy_Recusada_DeveFalharComApprovalRequired()
     {
-        var rejected = AgentProposal.Create(WorkspaceId, AgentKind.Strategist, RunId, PayloadJson).Value;
+        var rejected = AgentProposal.Create(WorkspaceId, AgentKind.Strategist, RunId, FakePayloadJson).Value;
         rejected.Reject(DecidedByUserId, DecidedAtUtc, "fora do briefing").IsSuccess.Should().BeTrue();
         var dossier = SeedDossier(AcquisitionChannel.MetaAds);
 
@@ -168,7 +270,7 @@ public sealed class AgentHandoffTests
     [InlineData(AgentKind.PaidMeta)]
     public void OpenFromApprovedStrategy_KindDiferenteDeStrategist_DeveFalharComApprovalRequired(AgentKind kind)
     {
-        var approved = SeedApproved(kind);
+        var approved = SeedApproved(kind, FakePayloadJson);
         var dossier = SeedDossier(AcquisitionChannel.MetaAds);
 
         var opened = AgentHandoff.OpenFromApprovedStrategy(approved, dossier, CreatedAtUtc);
@@ -224,7 +326,7 @@ public sealed class AgentHandoffTests
     [Fact]
     public void OpenFromApprovedStrategy_DossieDeOutroWorkspace_DeveFalhar()
     {
-        var strategy = SeedApproved(AgentKind.Strategist);
+        var strategy = SeedApproved(AgentKind.Strategist, StrategyPayloadFixtures.PaidOnly(AcquisitionChannel.MetaAds));
         var other = ClientDossier.Create(
             Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
             "https://cliente.example/oferta",
@@ -244,9 +346,16 @@ public sealed class AgentHandoffTests
         opened.Error.Code.Should().Be(AgentsErrors.DossierNotFound.Code);
     }
 
-    private static AgentProposal SeedApproved(AgentKind kind)
+    private static DigitalStrategyDocument Parse(string payload)
     {
-        var proposal = AgentProposal.Create(WorkspaceId, kind, RunId, PayloadJson).Value;
+        var created = DigitalStrategyDocument.Create(payload);
+        created.IsSuccess.Should().BeTrue();
+        return created.Value;
+    }
+
+    private static AgentProposal SeedApproved(AgentKind kind, string payloadJson)
+    {
+        var proposal = AgentProposal.Create(WorkspaceId, kind, RunId, payloadJson).Value;
         proposal.Approve(DecidedByUserId, DecidedAtUtc, "pode seguir").IsSuccess.Should().BeTrue();
         return proposal;
     }

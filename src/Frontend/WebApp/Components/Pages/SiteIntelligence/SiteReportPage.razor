@@ -1,0 +1,606 @@
+@page "/site-reports/seo"
+@page "/site-reports/geo"
+@page "/workspaces/{WorkspaceId:guid}/site-reports/seo"
+@page "/workspaces/{WorkspaceId:guid}/site-reports/geo"
+@layout WebApp.Components.Layout.TenantMainLayout
+@using global::Agents.Application.Dossiers.DTOs
+@using global::Agents.Application.Proposals.DTOs
+@using global::Agents.Application.Runs.DTOs
+@using global::Agents.Domain
+@using global::Agents.Domain.Runs
+@using BuildingBlocks.Domain.Primitives
+@using global::SiteIntelligence.Contracts.Reports
+@using Microsoft.AspNetCore.Components
+@using WebApp.Components.Pages.Agents
+@using WebApp.Components.SiteIntelligence
+@using WebApp.Services.Agents
+@using WebApp.Services.SiteIntelligence
+@using WebApp.State
+@inject IAgentsClient AgentsClient
+@inject ISiteReportsClient SiteReportsClient
+@inject IWorkspaceContextStateProvider WorkspaceContextStateProvider
+@inject NavigationManager Navigation
+@inject IJSRuntime JSRuntime
+@implements IDisposable
+
+<PageTitle>@PageHeading</PageTitle>
+
+<div class="@($"{TestIdPrefix}-page")" data-testid="@($"{TestIdPrefix}-page")">
+    <header class="mb-4">
+        <h1 class="h3">@PageHeading</h1>
+        <p class="text-muted mb-2">@PageLead</p>
+        <nav class="btn-group" data-testid="@($"{TestIdPrefix}-kind-switch")" aria-label="Tipo de relatório">
+            <a class="btn btn-sm @(IsGeo ? "btn-outline-secondary" : "btn-secondary")"
+               data-testid="@($"{TestIdPrefix}-kind-seo")"
+               href="@SeoHref">SEO</a>
+            <a class="btn btn-sm @(IsGeo ? "btn-secondary" : "btn-outline-secondary")"
+               data-testid="@($"{TestIdPrefix}-kind-geo")"
+               href="@GeoHref">GEO</a>
+        </nav>
+    </header>
+
+    @if (_activeWorkspaceId == Guid.Empty)
+    {
+        <div class="alert alert-info" data-testid="@($"{TestIdPrefix}-select-workspace")">
+            Selecione um cliente ativo na barra lateral para abrir o @PageHeading.ToLowerInvariant().
+        </div>
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="alert alert-danger" data-testid="@($"{TestIdPrefix}-error")">@_error</div>
+        }
+
+        @if (_isLoading)
+        {
+            <p class="text-muted" data-testid="@($"{TestIdPrefix}-loading")">Carregando relatório…</p>
+        }
+        else
+        {
+            @if (_dossierMissing)
+            {
+                <div class="alert alert-warning" data-testid="@($"{TestIdPrefix}-dossier-missing")">
+                    Não há dossiê vigente neste workspace.
+                    <a data-testid="@($"{TestIdPrefix}-dossier-link")" href="@DossierHref">Abrir o formulário do dossiê</a>
+                </div>
+            }
+
+            <section class="mb-4">
+                <button type="button"
+                        class="btn btn-primary"
+                        data-testid="@($"{TestIdPrefix}-generate")"
+                        disabled="@(_dossierMissing || _isBusy || _runActive)"
+                        @onclick="GenerateAsync">
+                    Gerar relatório
+                </button>
+            </section>
+
+            @if (_activeRun is not null)
+            {
+                <section class="mb-4" data-testid="@($"{TestIdPrefix}-run")">
+                    <h2 class="h5">Corrida</h2>
+                    <p class="small text-muted mb-1">@_activeRun.RunId</p>
+                    <AgentRunStatusPanel RunId="_activeRun.RunId"
+                                         WorkspaceId="_activeWorkspaceId"
+                                         InitialSnapshot="_activeRun"
+                                         OnTerminal="HandleRunTerminalAsync" />
+                </section>
+            }
+
+            @if (_pendingProposal is not null)
+            {
+                <div class="alert alert-info" data-testid="@($"{TestIdPrefix}-pending-proposal")">
+                    Há uma proposta @KindLabel aguardando decisão.
+                    <a href="@StudioHref">Abrir o estúdio de agentes</a>
+                </div>
+            }
+
+            @if (_report is null)
+            {
+                <p class="text-muted" data-testid="@($"{TestIdPrefix}-empty")">
+                    Nenhum relatório @KindLabel neste workspace. Use Gerar relatório para coletar o site.
+                </p>
+            }
+            else
+            {
+                @if (_reports.Count > 1)
+                {
+                    <section class="mb-4" data-testid="@($"{TestIdPrefix}-history")">
+                        <h2 class="h5">Comparar com relatório anterior</h2>
+                        <select class="form-select"
+                                data-testid="@($"{TestIdPrefix}-against")"
+                                value="@(_againstReportId?.ToString() ?? string.Empty)"
+                                @onchange="HandleAgainstChangedAsync">
+                            <option value="">Selecione um relatório anterior</option>
+                            @foreach (var previous in PreviousReports)
+                            {
+                                <option value="@previous.Id">@previous.CreatedAtUtc.ToString("u")</option>
+                            }
+                        </select>
+                    </section>
+                }
+
+                @if (_diff is not null)
+                {
+                    <section class="mb-4" data-testid="@($"{TestIdPrefix}-diff")">
+                        <h2 class="h5">Diff de achados</h2>
+                        <div data-testid="@($"{TestIdPrefix}-diff-entered")">
+                            <h3 class="h6">Entraram</h3>
+                            @if (_diff.Entered.Count == 0)
+                            {
+                                <p class="text-muted mb-2">Nenhum achado novo.</p>
+                            }
+                            else
+                            {
+                                <ul>
+                                    @foreach (var finding in _diff.Entered)
+                                    {
+                                        <li>@finding.Code · @finding.Severity · @finding.Evidence</li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                        <div data-testid="@($"{TestIdPrefix}-diff-exited")">
+                            <h3 class="h6">Saíram</h3>
+                            @if (_diff.Exited.Count == 0)
+                            {
+                                <p class="text-muted mb-2">Nenhum achado saiu.</p>
+                            }
+                            else
+                            {
+                                <ul>
+                                    @foreach (var finding in _diff.Exited)
+                                    {
+                                        <li>@finding.Code · @finding.Severity · @finding.Evidence</li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                        <div data-testid="@($"{TestIdPrefix}-diff-severity")">
+                            <h3 class="h6">Severidade mudou</h3>
+                            @if (_diff.SeverityChanged.Count == 0)
+                            {
+                                <p class="text-muted mb-0">Nenhuma severidade mudou.</p>
+                            }
+                            else
+                            {
+                                <ul>
+                                    @foreach (var change in _diff.SeverityChanged)
+                                    {
+                                        <li>@change.Code · @change.PreviousSeverity → @change.CurrentSeverity</li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                    </section>
+                }
+
+                @if (_report.Warnings.Contains("Site.SummaryUnavailable"))
+                {
+                    <div class="alert alert-warning" data-testid="@($"{TestIdPrefix}-summary-unavailable")">
+                        Site.SummaryUnavailable · A síntese do relatório não está disponível. Os achados determinísticos permanecem.
+                    </div>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(_report.Summary))
+                {
+                    <section class="mb-4" data-testid="@($"{TestIdPrefix}-summary")">
+                        <h2 class="h5">Sumário</h2>
+                        <p>@_report.Summary</p>
+                    </section>
+                }
+
+                @if (!IsGeo)
+                {
+                    <SiteReportSpeedSection Speed="_report.Speed" TestIdPrefix="@TestIdPrefix" />
+                }
+
+                @if (_report.PdfAvailable)
+                {
+                    <section class="mb-4">
+                        <button type="button"
+                                class="btn btn-outline-secondary"
+                                data-testid="@($"{TestIdPrefix}-pdf")"
+                                disabled="@_isBusy"
+                                @onclick="DownloadPdfAsync">
+                            Baixar PDF
+                        </button>
+                    </section>
+                }
+
+                @if (_report.Findings.Count == 0)
+                {
+                    <p data-testid="@($"{TestIdPrefix}-clean")">Nenhum achado nesta amostra. O site está limpo segundo as regras medidas.</p>
+                }
+                else
+                {
+                    <SiteReportFindings Findings="_report.Findings" TestIdPrefix="@TestIdPrefix" />
+                }
+            }
+        }
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Workspace vindo da rota <c>/workspaces/{workspaceId}/site-reports/{seo|geo}</c>.
+    /// </summary>
+    [Parameter]
+    public Guid WorkspaceId { get; set; }
+
+    private Guid _activeWorkspaceId;
+    private bool _isLoading;
+    private bool _isBusy;
+    private bool _dossierMissing;
+    private bool _runActive;
+    private bool _isGeo;
+    private string? _error;
+    private ClientDossierDto? _dossier;
+    private SiteReportDto? _report;
+    private IReadOnlyList<SiteReportDto> _reports = [];
+    private Guid? _againstReportId;
+    private SiteReportDiffDto? _diff;
+    private AgentRunDto? _activeRun;
+    private PendingAgentProposalDto? _pendingProposal;
+
+    private IEnumerable<SiteReportDto> PreviousReports =>
+        _report is null
+            ? []
+            : _reports.Where(report => report.Id != _report.Id);
+
+    private bool IsGeo => _isGeo;
+
+    private string KindLabel => IsGeo ? "GEO" : "SEO";
+
+    private string ReportKind => IsGeo ? "Geo" : "Seo";
+
+    private AgentKind RunKind => IsGeo ? AgentKind.Geo : AgentKind.Seo;
+
+    private string TestIdPrefix => IsGeo ? "geo-report" : "seo-report";
+
+    private string PageHeading => IsGeo ? "Relatório GEO" : "Relatório SEO";
+
+    private string PageLead => IsGeo
+        ? "Citabilidade do site em respostas de IA. Aprovar a proposta continua no estúdio e não altera o site."
+        : "Achados do site, velocidade e síntese. Aprovar a proposta continua no estúdio e não altera o site.";
+
+    private string DossierHref => $"/workspaces/{_activeWorkspaceId}/agents/dossier";
+
+    private string StudioHref => $"/workspaces/{_activeWorkspaceId}/agents";
+
+    private string SeoHref => ReportHref("seo");
+
+    private string GeoHref => ReportHref("geo");
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        WorkspaceContextStateProvider.OnWorkspaceChanged += HandleWorkspaceChanged;
+        Navigation.LocationChanged += HandleLocationChanged;
+        _isGeo = ResolveIsGeo();
+
+        if (WorkspaceId != Guid.Empty)
+        {
+            _activeWorkspaceId = WorkspaceId;
+            await WorkspaceContextStateProvider.SetActiveWorkspaceAsync(WorkspaceId, null);
+            await LoadAsync();
+            return;
+        }
+
+        if (WorkspaceContextStateProvider.CurrentWorkspaceId is Guid current && current != Guid.Empty)
+        {
+            _activeWorkspaceId = current;
+            await LoadAsync();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        var geo = ResolveIsGeo();
+        if (geo == _isGeo && (WorkspaceId == Guid.Empty || WorkspaceId == _activeWorkspaceId))
+        {
+            return;
+        }
+
+        _isGeo = geo;
+        if (WorkspaceId != Guid.Empty)
+        {
+            _activeWorkspaceId = WorkspaceId;
+        }
+
+        if (_activeWorkspaceId != Guid.Empty)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async void HandleLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        var geo = ResolveIsGeo(args.Location);
+        if (geo == _isGeo)
+        {
+            return;
+        }
+
+        _isGeo = geo;
+        _activeRun = null;
+        _runActive = false;
+        await InvokeAsync(async () =>
+        {
+            if (_activeWorkspaceId != Guid.Empty)
+            {
+                await LoadAsync();
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private async void HandleWorkspaceChanged()
+    {
+        var contextId = WorkspaceContextStateProvider.CurrentWorkspaceId;
+        if (contextId is not Guid workspaceId || workspaceId == Guid.Empty || workspaceId == _activeWorkspaceId)
+        {
+            return;
+        }
+
+        _activeWorkspaceId = workspaceId;
+        await InvokeAsync(async () =>
+        {
+            await LoadAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_activeWorkspaceId == Guid.Empty)
+        {
+            return;
+        }
+
+        _isLoading = true;
+        _error = null;
+        _dossierMissing = false;
+        _dossier = null;
+        _report = null;
+        _reports = [];
+        _againstReportId = null;
+        _diff = null;
+        _pendingProposal = null;
+
+        var dossier = await AgentsClient.GetClientDossierAsync(_activeWorkspaceId);
+        if (dossier.IsFailure)
+        {
+            if (dossier.Error.Code == AgentsErrors.DossierNotFound.Code)
+            {
+                _dossierMissing = true;
+            }
+            else
+            {
+                _error = FormatError(dossier.Error);
+            }
+        }
+        else
+        {
+            _dossier = dossier.Value;
+        }
+
+        await LoadReportAsync();
+        await LoadPendingProposalAsync();
+        _isLoading = false;
+    }
+
+    private async Task LoadReportAsync(Guid? runId = null)
+    {
+        var listed = await SiteReportsClient.ListSiteReportsAsync(_activeWorkspaceId, ReportKind);
+        if (listed.IsFailure)
+        {
+            _error = FormatError(listed.Error);
+            _report = null;
+            _reports = [];
+            _diff = null;
+            return;
+        }
+
+        _reports = listed.Value;
+        var match = runId is Guid id
+            ? listed.Value.FirstOrDefault(report => report.RunId == id)
+            : listed.Value.FirstOrDefault();
+        if (match is null)
+        {
+            _report = null;
+            _diff = null;
+            return;
+        }
+
+        var detail = await SiteReportsClient.GetSiteReportAsync(match.Id, _activeWorkspaceId);
+        if (detail.IsFailure)
+        {
+            _error = FormatError(detail.Error);
+            _report = match;
+            return;
+        }
+
+        _report = detail.Value;
+        if (_againstReportId is Guid againstId && againstId != _report.Id)
+        {
+            await LoadDiffAsync(againstId);
+        }
+        else
+        {
+            _againstReportId = null;
+            _diff = null;
+        }
+    }
+
+    private async Task HandleAgainstChangedAsync(ChangeEventArgs args)
+    {
+        var raw = args.Value?.ToString();
+        if (string.IsNullOrWhiteSpace(raw) || !Guid.TryParse(raw, out var againstId) || againstId == Guid.Empty)
+        {
+            _againstReportId = null;
+            _diff = null;
+            return;
+        }
+
+        await LoadDiffAsync(againstId);
+    }
+
+    private async Task LoadDiffAsync(Guid againstReportId)
+    {
+        if (_report is null)
+        {
+            return;
+        }
+
+        _againstReportId = againstReportId;
+        var diff = await SiteReportsClient.GetSiteReportDiffAsync(_report.Id, againstReportId, _activeWorkspaceId);
+        if (diff.IsFailure)
+        {
+            _error = FormatError(diff.Error);
+            _diff = null;
+            return;
+        }
+
+        _diff = diff.Value;
+    }
+
+    private async Task LoadPendingProposalAsync()
+    {
+        var pending = await AgentsClient.ListPendingProposalsAsync(_activeWorkspaceId);
+        if (pending.IsFailure)
+        {
+            if (string.IsNullOrEmpty(_error))
+            {
+                _error = FormatError(pending.Error);
+            }
+
+            _pendingProposal = null;
+            return;
+        }
+
+        _pendingProposal = pending.Value.FirstOrDefault(proposal => proposal.AgentKind == RunKind);
+    }
+
+    private async Task GenerateAsync()
+    {
+        if (_dossierMissing || _dossier is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        var inputHash = $"{(IsGeo ? "geo" : "seo")}-v{_dossier.Version}";
+        var result = await AgentsClient.EnqueueAgentRunAsync(
+            _activeWorkspaceId,
+            RunKind,
+            inputHash);
+        _isBusy = false;
+
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        _activeRun = new AgentRunDto(
+            result.Value.RunId,
+            _activeWorkspaceId,
+            RunKind,
+            result.Value.Status,
+            result.Value.Attempt,
+            null,
+            null,
+            inputHash,
+            $"{_activeWorkspaceId:D}:{ReportKind}:{inputHash}",
+            Guid.Empty,
+            DateTime.UtcNow,
+            null);
+        _runActive = result.Value.Status is AgentRunStatus.Queued or AgentRunStatus.Running;
+
+        if (result.Value.Status is AgentRunStatus.Succeeded or AgentRunStatus.Failed)
+        {
+            await HandleRunTerminalAsync();
+        }
+    }
+
+    private async Task HandleRunTerminalAsync()
+    {
+        if (_activeRun is null || _activeWorkspaceId == Guid.Empty)
+        {
+            return;
+        }
+
+        var snapshot = await AgentsClient.GetAgentRunAsync(_activeRun.RunId, _activeWorkspaceId);
+        if (snapshot.IsFailure)
+        {
+            _error = FormatError(snapshot.Error);
+            _runActive = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        _activeRun = snapshot.Value;
+        _runActive = snapshot.Value.Status is AgentRunStatus.Queued or AgentRunStatus.Running;
+
+        if (snapshot.Value.Status == AgentRunStatus.Failed)
+        {
+            _error = string.IsNullOrWhiteSpace(snapshot.Value.FailureCode)
+                ? snapshot.Value.FailureDescription
+                : FormatError(new Error(snapshot.Value.FailureCode, snapshot.Value.FailureDescription ?? string.Empty));
+        }
+        else if (snapshot.Value.Status == AgentRunStatus.Succeeded)
+        {
+            await LoadReportAsync(snapshot.Value.RunId);
+            await LoadPendingProposalAsync();
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task DownloadPdfAsync()
+    {
+        if (_report is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        var result = await SiteReportsClient.DownloadSiteReportPdfAsync(_report.Id, _activeWorkspaceId);
+        _isBusy = false;
+
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        await JSRuntime.InvokeVoidAsync(
+            "fileDownload.downloadBase64",
+            $"site-report-{_report.Id:N}.pdf",
+            "application/pdf",
+            Convert.ToBase64String(result.Value));
+    }
+
+    private string ReportHref(string kind) => $"/site-reports/{kind}";
+
+    private bool ResolveIsGeo(string? location = null)
+    {
+        var uri = location ?? Navigation.Uri;
+        return uri.Contains("/site-reports/geo", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string FormatError(Error error) => $"{error.Code}: {error.Description}";
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        WorkspaceContextStateProvider.OnWorkspaceChanged -= HandleWorkspaceChanged;
+        Navigation.LocationChanged -= HandleLocationChanged;
+    }
+}

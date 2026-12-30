@@ -20,9 +20,9 @@ public sealed class NonEmptyJsonProposalGateTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void Evaluate_QuandoPayloadVazio_DeveRetornarProposalInvalid(string? payloadJson)
+    public async Task EvaluateAsync_QuandoPayloadVazio_DeveRetornarProposalInvalid(string? payloadJson)
     {
-        var result = _gate.Evaluate(payloadJson!);
+        var result = await _gate.EvaluateAsync(payloadJson!, CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be(AgentsErrors.ProposalInvalid.Code);
@@ -39,9 +39,9 @@ public sealed class NonEmptyJsonProposalGateTests
     [InlineData("1")]
     [InlineData("true")]
     [InlineData("null")]
-    public void Evaluate_QuandoJsonNaoEObjeto_DeveRetornarProposalInvalid(string payloadJson)
+    public async Task EvaluateAsync_QuandoJsonNaoEObjeto_DeveRetornarProposalInvalid(string payloadJson)
     {
-        var result = _gate.Evaluate(payloadJson);
+        var result = await _gate.EvaluateAsync(payloadJson, CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be(AgentsErrors.ProposalInvalid.Code);
@@ -51,11 +51,11 @@ public sealed class NonEmptyJsonProposalGateTests
     /// Objeto JSON mínimo é aceito e o documento guarda o JSON aparado.
     /// </summary>
     [Fact]
-    public void Evaluate_QuandoObjetoMinimo_DeveAceitarDocumento()
+    public async Task EvaluateAsync_QuandoObjetoMinimo_DeveAceitarDocumento()
     {
         const string payload = "  {\"schema\":\"agents.fake.v1\"}  ";
 
-        var result = _gate.Evaluate(payload);
+        var result = await _gate.EvaluateAsync(payload, CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
         result.Value.PayloadJson.Should().Be("{\"schema\":\"agents.fake.v1\"}");

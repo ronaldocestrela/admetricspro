@@ -4,7 +4,7 @@
 
 O bounded context **Agents** é a plataforma compartilhada dos agentes de aquisição. Ele guarda dossiê, execução, proposta, aprovação, handoff e cota. Os donos atuais permanecem nos seus módulos: ideias, posts, imagens e vídeos em **SocialPublishing**; campanhas em **Integrations**; métricas em **Analytics**. Estratégia é agregado de Agents porque é o artefato que os outros agentes citam.
 
-O módulo persiste execução, proposta, decisão, dossiê e handoff no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. O executor desta fase é o agente falso, que devolve o JSON mínimo `{"schema":"agents.fake.v1"}`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha. A subfase 4.3 garante no máximo uma proposta `Approved` vigente por workspace e `AgentKind`: aprovar uma nova aposenta a anterior, e `GET /api/v1/agents/proposals/current` lê a vigente. A subfase 5.1 grava o handoff da estratégia aprovada e recusa `POST /api/v1/agents/runs` de `SocialIdeation` e dos kinds pagos sem handoff vigente. A subfase 5.2 expõe `GET /api/v1/agents/handoffs` com destinos elegíveis, bloqueados e stale. A consulta não enfileira corrida, não publica, não gera mídia e não cria campanha. A subfase 6.1 reserva a cota mensal do plano no enqueue, liquida ou libera no execute e recusa estouro com `Agents.QuotaExceeded` antes da outbox. A subfase 6.2 avalia `agents.studio` e a flag do kind no enqueue e no execute; kill switch `killswitch.agents.dispatch` impede publicar `agents.run.requested.v1` e falha a corrida com `Agents.DispatchKilled`; `killswitch.agents.paid-mutations` recusa escrita em Integrations e não impede a proposta. A subfase 7.1 expõe `GET /api/v1/agents/runs` e `GET /api/v1/agents/proposals` e mostra dossiê, corridas, pendentes e handoffs em `/workspaces/{workspaceId}/agents`. Aprovar ou recusar na tela chama os `POST` da 4.2 e não publica, não gera mídia e não cria campanha. A subfase 7.2 acompanha cada corrida `Queued` ou `Running` com `GET /api/v1/agents/runs/{runId}` a cada 2 segundos e para em `Succeeded` ou `Failed`.
+O módulo persiste execução, proposta, decisão, dossiê e handoff no schema `agents` do banco do tenant. A subfase 1.4 expõe `GET /api/v1/agents/status`. A subfase 2.2 expõe `PUT` e `GET /api/v1/agents/dossiers/{workspaceId}`: cada gravação abre uma revisão e só a vigente é lida. A subfase 2.3 mostra essa revisão em `/workspaces/{workspaceId}/agents/dossier`. A subfase 3.1 enfileira uma execução e grava a outbox `agents.run.requested.v1` na mesma transação do `AgentsDbContext`. A subfase 3.2 entrega o consumidor `AgentRunRequestedConsumer`, o `POST /api/v1/agents/runs` e o ramo in-process quando `Messaging:Enabled=false`. A subfase 3.3 expõe `GET /api/v1/agents/runs/{runId}` com status, tentativa, falha estável e referências de entrada e saída, sem prompt e sem JSON da proposta. A subfase 4.1 faz a corrida bem-sucedida materializar uma proposta `PendingApproval` depois do gate. No host completo, `Seo` deixa o payload fake: o executor lê o dossiê vigente, envia `BuildSeoReportCommand` (crawl, achados e síntese opcional) e devolve `{"schema":"siteintel.report.v1","reportId":"...","kind":"Seo"}`. Falha da síntese não falha a corrida. `Geo` deixa o stub na subfase 4.2 do roadmap 01: o executor lê o dossiê vigente, envia `BuildGeoReportCommand` (reuso de snapshot ou crawl, achados GEO e síntese opcional) e devolve `{"schema":"siteintel.report.v1","reportId":"...","kind":"Geo"}`. Reuso de snapshot com menos de 24 horas liquida `SiteCrawls: 0`. No host completo, `Strategist` deixa o payload fake na fase 5 do roadmap 01: o executor monta o pacote de entrada, chama `IDigitalStrategistAgent` e devolve o JSON `agents.strategy.v1`. Social e pagos continuam no agente falso até os roadmaps deles. Circuitos que só sobem Agents seguem com `FakeAgentRunExecutor`. A subfase 4.2 expõe `POST /api/v1/agents/proposals/{id}:approve` e `:reject`. Aprovar ou recusar uma proposta aqui não publica, não gera mídia e não cria campanha. A subfase 4.3 garante no máximo uma proposta `Approved` vigente por workspace e `AgentKind`: aprovar uma nova aposenta a anterior, e `GET /api/v1/agents/proposals/current` lê a vigente. A subfase 5.1 grava o handoff da estratégia aprovada e recusa `POST /api/v1/agents/runs` de `SocialIdeation` e dos kinds pagos sem handoff vigente. A fase 6 do roadmap 01 restringe o kind pago ao canal Ads do dossiê com papel `Paid` ou `Both` no mix aprovado e expõe `GET /api/v1/agents/strategy/current`. A subfase 5.2 expõe `GET /api/v1/agents/handoffs` com destinos elegíveis, bloqueados e stale. A consulta não enfileira corrida, não publica, não gera mídia e não cria campanha. A subfase 6.1 reserva a cota mensal do plano no enqueue, liquida ou libera no execute e recusa estouro com `Agents.QuotaExceeded` antes da outbox. A subfase 6.2 avalia `agents.studio` e a flag do kind no enqueue e no execute; kill switch `killswitch.agents.dispatch` impede publicar `agents.run.requested.v1` e falha a corrida com `Agents.DispatchKilled`; `killswitch.agents.paid-mutations` recusa escrita em Integrations e não impede a proposta. A subfase 7.1 expõe `GET /api/v1/agents/runs` e `GET /api/v1/agents/proposals` e mostra dossiê, corridas, pendentes e handoffs em `/workspaces/{workspaceId}/agents`. Aprovar ou recusar na tela chama os `POST` da 4.2 e não publica, não gera mídia e não cria campanha. A subfase 7.2 acompanha cada corrida `Queued` ou `Running` com `GET /api/v1/agents/runs/{runId}` a cada 2 segundos e para em `Succeeded` ou `Failed`. A tela `/site-reports/seo` (roadmap 01, subfase 3.4) reusa esse acompanhamento para a corrida `Seo`; a aprovação da proposta continua no estúdio.
 
 Stack e limites (detalhados no ADR 0055):
 
@@ -14,11 +14,11 @@ Stack e limites (detalhados no ADR 0055):
 - `Agents.Infrastructure` referencia `Agents.Application` e `BuildingBlocks.Infrastructure`.
 - `WebApi` referencia Application e Infrastructure e chama `AddAgentsModule` uma vez. `WebApp` referencia `Agents.Application` para o dossiê. `WebApp` e `BackofficeApp` não referenciam `Agents.Infrastructure`.
 
-`AddAgentsModule` registra o pipeline in-process (`AddMessaging`) do assembly `Agents.Application`, o `AgentsDbContext`, os repositórios, o `IAgentUsageLedgerRepository`, o `TimeProvider`, o `IAgentsUnitOfWork`, o `IAgentRunEnqueueCommitter`, o `IAgentRunExecutor` (`FakeAgentRunExecutor`), o `IProposalGateRegistry` com o gate genérico para os dez kinds, o `IAgentsSchemaMigrator`, o `IAgentsFeaturePolicy` padrão (`DisabledAgentsFeaturePolicy`) e o `IAgentsPaidMutationGuard`. Não registra hosted service nem cliente de modelo. O host substitui a política por `AgentsFeatureFlagPolicy`, que lê o catálogo Master. `Agents.Application` não abre `MasterDbContext`. O host aplica a migração no provisionamento e no startup, no mesmo laço do Social Publishing. Master não referencia repositório de Agents.
+`AddAgentsModule` registra o pipeline in-process (`AddMessaging`) do assembly `Agents.Application`, o `AgentsDbContext`, os repositórios, o `IAgentUsageLedgerRepository`, o `TimeProvider`, o `IAgentsUnitOfWork`, o `IAgentRunEnqueueCommitter`, o `IAgentRunEnqueueService`, o `IAgentRunExecutor` (`FakeAgentRunExecutor`), o `IProposalGateRegistry` com o gate genérico para os dez kinds, o `IAgentsSchemaMigrator`, o `IAgentsFeaturePolicy` padrão (`DisabledAgentsFeaturePolicy`) e o `IAgentsPaidMutationGuard`. Não registra hosted service. A agenda mensal SEO/GEO vive no host (`SiteAuditScheduleWorker`). O cliente HTTP do estrategista entra em `AddAgentsModule`; a síntese SEO/GEO permanece em SiteIntelligence. `AddAgentsModule` também registra `IDigitalStrategistAgent` (`HttpDigitalStrategistAgent`, seção `SiteAi` com `StrategistModel` e `StrategistMaxTokens`). O host substitui a política por `AgentsFeatureFlagPolicy`, que lê o catálogo Master, substitui o executor por `HostAgentRunExecutor`, registra `StrategyInputAssembler` e substitui o registro de gates para o kind `Seo` usar `SeoProposalGate`, o kind `Geo` usar `GeoProposalGate` e o kind `Strategist` usar `StrategyProposalGate` depois de `AddSiteIntelligenceModule`. `Agents.Application` não abre `MasterDbContext` e não referencia `SiteIntelligence.*`. O host aplica a migração no provisionamento e no startup, no mesmo laço do Social Publishing. Master não referencia repositório de Agents.
 
 ## 2. Catálogo de erros de negócio
 
-Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress`, `Agents.IdempotencyKeyInvalid`, `Agents.QuotaExceeded`, `Agents.AgentDisabled` e, se a releitura do conflito não achar a linha ativa, `Agents.RunEnqueueFailed`. A execução emite `Agents.DispatchKilled` quando o kill switch de dispatch está armado. O guarda de mutação paga emite `Agents.PaidMutationsKilled`. O gate da subfase 4.1 emite `Agents.ProposalInvalid`. A consulta da subfase 3.3 emite `Agents.RunNotFound`. A decisão da subfase 4.2 emite `Agents.ProposalNotFound`, `Agents.RejectCommentRequired` e `Agents.DecisionCommentInvalid`. A leitura da vigente na subfase 4.3 também emite `Agents.ProposalNotFound` quando não há `Approved` daquele kind. A subfase 5.1 emite `Agents.ApprovalRequired` ao abrir handoff de origem que não autoriza, e `Agents.HandoffStale` quando `SocialIdeation` ou um kind pago não encontra handoff vigente. Os demais entram nas subfases seguintes.
+Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Agents.WorkspaceRequired`, `Agents.DossierInvalid` e `Agents.DossierNotFound`. O modelo de execução e proposta emite `Agents.ProposalSuperseded` e `Agents.InvalidTransition`. O enfileiramento emite `Agents.RunInProgress`, `Agents.IdempotencyKeyInvalid`, `Agents.QuotaExceeded`, `Agents.AgentDisabled` e, se a releitura do conflito não achar a linha ativa, `Agents.RunEnqueueFailed`. A execução emite `Agents.DispatchKilled` quando o kill switch de dispatch está armado. O guarda de mutação paga emite `Agents.PaidMutationsKilled`. O gate da subfase 4.1 emite `Agents.ProposalInvalid`. A consulta da subfase 3.3 emite `Agents.RunNotFound`. A decisão da subfase 4.2 emite `Agents.ProposalNotFound`, `Agents.RejectCommentRequired` e `Agents.DecisionCommentInvalid`. A leitura da vigente na subfase 4.3 também emite `Agents.ProposalNotFound` quando não há `Approved` daquele kind. A leitura da estratégia vigente na fase 6 do roadmap 01 emite o mesmo código quando não há `Strategist` aprovada. A subfase 5.1 emite `Agents.ApprovalRequired` ao abrir handoff de origem que não autoriza, e `Agents.HandoffStale` quando `SocialIdeation` ou um kind pago não encontra handoff vigente. Os demais entram nas subfases seguintes.
 
 | Código | Quando |
 | :--- | :--- |
@@ -30,8 +30,8 @@ Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Ag
 | `Agents.RunInProgress` | Já existe execução `Queued` ou `Running` da mesma chave, inclusive quando duas requisições concorrentes disputam a mesma chave. O erro carrega o `RunId` dessa linha. Conflito. |
 | `Agents.RunEnqueueFailed` | O commit da corrida falhou por unicidade e a releitura não encontrou a linha ativa. |
 | `Agents.InvalidTransition` | Transição de status da execução não permitida pela máquina de estados. |
-| `Agents.ProposalNotFound` | Proposta inexistente neste tenant, `proposalId` vazio, linha de outro workspace, ou `GET` da vigente sem `Approved` daquele kind. A resposta não revela se a linha existe noutro workspace. |
-| `Agents.ProposalInvalid` | O gate recusou o JSON (vazio, inválido ou que não é objeto), o `AgentKind` não tem gate registrado, ou o `GET` da vigente recebeu `agentKind` desconhecido. |
+| `Agents.ProposalNotFound` | Proposta inexistente neste tenant, `proposalId` vazio, linha de outro workspace, `GET` da vigente sem `Approved` daquele kind, ou `GET` da estratégia vigente sem `Strategist` aprovada. A resposta não revela se a linha existe noutro workspace. |
+| `Agents.ProposalInvalid` | O gate recusou o JSON (vazio, inválido ou que não é objeto), o `AgentKind` não tem gate registrado, o `GET` da vigente recebeu `agentKind` desconhecido, ou a aprovação/`GET` da estratégia vigente encontrou payload que não é `agents.strategy.v1`. |
 | `Agents.RejectCommentRequired` | Recusa sem comentário útil (`null`, vazio ou só espaços). |
 | `Agents.DecisionCommentInvalid` | Comentário da aprovação ou da recusa acima de 2000 caracteres, depois de aparar. |
 | `Agents.ApprovalRequired` | Handoff pedido a partir de proposta que não está `Approved`, ou de kind diferente de `Strategist`. Não é emitido por `Approve`, `Reject`, `Supersede` nem `MarkSuperseded`. |
@@ -41,6 +41,12 @@ Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Ag
 | `Agents.AgentDisabled` | `agents.studio` ou a flag do kind desligada para o tenant. Emitido no enqueue de corrida nova (HTTP 403) e no execute se a flag cair depois da fila. Replay de `Succeeded` e conflito `RunInProgress` não consultam flag. |
 | `Agents.DispatchKilled` | Kill switch `killswitch.agents.dispatch` armado. A corrida termina `Failed` sem chamar o executor. Conflito. |
 | `Agents.PaidMutationsKilled` | Kill switch `killswitch.agents.paid-mutations` armado. Recusa comando de escrita em Integrations. A corrida de proposta paga continua podendo gerar recomendação. Conflito. |
+| `Strategy.BudgetMismatch` | Soma da mídia paga fora do orçamento combinado (100% do dossiê, ou menos com reserva explícita). Nunca acima de 100. |
+| `Strategy.ChannelNotInDossier` | Mix ou hipótese cita canal que o dossiê não listou. Na segunda recusa a corrida grava `Agents.ProposalInvalid`. |
+| `Strategy.MissingOffer` | Dossiê ou documento sem oferta ou ICP. |
+| `Strategy.ForbiddenClaim` | Texto da estratégia contém termo proibido do dossiê ou do Brand Voice. |
+| `Strategy.ProviderUnavailable` | Chave `SiteAi` vazia ou resposta inutilizável. Sem chave o adaptador não chama a rede. |
+| `Strategy.ProviderTransient` | 429, timeout ou 5xx. Implementa `ITransientIntegrationFailure`; a corrida permanece `Running`. |
 
 ## 3. Erros operacionais do migrador
 
@@ -54,7 +60,7 @@ Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não la
 ## 4. Fora de escopo desta subfase
 
 - A tela do dossiê não lista histórico, corridas, aprovações nem handoffs. Handoff de pacote de conteúdo para imagem/vídeo e de verba paga: roadmaps 02 e 03. `ImageGeneration` e `VideoGeneration` entram na tabela de reserva da 6.1; o gate genérico já os cobre. Auto-apply de mídia paga (`agents.paid.auto-apply`) nasce desligado e só é avaliado no roadmap 03.
-- Crawl, relatório de SEO, relatório de GEO e texto de estratégia: roadmap 01.
+- A fase 5 entrega a proposta `Strategist` e a tela `/agents/strategy`. A corrida `Seo` crawleia, grava o relatório e a tela da subfase 3.4 lê esse relatório. A corrida `Geo` crawleia ou reusa o snapshot, grava o relatório e materializa a proposta; a tela da subfase 4.3 lê o relatório GEO. A aprovação das propostas `Seo` e `Geo` continua neste estúdio.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
 - Criar, editar ou pausar campanha: roadmap 03.
 
@@ -80,7 +86,7 @@ Implementação em `Agents.Domain`, sem Entity Framework. Fábricas estáticas d
 | `HandoffStatus` | `Current` ou `Stale`. |
 | `AgentUsageLedger` | Soma held e consumed do mês civil UTC e aplica o teto do plano. |
 | `AgentUsageReservation` | Reserva de uma corrida. Status `Held`, `Settled` ou `Released`. Sem prompt. |
-| `StrategyHandoffEligibility` | Destinos da estratégia aprovada a partir dos canais do dossiê vigente. |
+| `StrategyHandoffEligibility` | Destinos da estratégia aprovada a partir do dossiê vigente e do papel `Paid` ou `Both` no mix. |
 
 `Queue` e `Create` de execução ou proposta com `workspaceId` vazio devolvem `Agents.WorkspaceRequired`. `ClientDossier.Create` com `workspaceId` vazio devolve o mesmo código.
 
@@ -120,13 +126,13 @@ A outbox só nasce com a linha nova. O envelope é operacional, `messageType` `a
 
 Com `Messaging:Enabled=true`, o POST devolve a linha `Queued` e o dispatcher publica depois do commit. Com `Messaging:Enabled=false`, depois de `CommitQueuedAsync` o handler envia `ExecuteAgentRunCommand` no processo. A linha de outbox permanece `Pending`. Replay de `Succeeded` e conflito `Agents.RunInProgress` não disparam essa execução.
 
-`ExecuteAgentRunCommand` devolve `Result`. Corrida inexistente é `Agents.RunNotFound` (ack). `Succeeded` e `Failed` não reabrem a linha e não gravam segunda proposta. `Queued` passa a `Running`. O `IAgentRunExecutor` devolve `AgentRunExecutionOutcome` com o JSON candidato, se o provedor foi chamado e o uso reportado. O `FakeAgentRunExecutor` devolve `{"schema":"agents.fake.v1"}`, marca `ProviderCalled = true` e reporta a tabela pessimista do kind. Falha transitória (`ITransientIntegrationFailure`) deixa a linha em `Running`, sem proposta, e o consumidor chama `ScheduleForConsumerRetry` na mesma outbox, sem inbox. O consumidor não abre persistência de Agents sem `tenantId` no envelope (`Messaging.TenantRequired`).
+`ExecuteAgentRunCommand` devolve `Result`. Corrida inexistente é `Agents.RunNotFound` (ack). `Succeeded` e `Failed` não reabrem a linha e não gravam segunda proposta. `Queued` passa a `Running`. O `IAgentRunExecutor` devolve `AgentRunExecutionOutcome` com o JSON candidato, se o provedor foi chamado e o uso reportado. O `FakeAgentRunExecutor` devolve `{"schema":"agents.fake.v1"}`, marca `ProviderCalled = true` e reporta a tabela pessimista do kind. No host, `HostAgentRunExecutor` despacha `Seo` para `BuildSeoReportCommand` depois de ler o dossiê vigente (`Agents.DossierNotFound` se ausente), o nome do workspace, a oferta e a praça; sucesso ou crawl tentado liquida `SiteCrawls: 1` e os `LanguageTokens` da síntese (0 se o modelo não rodou). Falha da síntese não falha a corrida: o relatório determinístico segue com `Site.SummaryUnavailable`. Depois do relatório gravado, o host tenta `GenerateSiteReportPdfCommand`. Falha do PDF (`Storage.WriteFailed` ou `Site.PdfRenderFailed`) não falha a corrida nem a proposta `PendingApproval`. `Geo` segue o mesmo desenho com `BuildGeoReportCommand`: reuso de snapshot liquida `SiteCrawls: 0`; crawl real liquida `SiteCrawls: 1`. Sem dossiê: `Agents.DossierNotFound`. Os demais kinds seguem no fake. Falha do comando de relatório vira falha do executor com o código `Site.*`. Em qualquer falha posterior ao executor, `ExecuteAgentRun` chama `CompensateAsync`: o host envia `DiscardSiteReportCommand` para `Seo`/`Geo`; o fake é no-op. Compensate é melhor esforço e não mascara `Agents.ProposalInvalid`. Falha transitória (`ITransientIntegrationFailure`) deixa a linha em `Running`, sem proposta, e o consumidor chama `ScheduleForConsumerRetry` na mesma outbox, sem inbox. O consumidor não abre persistência de Agents sem `tenantId` no envelope (`Messaging.TenantRequired`) e não ramifica por kind.
 
 ### Gate e materialização da proposta (Subfase 4.1)
 
 Contrato: entra JSON, sai `Result<ProposalDocument>`. `ProposalDocument` guarda só o JSON aceito, sem prompt e sem resposta crua extra.
 
-`IProposalGate.Evaluate(payloadJson)` é a porta. `IProposalGateRegistry.Resolve(AgentKind)` devolve o gate do kind. Kind sem gate devolve `Agents.ProposalInvalid`. Nesta subfase o mesmo `NonEmptyJsonProposalGate` está registrado para os dez valores de `AgentKind`. Os roadmaps 01 a 03 substituem o gate do kind quando o schema específico existir.
+`IProposalGate.EvaluateAsync(payloadJson, cancellationToken)` é a porta. `IProposalGateRegistry.Resolve(AgentKind)` devolve o gate do kind. Kind sem gate devolve `Agents.ProposalInvalid`. `AddAgentsModule` registra o `NonEmptyJsonProposalGate` para os dez valores de `AgentKind`. No host completo, o kind `Seo` passa a `SeoProposalGate` (roadmap 01, subfase 3.2): o JSON precisa citar um relatório SEO existente com indexação medida. O kind `Geo` passa a `GeoProposalGate` (roadmap 01, subfase 4.2): o JSON precisa citar um relatório GEO existente com `crawlRan` e `pagesCrawled >= 1`. Os demais kinds seguem no gate genérico até o roadmap deles.
 
 O gate genérico recusa `null`, string vazia, só espaços, JSON inválido e JSON que não é objeto (`[]`, `"texto"`, número, booleano, `null` JSON). Aceita objeto JSON mínimo. O documento guarda o JSON aparado.
 
@@ -208,15 +214,15 @@ Os tetos estão em `DossierLimits`.
 
 ### Handoff da estratégia (Subfase 5.1)
 
-`AgentHandoff` registra que uma proposta aprovada autoriza o próximo agente. O handoff não enfileira a corrida destino, não publica, não gera mídia e não cria campanha. `Open` com `workspaceId` vazio devolve `Agents.WorkspaceRequired`. `OpenFromApprovedStrategy` exige proposta `Approved` de `Strategist` e dossiê `Current` do mesmo workspace. Origem `PendingApproval`, `Rejected` ou de outro kind: `Agents.ApprovalRequired`. Dossiê de outro workspace ou já `Superseded`: `Agents.DossierNotFound`.
+`AgentHandoff` registra que uma proposta aprovada autoriza o próximo agente. O handoff não enfileira a corrida destino, não publica, não gera mídia e não cria campanha. `Open` com `workspaceId` vazio devolve `Agents.WorkspaceRequired`. `OpenFromApprovedStrategy` exige proposta `Approved` de `Strategist`, dossiê `Current` do mesmo workspace e JSON `agents.strategy.v1`. Origem `PendingApproval`, `Rejected` ou de outro kind: `Agents.ApprovalRequired`. Dossiê de outro workspace ou já `Superseded`: `Agents.DossierNotFound`. JSON que não parseia: `Agents.ProposalInvalid` (ou `Strategy.MissingOffer` se a oferta ou o ICP estiverem vazios). A aprovação valida o documento antes de gravar a decisão, então a proposta permanece `PendingApproval`.
 
 `MarkStale` em `Current` passa a `Stale`. A segunda chamada é idempotente e conserva `Stale`.
 
-Aprovar `Strategist` abre `SocialIdeation` sempre, mesmo com lista de canais vazia. Kinds pagos só nascem se o canal Ads correspondente estiver no dossiê vigente no instante da aprovação. Canal orgânico não gera kind pago. Trocar o dossiê depois da aprovação não reescreve handoffs. A próxima aprovação de estratégia usa o dossiê vigente daquele momento.
+Aprovar `Strategist` abre `SocialIdeation` sempre, mesmo com lista de canais vazia. Kind pago só nasce quando o canal Ads correspondente está no dossiê vigente no instante da aprovação **e** o mix da proposta marca esse canal com papel `Paid` ou `Both`. Papel `Organic`, canal Ads ausente no mix ou canal fora do dossiê não geram kind pago. Canal orgânico não gera kind pago. Trocar o dossiê depois da aprovação não reescreve handoffs. Handoffs já `Current` de estratégias aprovadas antes da fase 6 permanecem até a próxima aprovação. A próxima aprovação usa o dossiê vigente daquele momento e o mix da nova proposta. Aprovar libera o planejamento dos roadmaps 02 e 03. Não gera post nem campanha.
 
 | Origem | Destinos |
 | :--- | :--- |
-| `Strategist` `Approved` | `SocialIdeation` sempre. `PaidMeta` se `MetaAds`. `PaidGoogle` se `GoogleAds`. `PaidTikTok` se `TikTokAds`. `PaidBing` se `MicrosoftAds`. |
+| `Strategist` `Approved` | `SocialIdeation` sempre. `PaidMeta` se `MetaAds` no dossiê e papel `Paid` ou `Both`. `PaidGoogle` se `GoogleAds` e o mesmo papel. `PaidTikTok` se `TikTokAds` e o mesmo papel. `PaidBing` se `MicrosoftAds` e o mesmo papel. |
 
 As linhas de conteúdo e de verba entram nos roadmaps 02 e 03 e reutilizam este agregado.
 
@@ -580,7 +586,7 @@ Não entram no catálogo de domínio. O cliente devolve `Result` e não lança e
 - **Autorização:** `TenantPermission.AgentsRunsWrite` (`agents.runs.write`), com carteira quando o papel exige. Owner, Admin, SquadLeader e MediaManager enfileiram. Analyst e Guest não têm a permissão. Agents não grava a tabela de permissões.
 - **Corpo:** `workspaceId`, `agentKind` (nome do enum, sem ignorar maiúsculas), `inputHash` e `correlationId` opcional. `correlationId` vazio gera um identificador novo. `workspaceId` vazio devolve `Agents.WorkspaceRequired` antes do `ICommandBus`. Kind desconhecido devolve `Agents.IdempotencyKeyInvalid`.
 
-Com o broker ligado, o sucesso é `200` e `status` `Queued`. Com o broker desligado, o agente falso conclui na mesma requisição e o mesmo DTO pode voltar `Succeeded`. O acompanhamento posterior usa o `GET` da subfase 3.3. A corrida bem-sucedida desta fase já deixa a proposta pendente descrita na seção do gate. O corpo não inclui `handoffId`. `SocialIdeation` e kinds pagos exigem handoff `Current` daquele destino; ausente ou `Stale` devolve `Agents.HandoffStale`. `Seo`, `Geo` e `Strategist` exigem só dossiê vigente. Replay de `Succeeded` devolve o snapshot mesmo se o handoff já estiver `Stale`, se o teto do mês já estiver estourado ou se as flags tiverem sido desligadas depois. O host lê os tetos com `GetTenantAgentUsageCeilingsQuery` e injeta no comando; o corpo HTTP não muda. Estouro devolve `Agents.QuotaExceeded` (409) sem gravar outbox. Flag do estúdio ou do kind desligada devolve `Agents.AgentDisabled` (403) sem gravar outbox.
+Com o broker ligado, o sucesso é `200` e `status` `Queued`. Com o broker desligado, o execute conclui na mesma requisição e o mesmo DTO pode voltar `Succeeded`: `Seo`/`Geo`/`Strategist` pelo executor do host, os demais kinds pelo agente falso. O acompanhamento posterior usa o `GET` da subfase 3.3. A corrida bem-sucedida desta fase já deixa a proposta pendente descrita na seção do gate. O corpo não inclui `handoffId`. `SocialIdeation` e kinds pagos exigem handoff `Current` daquele destino; ausente ou `Stale` devolve `Agents.HandoffStale`. `Seo`, `Geo` e `Strategist` exigem só dossiê vigente. Replay de `Succeeded` devolve o snapshot mesmo se o handoff já estiver `Stale`, se o teto do mês já estiver estourado ou se as flags tiverem sido desligadas depois. O host lê os tetos com `GetTenantAgentUsageCeilingsQuery` e injeta no comando; o corpo HTTP não muda. Estouro devolve `Agents.QuotaExceeded` (409) sem gravar outbox. Flag do estúdio ou do kind desligada devolve `Agents.AgentDisabled` (403) sem gravar outbox.
 
 #### Exemplo de pedido
 
@@ -757,7 +763,7 @@ O corpo de sucesso é `Result<AgentRunDto>`. `agentKind` e `status` saem pelo no
 - **Query:** `workspaceId` (GUID obrigatório). Vazio devolve `Agents.WorkspaceRequired` antes do `ICommandBus`.
 - **Corpo:** `{ "comment": "..." }` opcional. Comentário só com espaços vira ausência.
 
-Aprovar grava `Approved` e a `ApprovalDecision`. Não publica, não gera mídia e não cria campanha. Aprovar `Strategist` grava os handoffs vigentes no mesmo commit. Sem dossiê vigente nessa aprovação, `Agents.DossierNotFound`.
+Aprovar grava `Approved` e a `ApprovalDecision`. Não publica, não gera mídia e não cria campanha. Aprovar `Strategist` grava os handoffs vigentes no mesmo commit: `SocialIdeation` sempre e kind pago só com canal Ads no dossiê e papel `Paid` ou `Both` no mix. Sem dossiê vigente nessa aprovação, `Agents.DossierNotFound`. JSON fora de `agents.strategy.v1`: `Agents.ProposalInvalid`, sem gravar a decisão.
 
 #### Exemplo de pedido
 
@@ -847,6 +853,7 @@ Aprovar grava `Approved` e a `ApprovalDecision`. Não publica, não gera mídia 
 | `Agents.DecisionCommentInvalid` | 400 | Comentário acima de 2000 caracteres |
 | `Agents.ProposalNotFound` | 404 | Proposta inexistente neste tenant ou de outro workspace |
 | `Agents.DossierNotFound` | 404 | Aprovar `Strategist` sem dossiê vigente |
+| `Agents.ProposalInvalid` | 400 | Aprovar `Strategist` com JSON fora de `agents.strategy.v1` |
 | `Agents.ProposalSuperseded` | 409 | Proposta já aprovada, recusada ou substituída |
 
 ## 13. HTTP — proposta aprovada vigente (Subfase 4.3)
@@ -888,6 +895,87 @@ A vigente é a única `Approved` daquele workspace e kind. Sem linha, `Agents.Pr
 | `Agents.WorkspaceRequired` | 400 | `workspaceId` vazio |
 | `Agents.ProposalInvalid` | 400 | `agentKind` ausente ou desconhecido |
 | `Agents.ProposalNotFound` | 404 | Não há proposta `Approved` vigente daquele kind neste workspace |
+
+## 13.1 HTTP — estratégia vigente (roadmap 01, fase 6)
+
+### `GET /api/v1/agents/strategy/current`
+
+- **Autenticação:** esquema `Tenant` (JWT).
+- **Autorização:** `TenantPermission.AgentsRead` (`agents.read`), com carteira quando o papel exige. A consulta declara a permissão com o atributo de `BuildingBlocks.Application`.
+- **Query:** `workspaceId` (GUID obrigatório). Vazio devolve `Agents.WorkspaceRequired`.
+
+A vigente é a única `Strategist` `Approved` do workspace. Sem linha: `Agents.ProposalNotFound`. Payload que não parseia: `Agents.ProposalInvalid`. O corpo de sucesso é `Result<CurrentStrategyDto>` em `Agents.Contracts`. O DTO traz `strategyProposalId`, funil, mix, mensagens, KPIs, plano 30/60/90, hipóteses, lacunas e `input`. Não inclui prompt, `payloadJson` nem `forbiddenTermsSnapshot`. `GET /api/v1/agents/proposals/current?agentKind=Strategist` permanece para a tela `/agents/strategy`. Ler a vigente não publica, não gera mídia, não cria campanha e não cria handoff. Os roadmaps 02 e 03 recebem este DTO pelo host, via `ICommandBus`, sem referenciar `Agents.Infrastructure`.
+
+#### Exemplo de resposta (`200 OK`)
+
+```json
+{
+  "isSuccess": true,
+  "isFailure": false,
+  "error": { "code": "", "description": "", "type": 0 },
+  "value": {
+    "strategyProposalId": "a1b2c3d4-e5f6-4789-abcd-ef0123456789",
+    "workspaceId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "version": 1,
+    "decidedAtUtc": "2026-12-29T18:00:00Z",
+    "schema": "agents.strategy.v1",
+    "positioning": "Consultoria próxima para agências que precisam de previsibilidade.",
+    "offer": "Consultoria de tráfego pago",
+    "icp": "Agências de médio porte no Brasil",
+    "market": { "country": "Brasil", "city": "São Paulo" },
+    "funnel": {
+      "attract": { "action": "Publicar prova orgânica semanal" },
+      "capture": { "action": "Oferecer diagnóstico na página" },
+      "convert": { "action": "Agendar conversa comercial" }
+    },
+    "channelMix": [
+      { "channel": "OrganicInstagram", "role": "Organic", "connected": true, "active": true, "paidSharePercent": null },
+      { "channel": "MetaAds", "role": "Paid", "connected": true, "active": true, "paidSharePercent": 100 }
+    ],
+    "paidReserve": null,
+    "messages": {
+      "attract": "Mostre o método com prova e recorte de praça.",
+      "capture": "Convide para o diagnóstico.",
+      "convert": "Feche a conversa com o próximo passo."
+    },
+    "kpis": [
+      { "name": "Leads", "baseline": null, "target": 40 },
+      { "name": "CPA", "baseline": null, "target": 80 }
+    ],
+    "plan": {
+      "d30": [ { "action": "Alinhar oferta e página", "owner": "Agency" } ],
+      "d60": [ { "action": "Ligar a conta Meta", "owner": "Client" } ],
+      "d90": [ { "action": "Revisar mix e hipóteses", "owner": "Agency" } ]
+    },
+    "hypotheses": [
+      { "statement": "Criativo de prova reduz CPA", "channel": "MetaAds", "stopCriterion": "CPA acima de 120 por 7 dias" }
+    ],
+    "gaps": [ "brandVoice" ],
+    "input": {
+      "dossierId": "3f1c2a4e-8b7d-4e1a-9c2f-6d5e4b3a2910",
+      "dossierVersion": 1,
+      "monthlyMediaBudget": 5000,
+      "channels": [ "OrganicInstagram", "MetaAds" ],
+      "offer": "Consultoria de tráfego pago",
+      "icp": "Agências de médio porte no Brasil",
+      "market": { "country": "Brasil", "city": "São Paulo" },
+      "seoReportId": null,
+      "geoReportId": null,
+      "paidMetricsPresent": false,
+      "socialMetricsPresent": false,
+      "connectedChannels": [ "OrganicInstagram" ]
+    }
+  }
+}
+```
+
+| Código | HTTP | Quando |
+| :--- | :---: | :--- |
+| `Auth.Unauthorized` | 401 | JWT ausente ou inválido |
+| `Auth.Forbidden` | 403 | Sem `AgentsRead` ou fora da carteira |
+| `Agents.WorkspaceRequired` | 400 | `workspaceId` vazio |
+| `Agents.ProposalInvalid` | 400 | Payload da vigente fora de `agents.strategy.v1` |
+| `Agents.ProposalNotFound` | 404 | Não há `Strategist` `Approved` vigente neste workspace |
 
 ## 14. HTTP — handoffs do workspace (Subfase 5.2)
 
@@ -1102,3 +1190,108 @@ O JSON acompanhado é o snapshot da 3.3: kind, status, tentativa, falha estável
 | Ação | Permissão |
 | :--- | :--- |
 | Acompanhar a corrida | `agents.read` |
+
+## 19. UI — relatórios SEO e GEO (roadmap 01, subfases 3.4 e 4.3)
+
+A tela `/site-reports/seo` gera a corrida `Seo` com `POST /api/v1/agents/runs` (`inputHash` `seo-v{versão}`) e acompanha o `runId` com o mesmo `AgentRunStatusPanel` da subfase 7.2. A tela `/site-reports/geo` gera a corrida `Geo` com `inputHash` `geo-v{versão}` na mesma página `SiteReportPage`. A leitura do relatório, o PDF e o diff de achados ficam em SiteIntelligence (`ISiteReportsClient`). Aprovar ou recusar a proposta `Seo` ou `Geo` permanece neste estúdio: a tela do relatório só aponta para `/agents` quando há pendente. Gerar não altera o site, não publica e não cria campanha.
+
+## 20. Estrategista digital (roadmap 01, fase 5)
+
+A fase 5 entrega a proposta de aquisição de leads (orgânico + pago, 30/60/90). A UI reusa `POST /api/v1/agents/runs`, `GET /api/v1/agents/runs/{runId}`, `GET /api/v1/agents/proposals`, `GET /api/v1/agents/proposals/current?agentKind=Strategist`, `POST /api/v1/agents/proposals/{id}:approve|reject` e `GET /api/v1/agents/dossiers/{workspaceId}`. A fase 6 acrescenta o handoff por papel de canal e `GET /api/v1/agents/strategy/current`. Fora destas fases: calendário de posts, estrutura de campanha e PDF da estratégia.
+
+### Pacote de entrada
+
+`StrategyInputAssembler` (host) copia DTOs e chama `StrategyDossierBuilder` em `Agents.Application`. O builder não referencia repositório de Analytics, Social ou SiteIntelligence. Sem dossiê o host falha com `Agents.DossierNotFound` antes do builder. Oferta ou ICP vazios: `Strategy.MissingOffer`. Brand Voice ausente vira lacuna `brandVoice` e a corrida segue. SEO/GEO: proposta vigente aprovada → `approved: true`; senão o último relatório não `Discarded` → `approved: false` e lacuna `seoUnapproved`/`geoUnapproved`; nenhum relatório → nulo e lacuna `seoReport`/`geoReport`. Sem conta paga: `paidMetrics` nulo e lacuna `paidMetrics`. Conta com lista vazia: `campaigns: []`. Métrica ausente é lacuna, nunca zero. O modelo não inventa número de métrica.
+
+Lacunas estáveis: `brandVoice`, `seoReport`, `geoReport`, `seoUnapproved`, `geoUnapproved`, `paidMetrics`, `socialMetrics`.
+
+Janela: 28 dias UTC. Achados de site entram sem HTML.
+
+### Documento `agents.strategy.v1`
+
+Seções fixas: `positioning`, `offer`, `icp`, `market`, `funnel` (`attract`/`capture`/`convert`), `channelMix` (um item por canal do dossiê, `role`, `connected`, `paidSharePercent` opcional), `paidReserve` opcional, `messages`, `kpis` (`baseline` nulo sem métrica; CPA `< 0` inválido), `plan.d30`/`d60`/`d90` com `owner` `Agency`|`Client`, `hypotheses` com canal e critério de parada, `gaps` copiadas do pacote, `input` com versões e ids sem prompt, `forbiddenTermsSnapshot`.
+
+`DigitalStrategyDocument.Create` devolve `Result`. O executor carimba `gaps`, `input`, conexões e termos proibidos a partir do pacote antes do gate.
+
+Exemplo de JSON aceito pelo gate:
+
+```json
+{
+  "schema": "agents.strategy.v1",
+  "positioning": "Consultoria próxima para agências que precisam de previsibilidade.",
+  "offer": "Consultoria de tráfego pago",
+  "icp": "Agências de médio porte no Brasil",
+  "market": { "country": "Brasil", "city": "São Paulo" },
+  "funnel": {
+    "attract": { "action": "Publicar prova orgânica semanal" },
+    "capture": { "action": "Oferecer diagnóstico na página" },
+    "convert": { "action": "Agendar conversa comercial" }
+  },
+  "channelMix": [
+    { "channel": "OrganicInstagram", "role": "Organic", "connected": true, "active": true },
+    { "channel": "MetaAds", "role": "Paid", "connected": true, "active": true, "paidSharePercent": 100 }
+  ],
+  "paidReserve": null,
+  "messages": {
+    "attract": "Mostre o método com prova e recorte de praça.",
+    "capture": "Convide para o diagnóstico.",
+    "convert": "Feche a conversa com o próximo passo."
+  },
+  "kpis": [
+    { "name": "Leads", "baseline": null, "target": 40 },
+    { "name": "CPA", "baseline": null, "target": 80 }
+  ],
+  "plan": {
+    "d30": [ { "action": "Alinhar oferta e página", "owner": "Agency" } ],
+    "d60": [ { "action": "Ligar a conta Meta", "owner": "Client" } ],
+    "d90": [ { "action": "Revisar mix e hipóteses", "owner": "Agency" } ]
+  },
+  "hypotheses": [
+    { "statement": "Criativo de prova reduz CPA", "channel": "MetaAds", "stopCriterion": "CPA acima de 120 por 7 dias" }
+  ],
+  "gaps": [ "brandVoice" ],
+  "input": {
+    "dossierId": "3f1c2a4e-8b7d-4e1a-9c2f-6d5e4b3a2910",
+    "dossierVersion": 1,
+    "monthlyMediaBudget": 5000,
+    "channels": [ "OrganicInstagram", "MetaAds" ],
+    "offer": "Consultoria de tráfego pago",
+    "icp": "Agências de médio porte no Brasil",
+    "market": { "country": "Brasil", "city": "São Paulo" },
+    "seoReportId": null,
+    "geoReportId": null,
+    "paidMetricsPresent": false,
+    "socialMetricsPresent": false,
+    "connectedChannels": [ "OrganicInstagram" ]
+  },
+  "forbiddenTermsSnapshot": [ "garantido", "milagre" ]
+}
+```
+
+### Gate e corrida
+
+`StrategyProposalGate` recusa soma paga fora do combinado (`Strategy.BudgetMismatch`), canal extra (`Strategy.ChannelNotInDossier`), oferta ausente (`Strategy.MissingOffer`), termo proibido (`Strategy.ForbiddenClaim`), canal `connected: false` prometido como ativo, e baseline preenchido sem métrica no pacote. O host registra esse gate no kind `Strategist` no lugar de `NonEmptyJsonProposalGate`.
+
+A correção acontece dentro do executor do host, porque `ExecuteAgentRunCommandHandler` aplica o gate uma vez. Uma correção após a primeira recusa. Segunda falha: `Agents.ProposalInvalid`, sem proposta vigente. Flag `agents.strategist`. Chave vazia: `Strategy.ProviderUnavailable` sem HTTP. 429/5xx/timeout: `Strategy.ProviderTransient`.
+
+Opções: reusa `SiteAi` (`BaseUrl`, `ApiKey`) com `StrategistModel` e `StrategistMaxTokens` (mínimo 4000). A chave fica só no `.env`.
+
+### UI
+
+`DigitalStrategyPage` nas rotas `/agents/strategy` e `/workspaces/{workspaceId}/agents/strategy`. Atalho «Estratégia digital» na barra lateral. Gera com `inputHash` `strategy-v{versão}`. **Atualizar estratégia** dispara `POST` explícito com hash novo `strategy-v{versão}-{yyyyMMddHHmmss}`; sem o carimbo o replay de `Succeeded` devolveria a corrida antiga. A página não agenda o estrategista sozinha. Mostra dossiê, mix, lacunas e plano 30/60/90. Aprovar ou recusar chama os `POST` da 4.2. `IAgentsClient.GetCurrentApprovedProposalAsync` lê a vigente. A tela não chama SDK de modelo e não abre banco.
+
+Flags para experimentar: `agents.studio` e `agents.strategist`.
+
+## 21. Estratégia vigente e handoff (roadmap 01, fase 6)
+
+Aprovar `Strategist` grava a vigência, aposenta a estratégia anterior e abre os handoffs da plataforma no mesmo `CommitAsync` de `DecideAgentProposalCommand`. Recusar não cria handoff. Substituir a vigente marca a proposta anterior como `Superseded` e os handoffs `Current` como `Stale`. Kind pago só entra com canal Ads no dossiê e papel `Paid` ou `Both` no mix. A decisão é síncrona: o caller precisa do `Result` na hora. Sem outbox e sem RabbitMQ neste comando.
+
+`GetCurrentStrategyQuery` lê a vigente e devolve `CurrentStrategyDto`. Sem vigente: `Agents.ProposalNotFound`. Detalhe HTTP na seção 13.1. Aprovar libera o planejamento dos roadmaps 02 e 03. Não gera post nem campanha.
+
+## 22. Agenda mensal SEO e GEO (roadmap 01, subfase 7.2)
+
+Frequência: mês civil UTC. No máximo uma corrida `Succeeded` de `Seo` e uma de `Geo` por workspace nesse mês. Hash `seo-m{yyyyMM}` e `geo-m{yyyyMM}`, sem `:`. Replay de `Succeeded` da mesma chave impede segunda corrida. `Failed` pode nascer tentativa nova no tick seguinte. Geração manual (`seo-v{versão}` / `geo-v{versão}`) permanece independente.
+
+O worker `SiteAuditScheduleWorker` (host) percorre tenants `Active` e `Trial`, restaura o tenant e envia `ScheduleMonthlySiteAuditsCommand` sem permissão de usuário. O comando lista dossiês `Current` e reusa `IAgentRunEnqueueService` (flags, cota e outbox `agents.run.requested.v1`). Sem dossiê, flag desligada ou cota estourada: pula o kind e o ciclo segue. O tick não crawleia e não chama `BuildSeoReportCommand` nem `BuildGeoReportCommand`.
+
+O que **não** é automático: estrategista, publicação, campanha e escrita no site. A tela **Atualizar estratégia** exige `POST` explícito. Kill switch `killswitch.agents.dispatch` continua no dispatcher/execute; a agenda pode gravar outbox. `AddAgentsModule` continua sem hosted service. Decisão: [ADR 0064](../adr/0064-monthly-site-audit-schedule.md).

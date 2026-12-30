@@ -1,4 +1,4 @@
-namespace Analytics.Application.Reports;
+namespace BuildingBlocks.Application.Storage;
 
 /// <summary>
 /// Formata chaves de PDF de relatório no bucket <c>admetricspro-reports</c>.

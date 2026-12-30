@@ -63,6 +63,10 @@ Hoje o padrão é `LocalOrganicMediaStore` (volume da API). O cliente S3 que exi
 
 Novos relatórios gravam o PDF no bucket `admetricspro-reports` com chave `{tenantId:N}/{workspaceId:N}/{reportId:N}.pdf` e persistem `GeneratedReport.PdfObjectKey`. `RenderModelJson` permanece no SQL. A coluna `PdfContent` (`varbinary`) ainda existe para migração: leitura prioriza o objeto quando a chave está preenchida; download e anexo de e-mail usam `IReportPdfStore` via `ReportPdfContentReader`. Detalhes: [reports-generator.md](reports-generator.md).
 
+O relatório SEO usa o mesmo bucket e a mesma forma de chave. `SiteReport.PdfObjectKey` é o único metadado no SQL; não há coluna de bytes. Put ocorre antes de gravar a chave. Falha de put devolve `Storage.WriteFailed` e o JSON do relatório permanece legível. Download: `GET /api/v1/site-reports/{id}/pdf?workspaceId=` autenticado. Detalhes: [site-intelligence.md](site-intelligence.md) e [ADR 0061](../adr/0061-site-report-html-pdf.md).
+
+O snapshot do crawl também vai para `admetricspro-reports`, chave `{tenantId:N}/{workspaceId:N}/crawl/{snapshotId:N}.json`. Metadados em `siteintel.SiteCrawlSnapshots`. Put do JSON ocorre antes da linha SQL. Falha de put do snapshot não falha a corrida SEO. Detalhes: [ADR 0062](../adr/0062-site-crawl-snapshot-object-storage.md).
+
 ### 1.3 Marca white-label — URL externa ou objeto no bucket (Fase 7)
 
 Upload via `POST /api/v1/tenants/branding/assets/{light|dark|favicon}` (multipart, teto 2 MB). Chaves em `admetricspro-branding`: `{tenantId:N}/light|dark|favicon`. O SQL guarda `*ObjectKey`, MIME e URL pública da API (`GET /api/v1/public/branding/{tenantId:N}/{slot}`). URLs HTTPS coladas continuam válidas; troca de URL externa remove o objeto do slot. `DeletePrefixAsync` prepara desprovisionamento futuro por tenant (sem endpoint HTTP nesta fase).
@@ -82,6 +86,8 @@ Upload pago para a Graph API, previews de CDN de anúncios, Creative Hub com URL
 | Upload `POST /api/v1/social/media` (JPEG, PNG, MP4) | `admetricspro-organic` | chave atual com `staging` ou `durable` | `OrganicMediaAssets` | — |
 | PNG do Nano Banana após normalização | `admetricspro-organic` | mesma chave durable que `ReplaceGeneratedImage` | `OrganicMediaAssets` | — |
 | PDF de `GeneratedReport` | `admetricspro-reports` | `{tenantId:N}/{workspaceId:N}/{reportId:N}.pdf` | `PdfObjectKey`; `PdfContent` legado até migração 6.5 | `RenderModelJson` |
+| PDF de `SiteReport` (SEO ou GEO) | `admetricspro-reports` | `{tenantId:N}/{workspaceId:N}/{reportId:N}.pdf` | `PdfObjectKey` | o agregado `SiteReport` recompõe o PDF |
+| Snapshot do crawl de site | `admetricspro-reports` | `{tenantId:N}/{workspaceId:N}/crawl/{snapshotId:N}.json` | `SiteCrawlSnapshots` (semente, instante, páginas, chave) | o JSON recompõe `SiteCrawlSnapshot` para o reuso GEO |
 | Logo claro, escuro, favicon enviados no formulário de marca | `admetricspro-branding` | `{tenantId:N}/light`, `{tenantId:N}/dark`, `{tenantId:N}/favicon` | chave opcional; URL externa continua válida | SVG/PNG já hospedados pela agência |
 | Upload Meta `POST /api/v1/integrations/meta/media` | — | — | hash / video id na conta de anúncios | binário não retido |
 | `wwwroot` | — | — | — | permanece no publish do Blazor |
@@ -181,7 +187,7 @@ Detalhes de upload e prévia: [social-publishing.md](social-publishing.md).
 
 ## 6. Fase 6 — PDF de relatório (entregue)
 
-- **Porta:** `IReportPdfStore` em `Analytics.Domain.Reports`; implementação `ObjectStoreReportPdfStore` no bucket `ObjectStorage:ReportsBucket`.
+- **Porta:** `IReportPdfStore` em `BuildingBlocks.Application.Storage`; implementação `ObjectStoreReportPdfStore` no bucket `ObjectStorage:ReportsBucket`. Analytics e SiteIntelligence consomem o mesmo contrato.
 - **Write path:** `GenerateReportCommand` e `DispatchReportScheduleCommand` fazem put antes do commit SQL; falha de put retorna `Storage.WriteFailed` sem linha órfã.
 - **Leitura:** `GET .../reports/{id}/pdf` e `GET /api/v1/public/reports/{token}/pdf` — objeto primeiro, coluna legada na janela de migração.
 - **E-mail:** anexo PDF opcional em `EmailMessage` quando o agendamento usa `Pdf` ou `Both`.

@@ -4,6 +4,7 @@ using Agents.Domain;
 using Agents.Domain.Handoffs;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
+using Agents.Domain.Strategy;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.Security;
 using BuildingBlocks.Domain.Primitives;
@@ -79,6 +80,12 @@ public sealed class DecideAgentProposalCommandHandler
             if (dossier is null)
             {
                 return Result<AgentProposalDecisionDto>.Failure(AgentsErrors.DossierNotFound);
+            }
+
+            var document = DigitalStrategyDocument.Create(proposal.PayloadJson);
+            if (document.IsFailure)
+            {
+                return Result<AgentProposalDecisionDto>.Failure(document.Error);
             }
         }
 

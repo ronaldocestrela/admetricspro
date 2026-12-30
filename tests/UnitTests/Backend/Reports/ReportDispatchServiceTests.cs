@@ -2,6 +2,7 @@ using Analytics.Application.Reports;
 using Analytics.Domain.Reports;
 using Analytics.Infrastructure.Reports;
 using BuildingBlocks.Application.Emails;
+using BuildingBlocks.Application.Storage;
 using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Reports;
 using FluentAssertions;

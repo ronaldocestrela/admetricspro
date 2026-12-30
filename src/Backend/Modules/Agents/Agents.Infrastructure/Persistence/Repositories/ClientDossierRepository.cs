@@ -35,6 +35,17 @@ public sealed class ClientDossierRepository : IClientDossierRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<ClientDossier>> ListCurrentAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await RequireContextAsync(cancellationToken);
+        return await context.ClientDossiers
+            .AsNoTracking()
+            .Where(dossier => dossier.Status == DossierStatus.Current)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task AddAsync(ClientDossier dossier, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

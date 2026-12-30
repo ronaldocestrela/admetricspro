@@ -11,6 +11,7 @@ using BuildingBlocks.Domain.Primitives;
 using BuildingBlocks.Domain.Tenants;
 using FluentAssertions;
 using NSubstitute;
+using UnitTests.Backend.Agents;
 using Xunit;
 
 namespace UnitTests.Backend.Agents.Application;
@@ -278,13 +279,17 @@ public sealed class DecideAgentProposalCommandTests
     }
 
     /// <summary>
-    /// Aprovar Strategist pendente grava os handoffs vigentes no mesmo commit da decisão.
+    /// Aprovar Strategist com Meta Ads em papel Paid grava SocialIdeation e PaidMeta no mesmo commit.
     /// </summary>
     [Fact]
     public async Task Handle_AprovarStrategist_DeveGravarHandoffsNoMesmoCommit()
     {
         await SeedDossierAsync(AcquisitionChannel.OrganicInstagram, AcquisitionChannel.MetaAds);
-        var proposal = SeedPending(WorkspaceId, AgentKind.Strategist, Guid.NewGuid());
+        var proposal = SeedPending(
+            WorkspaceId,
+            AgentKind.Strategist,
+            Guid.NewGuid(),
+            StrategyPayloadFixtures.OrganicInstagramAndPaidMeta());
         var handler = CreateHandler();
 
         var result = await handler.Handle(ApproveCommand(proposal.Id), CancellationToken.None);
@@ -302,13 +307,41 @@ public sealed class DecideAgentProposalCommandTests
     }
 
     /// <summary>
+    /// Aprovar Strategist com Meta Ads em papel Organic grava só SocialIdeation.
+    /// </summary>
+    [Fact]
+    public async Task Handle_AprovarStrategist_MetaAdsOrganic_NaoDeveAbrirPaidMeta()
+    {
+        await SeedDossierAsync(AcquisitionChannel.OrganicInstagram, AcquisitionChannel.MetaAds);
+        var proposal = SeedPending(
+            WorkspaceId,
+            AgentKind.Strategist,
+            Guid.NewGuid(),
+            StrategyPayloadFixtures.OrganicInstagramAndOrganicMeta());
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ApproveCommand(proposal.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        proposal.Status.Should().Be(ProposalStatus.Approved);
+        _handoffs.All.Should().ContainSingle()
+            .Which.DestinationKind.Should().Be(AgentKind.SocialIdeation);
+        _handoffs.All.Should().NotContain(handoff => handoff.DestinationKind == AgentKind.PaidMeta);
+        await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
     /// Recusar Strategist não grava handoff.
     /// </summary>
     [Fact]
     public async Task Handle_RecusarStrategist_NaoDeveGravarHandoff()
     {
         await SeedDossierAsync(AcquisitionChannel.MetaAds);
-        var proposal = SeedPending(WorkspaceId, AgentKind.Strategist, Guid.NewGuid());
+        var proposal = SeedPending(
+            WorkspaceId,
+            AgentKind.Strategist,
+            Guid.NewGuid(),
+            StrategyPayloadFixtures.PaidOnly(AcquisitionChannel.MetaAds));
         var handler = CreateHandler();
 
         var result = await handler.Handle(RejectCommand(proposal.Id, "fora do briefing"), CancellationToken.None);
@@ -343,7 +376,10 @@ public sealed class DecideAgentProposalCommandTests
     public async Task Handle_AprovarNovaStrategist_DeveMarcarHandoffsAnterioresComoStale()
     {
         await SeedDossierAsync(AcquisitionChannel.GoogleAds);
-        var previous = SeedApproved(WorkspaceId, AgentKind.Strategist);
+        var previous = SeedApproved(
+            WorkspaceId,
+            AgentKind.Strategist,
+            StrategyPayloadFixtures.PaidOnly(AcquisitionChannel.GoogleAds));
         var previousHandoffs = AgentHandoff.OpenFromApprovedStrategy(
             previous,
             (await _dossiers.GetCurrentByWorkspaceAsync(WorkspaceId))!,
@@ -353,7 +389,11 @@ public sealed class DecideAgentProposalCommandTests
             await _handoffs.AddAsync(handoff);
         }
 
-        var next = SeedPending(WorkspaceId, AgentKind.Strategist, Guid.NewGuid());
+        var next = SeedPending(
+            WorkspaceId,
+            AgentKind.Strategist,
+            Guid.NewGuid(),
+            StrategyPayloadFixtures.PaidOnly(AcquisitionChannel.GoogleAds));
         var handler = CreateHandler();
 
         var result = await handler.Handle(ApproveCommand(next.Id, "substitui"), CancellationToken.None);
@@ -374,13 +414,37 @@ public sealed class DecideAgentProposalCommandTests
     [Fact]
     public async Task Handle_AprovarStrategistSemDossie_DeveRetornarDossierNotFoundSemCommit()
     {
-        var proposal = SeedPending(WorkspaceId, AgentKind.Strategist, Guid.NewGuid());
+        var proposal = SeedPending(
+            WorkspaceId,
+            AgentKind.Strategist,
+            Guid.NewGuid(),
+            StrategyPayloadFixtures.PaidOnly(AcquisitionChannel.MetaAds));
         var handler = CreateHandler();
 
         var result = await handler.Handle(ApproveCommand(proposal.Id), CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be(AgentsErrors.DossierNotFound.Code);
+        proposal.Status.Should().Be(ProposalStatus.PendingApproval);
+        proposal.Decision.Should().BeNull();
+        _handoffs.All.Should().BeEmpty();
+        await _unitOfWork.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Payload Strategist fora de agents.strategy.v1 falha e não commita.
+    /// </summary>
+    [Fact]
+    public async Task Handle_AprovarStrategistPayloadInvalido_DeveRetornarProposalInvalidSemCommit()
+    {
+        await SeedDossierAsync(AcquisitionChannel.MetaAds);
+        var proposal = SeedPending(WorkspaceId, AgentKind.Strategist, Guid.NewGuid());
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(ApproveCommand(proposal.Id), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.ProposalInvalid.Code);
         proposal.Status.Should().Be(ProposalStatus.PendingApproval);
         proposal.Decision.Should().BeNull();
         _handoffs.All.Should().BeEmpty();
@@ -411,16 +475,22 @@ public sealed class DecideAgentProposalCommandTests
     private AgentProposal SeedPending(Guid workspaceId) =>
         SeedPending(workspaceId, AgentKind.Seo, RunId);
 
-    private AgentProposal SeedPending(Guid workspaceId, AgentKind kind, Guid runId)
+    private AgentProposal SeedPending(Guid workspaceId, AgentKind kind, Guid runId) =>
+        SeedPending(workspaceId, kind, runId, """{"schema":"agents.fake.v1"}""");
+
+    private AgentProposal SeedPending(Guid workspaceId, AgentKind kind, Guid runId, string payloadJson)
     {
-        var proposal = AgentProposal.Create(workspaceId, kind, runId, """{"schema":"agents.fake.v1"}""").Value;
+        var proposal = AgentProposal.Create(workspaceId, kind, runId, payloadJson).Value;
         _proposals.Seed(proposal);
         return proposal;
     }
 
-    private AgentProposal SeedApproved(Guid workspaceId, AgentKind kind)
+    private AgentProposal SeedApproved(Guid workspaceId, AgentKind kind) =>
+        SeedApproved(workspaceId, kind, """{"schema":"agents.fake.v1"}""");
+
+    private AgentProposal SeedApproved(Guid workspaceId, AgentKind kind, string payloadJson)
     {
-        var proposal = SeedPending(workspaceId, kind, Guid.NewGuid());
+        var proposal = SeedPending(workspaceId, kind, Guid.NewGuid(), payloadJson);
         proposal.Approve(UserId, DateTime.UtcNow, "ok").IsSuccess.Should().BeTrue();
         return proposal;
     }
@@ -572,6 +642,16 @@ public sealed class DecideAgentProposalCommandTests
                 }
             }
 
+            return Task.FromResult(current);
+        }
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<ClientDossier>> ListCurrentAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<ClientDossier> current = _items
+                .Where(item => item.Status == DossierStatus.Current)
+                .ToList();
             return Task.FromResult(current);
         }
 

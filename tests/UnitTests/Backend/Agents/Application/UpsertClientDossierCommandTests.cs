@@ -210,6 +210,16 @@ public sealed class UpsertClientDossierCommandTests
         }
 
         /// <inheritdoc />
+        public Task<IReadOnlyList<ClientDossier>> ListCurrentAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<ClientDossier> current = _items
+                .Where(item => item.Status == DossierStatus.Current)
+                .ToList();
+            return Task.FromResult(current);
+        }
+
+        /// <inheritdoc />
         public Task AddAsync(ClientDossier dossier, CancellationToken cancellationToken = default)
         {
             AddCalls++;

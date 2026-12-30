@@ -46,6 +46,10 @@
     <ProjectReference Include="..\..\src\Backend\Modules\Agents\Agents.Contracts\Agents.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Backend\Modules\Agents\Agents.Application\Agents.Application.csproj" />
     <ProjectReference Include="..\..\src\Backend\Modules\Agents\Agents.Infrastructure\Agents.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Backend\Modules\SiteIntelligence\SiteIntelligence.Domain\SiteIntelligence.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Backend\Modules\SiteIntelligence\SiteIntelligence.Contracts\SiteIntelligence.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Backend\Modules\SiteIntelligence\SiteIntelligence.Application\SiteIntelligence.Application.csproj" />
+    <ProjectReference Include="..\..\src\Backend\Modules\SiteIntelligence\SiteIntelligence.Infrastructure\SiteIntelligence.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

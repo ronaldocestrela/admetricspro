@@ -38,7 +38,7 @@ namespace Internal.Generated.WolverineHandlers
             * The service registration for Microsoft.EntityFrameworkCore.DbContextOptions<Master.Infrastructure.Persistence.MasterDbContext> is an 'opaque' lambda factory with the Scoped lifetime and requires service location
             */
             var reportRepository = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Analytics.Domain.Reports.IReportRepository>(serviceScope.ServiceProvider);
-            var reportPdfStore = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Analytics.Domain.Reports.IReportPdfStore>(serviceScope.ServiceProvider);
+            var reportPdfStore = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<BuildingBlocks.Application.Storage.IReportPdfStore>(serviceScope.ServiceProvider);
             
             /*
             * Dependency: Descriptor: ServiceType: BuildingBlocks.Infrastructure.Persistence.ITenantDbContextAccessor Lifetime: Scoped ImplementationType: BuildingBlocks.Infrastructure.Persistence.TenantDbContextAccessor

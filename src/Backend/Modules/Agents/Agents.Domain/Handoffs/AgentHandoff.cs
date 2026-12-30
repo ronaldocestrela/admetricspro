@@ -1,6 +1,7 @@
 using Agents.Domain.Dossiers;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
+using Agents.Domain.Strategy;
 using BuildingBlocks.Domain.Abstractions;
 using BuildingBlocks.Domain.Primitives;
 
@@ -99,14 +100,15 @@ public sealed class AgentHandoff : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Abre os handoffs vigentes da estratégia aprovada, conforme os canais do dossiê.
+    /// Abre os handoffs vigentes da estratégia aprovada, conforme o dossiê e o papel de cada canal no mix.
     /// </summary>
     /// <param name="strategy">Proposta de origem. Precisa estar <see cref="ProposalStatus.Approved"/> e ser <see cref="AgentKind.Strategist"/>.</param>
     /// <param name="dossier">Dossiê vigente do mesmo workspace.</param>
     /// <param name="createdAtUtc">Instante UTC da abertura.</param>
     /// <returns>
     /// Os handoffs, <see cref="AgentsErrors.ApprovalRequired"/> se a origem não autoriza,
-    /// ou <see cref="AgentsErrors.DossierNotFound"/> se o dossiê não pertence ao workspace.
+    /// <see cref="AgentsErrors.DossierNotFound"/> se o dossiê não pertence ao workspace,
+    /// ou a falha de <see cref="DigitalStrategyDocument.Create"/> se o JSON não é <c>agents.strategy.v1</c>.
     /// </returns>
     public static Result<IReadOnlyList<AgentHandoff>> OpenFromApprovedStrategy(
         AgentProposal strategy,
@@ -131,7 +133,13 @@ public sealed class AgentHandoff : AggregateRoot<Guid>
             return Result<IReadOnlyList<AgentHandoff>>.Failure(AgentsErrors.DossierNotFound);
         }
 
-        var destinations = StrategyHandoffEligibility.Resolve(dossier);
+        var document = DigitalStrategyDocument.Create(strategy.PayloadJson);
+        if (document.IsFailure)
+        {
+            return Result<IReadOnlyList<AgentHandoff>>.Failure(document.Error);
+        }
+
+        var destinations = StrategyHandoffEligibility.Resolve(dossier, document.Value);
         var handoffs = new List<AgentHandoff>(destinations.Count);
         foreach (var destination in destinations)
         {

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Analytics.Application.Reports;
 using Analytics.Domain.Reports;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.Storage;

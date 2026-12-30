@@ -16,6 +16,9 @@ builder.Configuration.AddDotEnvFile();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+// Relógio usado pelo painel de corrida. O bUnit registra um substituto nos testes.
+builder.Services.AddSingleton(TimeProvider.System);
+
 // Provedores de estado de sessão e armazenamento seguro do circuito Blazor
 builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedLocalStorage>();
 builder.Services.AddScoped<IBrowserStorageService, ProtectedBrowserStorageService>();
@@ -89,6 +92,11 @@ builder.Services.AddHttpClient<WebApp.Services.Social.ISocialPublishingClient, W
 })
     .ConfigureDevelopmentCertificateBypass(builder.Environment.IsDevelopment());
 builder.Services.AddHttpClient<WebApp.Services.Agents.IAgentsClient, WebApp.Services.Agents.AgentsClient>(client =>
+{
+    client.BaseAddress = apiUri;
+})
+    .ConfigureDevelopmentCertificateBypass(builder.Environment.IsDevelopment());
+builder.Services.AddHttpClient<WebApp.Services.SiteIntelligence.ISiteReportsClient, WebApp.Services.SiteIntelligence.SiteReportsClient>(client =>
 {
     client.BaseAddress = apiUri;
 })
