@@ -39,9 +39,14 @@ public sealed class OrganicPostEntityTypeConfiguration : IEntityTypeConfiguratio
         builder.Property(p => p.CreatedAtUtc).IsRequired();
         builder.Property(p => p.PublishedExternalId).HasMaxLength(256);
         builder.Property(p => p.ClientApprovalComment).HasMaxLength(2000);
+        builder.Property(p => p.IdeaId);
 
         builder.HasIndex(p => new { p.WorkspaceId, p.ScheduledAtUtc });
         builder.HasIndex(p => p.WorkspaceId);
+        builder.HasIndex(p => p.IdeaId)
+            .IsUnique()
+            .HasFilter("[IdeaId] IS NOT NULL")
+            .HasDatabaseName("IX_OrganicPosts_IdeaId");
 
         builder.Ignore(p => p.Media);
         builder.Ignore(p => p.ScheduleRevisions);

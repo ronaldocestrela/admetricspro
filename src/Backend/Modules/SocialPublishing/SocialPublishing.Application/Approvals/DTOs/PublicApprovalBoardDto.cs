@@ -7,8 +7,10 @@ namespace SocialPublishing.Application.Approvals.DTOs;
 /// <param name="PrimaryColor">Cor primária da agência.</param>
 /// <param name="LogoUrl">URL do logotipo claro, se configurado.</param>
 /// <param name="AgencyName">Nome exibido da agência.</param>
+/// <param name="IdeaPacks">Pacotes de ideias aguardando decisão.</param>
 public sealed record PublicApprovalBoardDto(
     IReadOnlyList<PublicApprovalPostDto> Posts,
     string PrimaryColor,
     string? LogoUrl,
-    string AgencyName);
+    string AgencyName,
+    IReadOnlyList<PublicIdeaPackDto>? IdeaPacks = null);

@@ -94,6 +94,58 @@ public sealed class ContentIdeaPackRepository : IContentIdeaPackRepository
         await Task.CompletedTask;
     }
 
+    /// <inheritdoc />
+    public async Task<ContentIdeaPack?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await GetContextAsync(cancellationToken);
+        if (context is null)
+        {
+            return null;
+        }
+
+        return await context.Set<ContentIdeaPack>()
+            .Include("_ideas")
+            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task UpdateAsync(ContentIdeaPack pack, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await GetContextAsync(cancellationToken)
+            ?? throw new InvalidOperationException(SocialPublishingContextMissing);
+
+        var tracked = context.ChangeTracker.Entries<ContentIdeaPack>()
+            .FirstOrDefault(entry => entry.Entity.Id == pack.Id);
+        if (tracked is null)
+        {
+            context.Set<ContentIdeaPack>().Update(pack);
+        }
+
+        await Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ContentIdeaPack>> ListByWorkspaceAndStatusAsync(
+        Guid workspaceId,
+        ContentIdeaPackStatus status,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await GetContextAsync(cancellationToken);
+        if (context is null)
+        {
+            return [];
+        }
+
+        return await context.Set<ContentIdeaPack>()
+            .AsNoTracking()
+            .Include("_ideas")
+            .Where(p => p.WorkspaceId == workspaceId && p.Status == status)
+            .ToListAsync(cancellationToken);
+    }
+
     private const string SocialPublishingContextMissing = "Social.TenantRequired";
 
     private async Task<SocialPublishingDbContext?> GetContextAsync(CancellationToken cancellationToken)

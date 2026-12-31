@@ -33,6 +33,10 @@ public sealed class CopyBrief
     /// <param name="primaryColor">Cor primária da identidade visual.</param>
     /// <param name="secondaryColor">Cor secundária.</param>
     /// <param name="accentColor">Cor de destaque.</param>
+    /// <param name="ideaHook">Gancho da ideia aprovada.</param>
+    /// <param name="ideaCta">CTA da ideia aprovada.</param>
+    /// <param name="ideaScript">Roteiro ou slides da ideia em texto.</param>
+    /// <param name="ideaVisualDirection">Direção visual da ideia.</param>
     public CopyBrief(
         string persona,
         string tone,
@@ -53,7 +57,11 @@ public sealed class CopyBrief
         string? differentiators = null,
         string? primaryColor = null,
         string? secondaryColor = null,
-        string? accentColor = null)
+        string? accentColor = null,
+        string? ideaHook = null,
+        string? ideaCta = null,
+        string? ideaScript = null,
+        string? ideaVisualDirection = null)
     {
         Persona = persona;
         Tone = tone;
@@ -75,6 +83,10 @@ public sealed class CopyBrief
         PrimaryColor = primaryColor;
         SecondaryColor = secondaryColor;
         AccentColor = accentColor;
+        IdeaHook = ideaHook;
+        IdeaCta = ideaCta;
+        IdeaScript = ideaScript;
+        IdeaVisualDirection = ideaVisualDirection;
     }
 
     /// <summary>
@@ -178,6 +190,26 @@ public sealed class CopyBrief
     public string? AccentColor { get; }
 
     /// <summary>
+    /// Obtém o gancho da ideia aprovada, quando a cópia nasce do pacote.
+    /// </summary>
+    public string? IdeaHook { get; }
+
+    /// <summary>
+    /// Obtém o CTA da ideia aprovada.
+    /// </summary>
+    public string? IdeaCta { get; }
+
+    /// <summary>
+    /// Obtém o roteiro ou os slides da ideia em texto.
+    /// </summary>
+    public string? IdeaScript { get; }
+
+    /// <summary>
+    /// Obtém a direção visual da ideia.
+    /// </summary>
+    public string? IdeaVisualDirection { get; }
+
+    /// <summary>
     /// Serializa o brief em texto para inspeção e prompt do modelo.
     /// </summary>
     /// <returns>Representação textual do brief.</returns>
@@ -224,6 +256,26 @@ public sealed class CopyBrief
         sb.AppendLine($"Termos proibidos: {string.Join(", ", ForbiddenTerms)}");
         sb.AppendLine($"Links obrigatórios: {string.Join(", ", MandatoryLinks)}");
         sb.AppendLine($"Instrução de formato: {FormatInstruction}");
+        if (!string.IsNullOrWhiteSpace(IdeaHook))
+        {
+            sb.AppendLine($"Gancho da ideia: {IdeaHook}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(IdeaCta))
+        {
+            sb.AppendLine($"CTA da ideia: {IdeaCta}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(IdeaScript))
+        {
+            sb.AppendLine($"Roteiro da ideia: {IdeaScript}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(IdeaVisualDirection))
+        {
+            sb.AppendLine($"Direção visual da ideia: {IdeaVisualDirection}");
+        }
+
         return sb.ToString();
     }
 

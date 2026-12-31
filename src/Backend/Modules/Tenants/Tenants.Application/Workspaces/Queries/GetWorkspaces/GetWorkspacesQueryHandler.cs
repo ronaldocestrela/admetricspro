@@ -34,7 +34,8 @@ public sealed class GetWorkspacesQueryHandler : IQueryHandler<GetWorkspacesQuery
             w.Segment,
             w.IsActive,
             w.CreatedAtUtc,
-            w.UpdatedAtUtc)).ToList();
+            w.UpdatedAtUtc,
+            w.ClientOrganicApprovalRequired)).ToList();
 
         return Result<IReadOnlyList<WorkspaceDto>>.Success(dtos);
     }

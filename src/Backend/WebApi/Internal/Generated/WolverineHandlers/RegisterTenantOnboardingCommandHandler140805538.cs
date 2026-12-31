@@ -88,6 +88,21 @@ namespace Internal.Generated.WolverineHandlers
             * 
             * Dependency: Descriptor: ServiceType: Microsoft.EntityFrameworkCore.DbContextOptions"1[Master.Infrastructure.Persistence.MasterDbContext] Lifetime: Scoped ImplementationFactory: Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.CreateDbContextOptions
             * The service registration for Microsoft.EntityFrameworkCore.DbContextOptions<Master.Infrastructure.Persistence.MasterDbContext> is an 'opaque' lambda factory with the Scoped lifetime and requires service location
+            * 
+            * 
+            * 
+            * 
+            * 
+            * Dependency: Descriptor: ServiceType: SiteIntelligence.Application.Abstractions.ISiteIntelligenceSchemaMigrator Lifetime: Scoped ImplementationType: SiteIntelligence.Infrastructure.Persistence.SiteIntelligenceSchemaMigrator
+            * 
+            * Dependency: Descriptor: ServiceType: BuildingBlocks.Application.MultiTenancy.ITenantConnectionResolver Lifetime: Scoped ImplementationType: Master.Infrastructure.Services.CachedTenantConnectionResolver
+            * 
+            * Dependency: Descriptor: ServiceType: Master.Application.Repositories.ITenantRepository Lifetime: Scoped ImplementationType: Master.Infrastructure.Repositories.TenantRepository
+            * 
+            * Dependency: Descriptor: ServiceType: Master.Infrastructure.Persistence.MasterDbContext Lifetime: Scoped ImplementationType: Master.Infrastructure.Persistence.MasterDbContext
+            * 
+            * Dependency: Descriptor: ServiceType: Microsoft.EntityFrameworkCore.DbContextOptions"1[Master.Infrastructure.Persistence.MasterDbContext] Lifetime: Scoped ImplementationFactory: Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.CreateDbContextOptions
+            * The service registration for Microsoft.EntityFrameworkCore.DbContextOptions<Master.Infrastructure.Persistence.MasterDbContext> is an 'opaque' lambda factory with the Scoped lifetime and requires service location
             */
             var tenantProvisioningService = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Master.Application.Services.ITenantProvisioningService>(serviceScope.ServiceProvider);
             // The actual message body

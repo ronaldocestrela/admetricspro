@@ -30,10 +30,12 @@ public sealed class ContentIdeaPackEntityTypeConfiguration : IEntityTypeConfigur
             .HasMaxLength(32)
             .IsRequired();
         builder.Property(p => p.CreatedAtUtc).IsRequired();
+        builder.Property(p => p.ClientApprovalComment).HasMaxLength(2000);
         builder.HasIndex(p => p.WorkspaceId);
         builder.HasIndex(p => p.RunId).IsUnique();
 
         builder.Ignore(p => p.Ideas);
+        builder.Ignore(p => p.ActiveIdeas);
         builder.HasMany<ContentIdea>("_ideas")
             .WithOne()
             .HasForeignKey(i => i.PackId)

@@ -14,14 +14,19 @@ public sealed class GetContentIdeaPackByRunQueryHandler
     : IQueryHandler<GetContentIdeaPackByRunQuery, ContentIdeaPackDto>
 {
     private readonly IContentIdeaPackRepository _packs;
+    private readonly IContentIdeaPackMaterializationRepository _materializations;
 
     /// <summary>
     /// Inicializa o handler.
     /// </summary>
     /// <param name="packs">Repositório dos pacotes.</param>
-    public GetContentIdeaPackByRunQueryHandler(IContentIdeaPackRepository packs)
+    /// <param name="materializations">Snapshot de materialização, quando existir.</param>
+    public GetContentIdeaPackByRunQueryHandler(
+        IContentIdeaPackRepository packs,
+        IContentIdeaPackMaterializationRepository materializations)
     {
         _packs = packs ?? throw new ArgumentNullException(nameof(packs));
+        _materializations = materializations ?? throw new ArgumentNullException(nameof(materializations));
     }
 
     /// <inheritdoc />
@@ -40,6 +45,7 @@ public sealed class GetContentIdeaPackByRunQueryHandler
             return Result<ContentIdeaPackDto>.Failure(SocialErrors.IdeaPackNotFound);
         }
 
-        return Result<ContentIdeaPackDto>.Success(ContentIdeaPackDtoMapper.ToDto(pack));
+        var snapshot = await _materializations.GetByPackIdAsync(pack.Id, cancellationToken);
+        return Result<ContentIdeaPackDto>.Success(ContentIdeaPackDtoMapper.ToDto(pack, snapshot));
     }
 }

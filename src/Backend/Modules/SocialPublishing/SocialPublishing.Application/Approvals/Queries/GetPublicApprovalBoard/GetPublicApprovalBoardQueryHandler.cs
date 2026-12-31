@@ -5,6 +5,7 @@ using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Approvals.DTOs;
 using SocialPublishing.Domain;
 using SocialPublishing.Domain.Approvals;
+using SocialPublishing.Domain.Ideation;
 using SocialPublishing.Domain.Posts;
 
 namespace SocialPublishing.Application.Approvals.Queries.GetPublicApprovalBoard;
@@ -16,6 +17,7 @@ public sealed class GetPublicApprovalBoardQueryHandler : IQueryHandler<GetPublic
 {
     private readonly IApprovalLinkRepository _approvalLinkRepository;
     private readonly IOrganicPostRepository _postRepository;
+    private readonly IContentIdeaPackRepository _packRepository;
     private readonly ITenantContextAccessor _tenantContextAccessor;
     private readonly TimeProvider _timeProvider;
 
@@ -25,11 +27,13 @@ public sealed class GetPublicApprovalBoardQueryHandler : IQueryHandler<GetPublic
     public GetPublicApprovalBoardQueryHandler(
         IApprovalLinkRepository approvalLinkRepository,
         IOrganicPostRepository postRepository,
+        IContentIdeaPackRepository packRepository,
         ITenantContextAccessor tenantContextAccessor,
         TimeProvider timeProvider)
     {
         _approvalLinkRepository = approvalLinkRepository ?? throw new ArgumentNullException(nameof(approvalLinkRepository));
         _postRepository = postRepository ?? throw new ArgumentNullException(nameof(postRepository));
+        _packRepository = packRepository ?? throw new ArgumentNullException(nameof(packRepository));
         _tenantContextAccessor = tenantContextAccessor ?? throw new ArgumentNullException(nameof(tenantContextAccessor));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     }
@@ -72,7 +76,31 @@ public sealed class GetPublicApprovalBoardQueryHandler : IQueryHandler<GetPublic
                 p.ScheduledAtUtc))
             .ToList();
 
+        var packs = await _packRepository.ListByWorkspaceAndStatusAsync(
+            link.WorkspaceId,
+            SocialPublishing.Domain.Ideation.ContentIdeaPackStatus.PendingApproval,
+            cancellationToken);
+
+        var packDtos = packs
+            .Select(pack => new PublicIdeaPackDto(
+                pack.Id,
+                pack.RangeStart,
+                pack.RangeEnd,
+                pack.ActiveIdeas.Select(idea => new PublicIdeaDto(
+                    idea.Id,
+                    idea.LocalDate,
+                    idea.Platform,
+                    idea.Format,
+                    idea.Pillar,
+                    idea.Hook,
+                    idea.Angle,
+                    idea.Cta,
+                    idea.VisualDirection,
+                    idea.Scenes,
+                    idea.Slides)).ToList()))
+            .ToList();
+
         return Result<PublicApprovalBoardContentDto>.Success(
-            new PublicApprovalBoardContentDto(link.WorkspaceId, dtos));
+            new PublicApprovalBoardContentDto(link.WorkspaceId, dtos, packDtos));
     }
 }

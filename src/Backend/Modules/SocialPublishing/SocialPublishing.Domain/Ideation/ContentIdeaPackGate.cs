@@ -109,6 +109,60 @@ public static class ContentIdeaPackGate
         return Result<IReadOnlyList<ContentIdea>>.Success(accepted);
     }
 
+    /// <summary>
+    /// Revalida as ideias ainda ativas de um pacote após revisão ou drop.
+    /// </summary>
+    /// <param name="brandVoice">DNA de marca com pesos e termos proibidos.</param>
+    /// <param name="dossierForbiddenTerms">Termos proibidos do dossiê vigente.</param>
+    /// <param name="rangeStart">Data inicial inclusiva.</param>
+    /// <param name="rangeEnd">Data final inclusiva.</param>
+    /// <param name="postsPerWeek">Teto semanal.</param>
+    /// <param name="connectedPlatforms">Redes ativas.</param>
+    /// <param name="strategyProposalId">Estratégia vigente.</param>
+    /// <param name="allowedCitations">Citações aceitas.</param>
+    /// <param name="ideas">Ideias não dropadas.</param>
+    /// <returns>Sucesso ou <see cref="SocialErrors.IdeaPackInvalid"/>.</returns>
+    public static Result ValidateRemaining(
+        BrandVoiceProfile brandVoice,
+        IReadOnlyCollection<string> dossierForbiddenTerms,
+        DateOnly rangeStart,
+        DateOnly rangeEnd,
+        int postsPerWeek,
+        IReadOnlySet<OrganicPlatform> connectedPlatforms,
+        Guid strategyProposalId,
+        IReadOnlySet<string> allowedCitations,
+        IReadOnlyList<ContentIdea> ideas)
+    {
+        ArgumentNullException.ThrowIfNull(ideas);
+        var proposal = new ContentIdeaPackProposal(
+            ideas.Select(idea => new ContentIdeaProposal(
+                idea.LocalDate,
+                idea.Platform,
+                idea.Format,
+                idea.Pillar,
+                idea.Hook,
+                idea.Angle,
+                idea.Cta,
+                idea.StrategyProposalId,
+                idea.StrategyCitation,
+                idea.VisualDirection,
+                idea.Scenes,
+                idea.Slides)).ToList());
+
+        var accepted = Accept(
+            brandVoice,
+            dossierForbiddenTerms,
+            rangeStart,
+            rangeEnd,
+            postsPerWeek,
+            connectedPlatforms,
+            strategyProposalId,
+            allowedCitations,
+            proposal);
+
+        return accepted.IsFailure ? Result.Failure(accepted.Error) : Result.Success();
+    }
+
     private static bool ValidateWeeklyCap(
         IReadOnlyList<ContentIdea> ideas,
         DateOnly rangeStart,

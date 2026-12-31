@@ -15,6 +15,8 @@ namespace SocialPublishing.Application.Ideation.DTOs;
 /// <param name="PostsPerWeek">Teto semanal.</param>
 /// <param name="Status">Status do pacote.</param>
 /// <param name="Ideas">Ideias do pacote.</param>
+/// <param name="CreatedPostIds">Posts criados na materialização, quando houver snapshot.</param>
+/// <param name="FailedSlots">Ideias que falharam na última materialização.</param>
 public sealed record ContentIdeaPackDto(
     Guid Id,
     Guid WorkspaceId,
@@ -25,4 +27,6 @@ public sealed record ContentIdeaPackDto(
     string TimeZoneId,
     int PostsPerWeek,
     ContentIdeaPackStatus Status,
-    IReadOnlyList<ContentIdeaDto> Ideas);
+    IReadOnlyList<ContentIdeaDto> Ideas,
+    IReadOnlyList<Guid>? CreatedPostIds = null,
+    IReadOnlyList<FailedIdeaSlotDto>? FailedSlots = null);

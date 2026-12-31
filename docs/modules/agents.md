@@ -59,7 +59,7 @@ Não fazem parte do catálogo de negócio. O migrador devolve `Result` e não la
 
 ## 4. Fora de escopo desta subfase
 
-- A tela do dossiê não lista histórico, corridas, aprovações nem handoffs. Handoff de pacote de conteúdo para imagem/vídeo e de verba paga: roadmaps 02 e 03. `ImageGeneration` e `VideoGeneration` entram na tabela de reserva da 6.1; o gate genérico já os cobre. Auto-apply de mídia paga (`agents.paid.auto-apply`) nasce desligado e só é avaliado no roadmap 03.
+- A tela do dossiê não lista histórico, corridas, aprovações nem handoffs. Handoff de verba paga: roadmap 03. O handoff de pacote de conteúdo para imagem/vídeo está na seção 5.1 e no ADR 0065: grava `ImageGeneration`/`VideoGeneration` e não gera arquivo. `ImageGeneration` e `VideoGeneration` entram na tabela de reserva da 6.1; o gate genérico já os cobre. Auto-apply de mídia paga (`agents.paid.auto-apply`) nasce desligado e só é avaliado no roadmap 03.
 - A fase 5 entrega a proposta `Strategist` e a tela `/agents/strategy`. A corrida `Seo` crawleia, grava o relatório e a tela da subfase 3.4 lê esse relatório. A corrida `Geo` crawleia ou reusa o snapshot, grava o relatório e materializa a proposta; a tela da subfase 4.3 lê o relatório GEO. A aprovação das propostas `Seo` e `Geo` continua neste estúdio.
 - Ideias de post, imagem além de `FeedImage` e vídeo: roadmap 02.
 - Criar, editar ou pausar campanha: roadmap 03.
@@ -223,8 +223,9 @@ Aprovar `Strategist` abre `SocialIdeation` sempre, mesmo com lista de canais vaz
 | Origem | Destinos |
 | :--- | :--- |
 | `Strategist` `Approved` | `SocialIdeation` sempre. `PaidMeta` se `MetaAds` no dossiê e papel `Paid` ou `Both`. `PaidGoogle` se `GoogleAds` e o mesmo papel. `PaidTikTok` se `TikTokAds` e o mesmo papel. `PaidBing` se `MicrosoftAds` e o mesmo papel. |
+| Pacote de ideias `Approved` (roadmap 02, fase 3) | `ImageGeneration` se houver ideia de imagem, carrossel ou Story estático não dropada. `VideoGeneration` se houver Reel, TikTok ou Story em vídeo não dropada. |
 
-As linhas de conteúdo e de verba entram nos roadmaps 02 e 03 e reutilizam este agregado.
+O handoff do pacote usa origem `SocialIdeation` e `sourceProposalId` da proposta da corrida. Não enfileira `AgentRun`, não gera arquivo e não marca `Stale` os handoffs da estratégia. `POST /api/v1/agents/runs` continua recusando `ImageGeneration` e `VideoGeneration` até as fases 4 e 5. A linha de verba paga entra no roadmap 03 e reutiliza este agregado.
 
 No mesmo `CommitAsync` da decisão: aposenta a `Approved` anterior de `Strategist`, marca `Stale` os handoffs `Current` do workspace e insere os novos `Current`. Recusar `Strategist` e aprovar `Seo` ou `Geo` não gravam handoff.
 

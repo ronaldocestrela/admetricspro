@@ -4,6 +4,8 @@ using FluentAssertions;
 using IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using SocialPublishing.Application.Abstractions;
+using Microsoft.EntityFrameworkCore;
+using SocialPublishing.Domain.Approvals;
 using SocialPublishing.Domain.Brand;
 using SocialPublishing.Domain.Connections;
 using SocialPublishing.Domain.Connections.Events;
@@ -787,9 +789,124 @@ public sealed class SocialPublishingRepositoryTests(SqlServerFixture fixture)
         loadedPack.Ideas[0].Hook.Should().Be("Gancho persistido");
         loadedPack.Ideas[0].Dropped.Should().BeFalse();
 
+        var tracked = await packs.GetByIdForUpdateAsync(pack.Id, CancellationToken.None);
+        tracked.Should().NotBeNull();
+        tracked!.ReviseIdea(
+            tracked.Ideas[0].Id,
+            "Gancho revisado",
+            "Ângulo",
+            "CTA",
+            "Direção visual",
+            scenes: null,
+            slides: null,
+            forbiddenTerms: []).IsSuccess.Should().BeTrue();
+        tracked.SubmitForApproval().IsSuccess.Should().BeTrue();
+        await packs.UpdateAsync(tracked, CancellationToken.None);
+        await unitOfWork.CommitAsync(CancellationToken.None);
+
+        var reloaded = await packs.GetByIdAsync(pack.Id, CancellationToken.None);
+        reloaded!.Status.Should().Be(ContentIdeaPackStatus.PendingApproval);
+        reloaded.Ideas[0].Hook.Should().Be("Gancho revisado");
+        reloaded.ClientApprovalComment.Should().BeNull();
+
+        var pending = await packs.ListByWorkspaceAndStatusAsync(
+            workspaceId,
+            ContentIdeaPackStatus.PendingApproval,
+            CancellationToken.None);
+        pending.Should().ContainSingle(item => item.Id == pack.Id);
+
         var loadedGeneration = await generations.GetByRunIdAsync(runId, CancellationToken.None);
         loadedGeneration.Should().NotBeNull();
         loadedGeneration!.PackId.Should().Be(pack.Id);
+    }
+
+    /// <summary>
+    /// IdeaId persiste no rascunho e o índice único filtrado recusa duplicata.
+    /// </summary>
+    [Fact]
+    public async Task OrganicPostRepository_Should_EnforceUniqueIdeaId()
+    {
+        var tenantId = Guid.NewGuid();
+        var workspaceId = Guid.NewGuid();
+        var ideaId = Guid.NewGuid();
+        var connectionString = await PrepareMigratedDatabaseAsync();
+
+        var resolver = new FakeTenantConnectionResolver(new Dictionary<Guid, string> { [tenantId] = connectionString });
+        resolver.SetCurrentTenant(tenantId);
+
+        var accessor = new SocialPublishingDbContextAccessor(new SocialPublishingDbContextFactory(resolver));
+        var postRepository = new OrganicPostRepository(accessor);
+        var unitOfWork = new SocialPublishingUnitOfWork(accessor);
+
+        var first = OrganicPost.CreateEditorialDraft(
+            workspaceId,
+            Guid.Empty,
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedImage,
+            ContentPillar.Authority,
+            "Primeiro rascunho da ideia",
+            new DateTime(2026, 11, 3, 10, 0, 0),
+            "America/Sao_Paulo",
+            ideaId).Value;
+        await postRepository.AddAsync(first, CancellationToken.None);
+        await unitOfWork.CommitAsync(CancellationToken.None);
+
+        var loaded = await postRepository.GetByIdeaIdAsync(ideaId, CancellationToken.None);
+        loaded.Should().NotBeNull();
+        loaded!.Id.Should().Be(first.Id);
+        loaded.IdeaId.Should().Be(ideaId);
+        loaded.Media.Should().BeEmpty();
+
+        var duplicate = OrganicPost.CreateEditorialDraft(
+            workspaceId,
+            Guid.Empty,
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedImage,
+            ContentPillar.Authority,
+            "Segundo rascunho da mesma ideia",
+            new DateTime(2026, 11, 3, 10, 0, 0),
+            "America/Sao_Paulo",
+            ideaId).Value;
+        await postRepository.AddAsync(duplicate, CancellationToken.None);
+        var duplicateCommit = async () => await unitOfWork.CommitAsync(CancellationToken.None);
+        await duplicateCommit.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    /// <summary>
+    /// Token de aprovação persiste só como hash SHA-256 e o link ativo é recuperável pelo workspace.
+    /// </summary>
+    [Fact]
+    public async Task ApprovalLinkRepository_Should_PersistOnlyTokenHash()
+    {
+        var tenantId = Guid.NewGuid();
+        var workspaceId = Guid.NewGuid();
+        var connectionString = await PrepareMigratedDatabaseAsync();
+
+        var resolver = new FakeTenantConnectionResolver(new Dictionary<Guid, string> { [tenantId] = connectionString });
+        resolver.SetCurrentTenant(tenantId);
+
+        var accessor = new SocialPublishingDbContextAccessor(new SocialPublishingDbContextFactory(resolver));
+        var links = new ApprovalLinkRepository(accessor);
+        var unitOfWork = new SocialPublishingUnitOfWork(accessor);
+
+        var plainToken = ApprovalTokenHasher.GeneratePlainToken(out var tokenBytes);
+        var tokenHash = ApprovalTokenHasher.HashBytes(tokenBytes);
+        var createdAt = DateTime.UtcNow;
+        var link = ApprovalLink.Create(workspaceId, tokenHash, createdAt.AddDays(14), createdAt).Value;
+
+        await links.AddAsync(link, CancellationToken.None);
+        await unitOfWork.CommitAsync(CancellationToken.None);
+
+        var loaded = await links.GetByTokenHashAsync(tokenHash, CancellationToken.None);
+        loaded.Should().NotBeNull();
+        loaded!.TokenHash.Should().Be(tokenHash);
+        loaded.TokenHash.Should().HaveLength(64);
+        loaded.TokenHash.Should().NotBe(plainToken);
+        loaded.WorkspaceId.Should().Be(workspaceId);
+
+        var active = await links.GetActiveByWorkspaceAsync(workspaceId, createdAt.AddMinutes(1), CancellationToken.None);
+        active.Should().NotBeNull();
+        active!.Id.Should().Be(link.Id);
     }
 
     private async Task<string> PrepareMigratedDatabaseAsync()

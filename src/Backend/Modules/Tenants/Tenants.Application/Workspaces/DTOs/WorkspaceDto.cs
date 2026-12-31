@@ -11,6 +11,7 @@ namespace Tenants.Application.Workspaces.DTOs;
 /// <param name="IsActive">Indica se o workspace está ativo.</param>
 /// <param name="CreatedAtUtc">Data e hora de criação em UTC.</param>
 /// <param name="UpdatedAtUtc">Data e hora da última modificação em UTC.</param>
+/// <param name="ClientOrganicApprovalRequired">Se o portal do cliente é obrigatório para decidir pacotes de ideias.</param>
 public sealed record WorkspaceDto(
     Guid Id,
     string Name,
@@ -19,4 +20,5 @@ public sealed record WorkspaceDto(
     string? Segment,
     bool IsActive,
     DateTime CreatedAtUtc,
-    DateTime? UpdatedAtUtc);
+    DateTime? UpdatedAtUtc,
+    bool ClientOrganicApprovalRequired = true);

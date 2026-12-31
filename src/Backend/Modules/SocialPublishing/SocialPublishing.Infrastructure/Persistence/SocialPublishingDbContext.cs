@@ -82,6 +82,11 @@ public sealed class SocialPublishingDbContext : DbContext
     public DbSet<ContentIdea> ContentIdeas => Set<ContentIdea>();
 
     /// <summary>
+    /// Obtém os snapshots de materialização de pacotes de ideias.
+    /// </summary>
+    public DbSet<ContentIdeaPackMaterialization> ContentIdeaPackMaterializations => Set<ContentIdeaPackMaterialization>();
+
+    /// <summary>
     /// Obtém linhas de outbox compartilhadas gravadas na mesma transação do claim do job orgânico.
     /// </summary>
     public DbSet<IntegrationOutboxMessage> IntegrationOutboxMessages => Set<IntegrationOutboxMessage>();

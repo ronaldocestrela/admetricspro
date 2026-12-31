@@ -23,9 +23,14 @@ using SocialPublishing.Application.Media.DTOs;
 using SocialPublishing.Application.Options;
 using SocialPublishing.Application.Planning.Commands.GenerateEditorialPlan;
 using SocialPublishing.Application.Planning.DTOs;
+using SocialPublishing.Application.Ideation;
+using SocialPublishing.Application.Ideation.Commands.DropContentIdea;
+using SocialPublishing.Application.Ideation.Commands.ReviseContentIdea;
+using SocialPublishing.Application.Ideation.Commands.SubmitIdeaPack;
 using SocialPublishing.Application.Ideation.DTOs;
 using SocialPublishing.Application.Ideation.Queries.GetContentIdeaPack;
 using SocialPublishing.Application.Ideation.Queries.GetContentIdeaPackByRun;
+using SocialPublishing.Domain.Ideation;
 using WebApi.Social;
 using SocialPublishing.Application.Approvals.Commands.CreateApprovalLink;
 using SocialPublishing.Application.Approvals.DTOs;
@@ -65,6 +70,7 @@ public sealed class SocialController : ControllerBase
     private readonly OrganicMediaOptions _mediaOptions;
     private readonly IMessagingFeatureGate _messagingFeatureGate;
     private readonly SocialIdeationGenerationCoordinator _ideation;
+    private readonly IdeaPackApprovalCoordinator _ideaPackApproval;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="SocialController"/>.
@@ -73,16 +79,19 @@ public sealed class SocialController : ControllerBase
     /// <param name="mediaOptions">Limites de upload de mídia orgânica.</param>
     /// <param name="messagingFeatureGate">Feature flag de mensageria durável.</param>
     /// <param name="ideation">Coordenador do POST de pacote de ideias.</param>
+    /// <param name="ideaPackApproval">Coordenador da decisão e materialização do pacote.</param>
     public SocialController(
         ICommandBus sender,
         IOptions<OrganicMediaOptions> mediaOptions,
         IMessagingFeatureGate messagingFeatureGate,
-        SocialIdeationGenerationCoordinator ideation)
+        SocialIdeationGenerationCoordinator ideation,
+        IdeaPackApprovalCoordinator ideaPackApproval)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         _mediaOptions = mediaOptions?.Value ?? throw new ArgumentNullException(nameof(mediaOptions));
         _messagingFeatureGate = messagingFeatureGate ?? throw new ArgumentNullException(nameof(messagingFeatureGate));
         _ideation = ideation ?? throw new ArgumentNullException(nameof(ideation));
+        _ideaPackApproval = ideaPackApproval ?? throw new ArgumentNullException(nameof(ideaPackApproval));
     }
 
     /// <summary>
@@ -761,6 +770,191 @@ public sealed class SocialController : ControllerBase
     }
 
     /// <summary>
+    /// Revisa gancho, roteiro e direção visual de uma ideia.
+    /// </summary>
+    /// <param name="id">Pacote alvo.</param>
+    /// <param name="ideaId">Ideia alvo.</param>
+    /// <param name="workspaceId">Workspace dono.</param>
+    /// <param name="request">Campos editáveis.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Status do pacote após a revisão.</returns>
+    [HttpPost("idea-packs/{id:guid}/ideas/{ideaId:guid}:revise")]
+    [EndpointSummary("Revisa gancho, roteiro e direção visual de uma ideia do pacote")]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<Result<IdeaPackMutationDto>>> ReviseIdeaPackIdea(
+        Guid id,
+        Guid ideaId,
+        [FromQuery] Guid workspaceId,
+        [FromBody] ReviseContentIdeaRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null)
+        {
+            return BadRequest(Result<IdeaPackMutationDto>.Failure(SocialErrors.IdeaPackInvalid));
+        }
+
+        var result = await _sender.SendAsync(
+            new ReviseContentIdeaCommand(
+                workspaceId,
+                id,
+                ideaId,
+                request.Hook,
+                request.Angle,
+                request.Cta,
+                request.VisualDirection,
+                request.Scenes,
+                request.Slides),
+            cancellationToken);
+        return MapSocialConnectionResult(result);
+    }
+
+    /// <summary>
+    /// Dropa uma ideia e revalida as quotas do pacote.
+    /// </summary>
+    /// <param name="id">Pacote alvo.</param>
+    /// <param name="ideaId">Ideia a dropar.</param>
+    /// <param name="workspaceId">Workspace dono.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Status do pacote após o drop.</returns>
+    [HttpPost("idea-packs/{id:guid}/ideas/{ideaId:guid}:drop")]
+    [EndpointSummary("Dropa uma ideia do pacote e revalida as quotas restantes")]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<Result<IdeaPackMutationDto>>> DropIdeaPackIdea(
+        Guid id,
+        Guid ideaId,
+        [FromQuery] Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _sender.SendAsync(new DropContentIdeaCommand(workspaceId, id, ideaId), cancellationToken);
+        return MapSocialConnectionResult(result);
+    }
+
+    /// <summary>
+    /// Envia o pacote ao portal do cliente.
+    /// </summary>
+    /// <param name="id">Pacote alvo.</param>
+    /// <param name="workspaceId">Workspace dono.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Status e, se um link novo foi emitido, o token em claro.</returns>
+    [HttpPost("idea-packs/{id:guid}:submit")]
+    [EndpointSummary("Envia o pacote de ideias ao portal de aprovação do cliente")]
+    [ProducesResponseType(typeof(Result<IdeaPackSubmittedDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<IdeaPackSubmittedDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<IdeaPackSubmittedDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<IdeaPackSubmittedDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<IdeaPackSubmittedDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<IdeaPackSubmittedDto>), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<Result<IdeaPackSubmittedDto>>> SubmitIdeaPack(
+        Guid id,
+        [FromQuery] Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _sender.SendAsync(new SubmitIdeaPackCommand(workspaceId, id), cancellationToken);
+        return MapSocialConnectionResult(result);
+    }
+
+    /// <summary>
+    /// Aprova o pacote quando o contrato do workspace dispensa o portal.
+    /// </summary>
+    /// <param name="id">Pacote alvo.</param>
+    /// <param name="workspaceId">Workspace dono.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Status do pacote após a aprovação.</returns>
+    [HttpPost("idea-packs/{id:guid}:approve")]
+    [EndpointSummary("Aprova o pacote de ideias quando o portal do cliente está dispensado")]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status422UnprocessableEntity)]
+    public Task<ActionResult<Result<IdeaPackMutationDto>>> ApproveIdeaPack(
+        Guid id,
+        [FromQuery] Guid workspaceId,
+        CancellationToken cancellationToken = default) =>
+        DecideIdeaPackByAgency(id, workspaceId, IdeaPackDecision.Approve, null, cancellationToken);
+
+    /// <summary>
+    /// Recusa o pacote quando o contrato do workspace dispensa o portal.
+    /// </summary>
+    /// <param name="id">Pacote alvo.</param>
+    /// <param name="workspaceId">Workspace dono.</param>
+    /// <param name="request">Comentário obrigatório da recusa.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Status do pacote após a recusa.</returns>
+    [HttpPost("idea-packs/{id:guid}:reject")]
+    [EndpointSummary("Recusa o pacote de ideias quando o portal do cliente está dispensado")]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status422UnprocessableEntity)]
+    public Task<ActionResult<Result<IdeaPackMutationDto>>> RejectIdeaPack(
+        Guid id,
+        [FromQuery] Guid workspaceId,
+        [FromBody] IdeaPackDecisionRequest request,
+        CancellationToken cancellationToken = default) =>
+        DecideIdeaPackByAgency(id, workspaceId, IdeaPackDecision.Reject, request?.Comment, cancellationToken);
+
+    /// <summary>
+    /// Pede ajuste no pacote quando o contrato do workspace dispensa o portal.
+    /// </summary>
+    /// <param name="id">Pacote alvo.</param>
+    /// <param name="workspaceId">Workspace dono.</param>
+    /// <param name="request">Comentário obrigatório do pedido de ajuste.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Status do pacote após o pedido de ajuste.</returns>
+    [HttpPost("idea-packs/{id:guid}:request-changes")]
+    [EndpointSummary("Pede ajuste no pacote de ideias quando o portal do cliente está dispensado")]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<IdeaPackMutationDto>), StatusCodes.Status422UnprocessableEntity)]
+    public Task<ActionResult<Result<IdeaPackMutationDto>>> RequestIdeaPackChanges(
+        Guid id,
+        [FromQuery] Guid workspaceId,
+        [FromBody] IdeaPackDecisionRequest request,
+        CancellationToken cancellationToken = default) =>
+        DecideIdeaPackByAgency(id, workspaceId, IdeaPackDecision.RequestChanges, request?.Comment, cancellationToken);
+
+    /// <summary>
+    /// Retenta a materialização dos slots falhos de um pacote aprovado.
+    /// </summary>
+    /// <param name="id">Pacote aprovado.</param>
+    /// <param name="workspaceId">Workspace dono.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Posts criados e slots falhos.</returns>
+    [HttpPost("idea-packs/{id:guid}:materialize")]
+    [EndpointSummary("Materializa rascunhos a partir de um pacote de ideias aprovado")]
+    [ProducesResponseType(typeof(Result<MaterializedIdeaPackDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<MaterializedIdeaPackDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<MaterializedIdeaPackDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<MaterializedIdeaPackDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<MaterializedIdeaPackDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<MaterializedIdeaPackDto>), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<Result<MaterializedIdeaPackDto>>> MaterializeIdeaPack(
+        Guid id,
+        [FromQuery] Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _ideaPackApproval.MaterializeAsync(workspaceId, id, cancellationToken);
+        return MapSocialConnectionResult(result);
+    }
+
+    /// <summary>
     /// Lista posts orgânicos agendados em um intervalo UTC para alimentar o calendário.
     /// </summary>
     /// <param name="workspaceId">Workspace proprietário.</param>
@@ -1299,6 +1493,22 @@ public sealed class SocialController : ControllerBase
         return MapSocialConnectionResult(result);
     }
 
+    private async Task<ActionResult<Result<IdeaPackMutationDto>>> DecideIdeaPackByAgency(
+        Guid packId,
+        Guid workspaceId,
+        IdeaPackDecision decision,
+        string? comment,
+        CancellationToken cancellationToken)
+    {
+        var result = await _ideaPackApproval.DecideAgencyAsync(
+            workspaceId,
+            packId,
+            decision,
+            comment,
+            cancellationToken);
+        return MapSocialConnectionResult(result);
+    }
+
     private ActionResult<Result<T>> MapSocialConnectionResult<T>(Result<T> result)
     {
         if (result.IsFailure)
@@ -1484,6 +1694,29 @@ public sealed record GenerateIdeaPackRequest(
     DateOnly RangeEnd,
     string TimeZoneId,
     int PostsPerWeek);
+
+/// <summary>
+/// Corpo da revisão de uma ideia do pacote.
+/// </summary>
+/// <param name="Hook">Novo gancho.</param>
+/// <param name="Angle">Novo ângulo.</param>
+/// <param name="Cta">Novo CTA.</param>
+/// <param name="VisualDirection">Nova direção visual.</param>
+/// <param name="Scenes">Novo roteiro.</param>
+/// <param name="Slides">Novos slides.</param>
+public sealed record ReviseContentIdeaRequest(
+    string Hook,
+    string Angle,
+    string Cta,
+    string? VisualDirection,
+    IReadOnlyList<ContentIdeaScene>? Scenes,
+    IReadOnlyList<ContentIdeaSlide>? Slides);
+
+/// <summary>
+/// Comentário da decisão autenticada sobre o pacote.
+/// </summary>
+/// <param name="Comment">Obrigatório em recusa e pedido de ajuste.</param>
+public sealed record IdeaPackDecisionRequest(string? Comment);
 
 /// <summary>
 /// Corpo da requisição para emissão de link de aprovação orgânica compartilhável.

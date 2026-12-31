@@ -6,6 +6,7 @@ using SocialPublishing.Application.Approvals.Commands.DecidePublicApproval;
 using SocialPublishing.Application.Approvals.Queries.GetPublicApprovalBoard;
 using SocialPublishing.Domain;
 using SocialPublishing.Domain.Approvals;
+using SocialPublishing.Domain.Ideation;
 using SocialPublishing.Domain.Posts;
 using Tenants.Application.Branding.Queries.GetTenantBranding;
 using Xunit;
@@ -48,6 +49,7 @@ public sealed class PublicApprovalQueryAndCommandTests
         var handler = new GetPublicApprovalBoardQueryHandler(
             linkRepo,
             host.PostRepository,
+            new EmptyIdeaPackRepository(),
             host.TenantContextAccessor,
             host.TimeProvider);
 
@@ -56,6 +58,7 @@ public sealed class PublicApprovalQueryAndCommandTests
         result.IsSuccess.Should().BeTrue();
         result.Value.Posts.Should().ContainSingle();
         result.Value.Posts[0].Id.Should().Be(pending.Id);
+        result.Value.IdeaPacks.Should().BeEmpty();
     }
 
     /// <summary>
@@ -70,6 +73,7 @@ public sealed class PublicApprovalQueryAndCommandTests
         var handler = new GetPublicApprovalBoardQueryHandler(
             linkRepo,
             host.PostRepository,
+            new EmptyIdeaPackRepository(),
             host.TenantContextAccessor,
             host.TimeProvider);
 
@@ -93,6 +97,7 @@ public sealed class PublicApprovalQueryAndCommandTests
         var handler = new GetPublicApprovalBoardQueryHandler(
             linkRepo,
             host.PostRepository,
+            new EmptyIdeaPackRepository(),
             host.TenantContextAccessor,
             host.TimeProvider);
 
@@ -176,6 +181,7 @@ public sealed class PublicApprovalQueryAndCommandTests
         var handler = new GetPublicApprovalBoardQueryHandler(
             linkRepo,
             host.PostRepository,
+            new EmptyIdeaPackRepository(),
             host.TenantContextAccessor,
             host.TimeProvider);
 
@@ -210,5 +216,36 @@ public sealed class PublicApprovalQueryAndCommandTests
 
         await Task.CompletedTask;
         return (handler, host, linkRepo, plainToken, post);
+    }
+
+    private sealed class EmptyIdeaPackRepository : IContentIdeaPackRepository
+    {
+        public Task<ContentIdeaPack?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult<ContentIdeaPack?>(null);
+
+        public Task<ContentIdeaPack?> GetByRunIdAsync(Guid runId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<ContentIdeaPack?>(null);
+
+        public Task<IReadOnlyList<ContentIdeaPack>> ListApprovedByWorkspaceAndRangeAsync(
+            Guid workspaceId,
+            DateOnly rangeStart,
+            DateOnly rangeEnd,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ContentIdeaPack>>([]);
+
+        public Task AddAsync(ContentIdeaPack pack, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task DeleteAsync(ContentIdeaPack pack, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<ContentIdeaPack?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+            GetByIdAsync(id, cancellationToken);
+
+        public Task UpdateAsync(ContentIdeaPack pack, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<ContentIdeaPack>> ListByWorkspaceAndStatusAsync(
+            Guid workspaceId,
+            ContentIdeaPackStatus status,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ContentIdeaPack>>([]);
     }
 }

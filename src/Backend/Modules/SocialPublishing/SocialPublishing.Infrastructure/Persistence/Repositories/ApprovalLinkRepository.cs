@@ -82,4 +82,22 @@ public sealed class ApprovalLinkRepository : IApprovalLinkRepository
 
         return activeLinks.Count;
     }
+
+    /// <inheritdoc />
+    public async Task<ApprovalLink?> GetActiveByWorkspaceAsync(
+        Guid workspaceId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        var contextResult = await _contextAccessor.GetDbContextAsync(cancellationToken);
+        if (contextResult.IsFailure)
+        {
+            return null;
+        }
+
+        return await contextResult.Value.ApprovalLinks
+            .Where(l => l.WorkspaceId == workspaceId && l.RevokedAtUtc == null && l.ExpiresAtUtc > utcNow)
+            .OrderByDescending(l => l.CreatedAtUtc)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
 }

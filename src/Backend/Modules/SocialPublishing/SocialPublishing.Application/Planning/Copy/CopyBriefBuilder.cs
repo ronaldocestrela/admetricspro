@@ -42,6 +42,10 @@ public static class CopyBriefBuilder
             brandVoice.BusinessProfile?.Differentiators,
             brandVoice.VisualIdentity?.PrimaryColor,
             brandVoice.VisualIdentity?.SecondaryColor,
-            brandVoice.VisualIdentity?.AccentColor);
+            brandVoice.VisualIdentity?.AccentColor,
+            slot.IdeaHook,
+            slot.IdeaCta,
+            slot.IdeaScript,
+            slot.IdeaVisualDirection);
     }
 }

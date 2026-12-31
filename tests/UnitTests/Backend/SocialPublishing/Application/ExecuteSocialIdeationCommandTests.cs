@@ -211,5 +211,17 @@ public sealed class ExecuteSocialIdeationCommandTests
             Items.Remove(pack);
             return Task.CompletedTask;
         }
+
+        public Task<ContentIdeaPack?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+            GetByIdAsync(id, cancellationToken);
+
+        public Task UpdateAsync(ContentIdeaPack pack, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<ContentIdeaPack>> ListByWorkspaceAndStatusAsync(
+            Guid workspaceId,
+            ContentIdeaPackStatus status,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ContentIdeaPack>>(
+                Items.Where(item => item.WorkspaceId == workspaceId && item.Status == status).ToList());
     }
 }

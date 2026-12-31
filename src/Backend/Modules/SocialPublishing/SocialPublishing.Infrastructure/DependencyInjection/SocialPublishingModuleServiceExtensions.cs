@@ -59,6 +59,7 @@ public static class SocialPublishingModuleServiceExtensions
         services.AddScoped<IPaidBoostSuggestionRepository, PaidBoostSuggestionRepository>();
         services.AddScoped<IContentIdeaPackGenerationRepository, ContentIdeaPackGenerationRepository>();
         services.AddScoped<IContentIdeaPackRepository, ContentIdeaPackRepository>();
+        services.AddScoped<IContentIdeaPackMaterializationRepository, ContentIdeaPackMaterializationRepository>();
         services.AddScoped<ISocialPublishingUnitOfWork, SocialPublishingUnitOfWork>();
         services.AddScoped<ISocialUserInitiatedJobCommitter, SocialUserInitiatedJobCommitter>();
         services.AddScoped<ISocialPublishingSchemaMigrator, SocialPublishingSchemaMigrator>();

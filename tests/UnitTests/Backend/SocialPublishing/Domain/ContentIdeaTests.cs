@@ -293,4 +293,90 @@ public sealed class ContentIdeaTests
         result.IsSuccess.Should().BeTrue();
         result.Value.Scenes.Should().HaveCount(2);
     }
+
+    /// <summary>
+    /// Revisão atualiza gancho e preserva data, rede e formato.
+    /// </summary>
+    [Fact]
+    public void Revise_DeveAtualizarGanchoEPreservarSlot()
+    {
+        var idea = ContentIdea.Create(
+            LocalDate,
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedImage,
+            ContentPillar.Authority,
+            "Gancho",
+            "Ângulo",
+            "CTA",
+            StrategyId,
+            "plan.d30.0",
+            "Direção",
+            scenes: null,
+            slides: null,
+            forbiddenTerms: []).Value;
+
+        var result = idea.Revise("Novo gancho", "Ângulo", "CTA", "Direção nova", null, null, []);
+
+        result.IsSuccess.Should().BeTrue();
+        idea.Hook.Should().Be("Novo gancho");
+        idea.LocalDate.Should().Be(LocalDate);
+        idea.Platform.Should().Be(OrganicPlatform.Instagram);
+        idea.Format.Should().Be(OrganicPostFormat.FeedImage);
+        idea.VisualDirection.Should().Be("Direção nova");
+    }
+
+    /// <summary>
+    /// Termo proibido na revisão devolve IdeaPackInvalid e mantém o texto anterior.
+    /// </summary>
+    [Fact]
+    public void Revise_ComTermoProibido_DeveRetornarIdeaPackInvalid()
+    {
+        var idea = ContentIdea.Create(
+            LocalDate,
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedImage,
+            ContentPillar.Authority,
+            "Gancho",
+            "Ângulo",
+            "CTA",
+            StrategyId,
+            "plan.d30.0",
+            "Direção",
+            scenes: null,
+            slides: null,
+            forbiddenTerms: []).Value;
+
+        var result = idea.Revise("Texto proibido", "Ângulo", "CTA", "Direção", null, null, ["proibido"]);
+
+        result.Error.Code.Should().Be(SocialErrors.IdeaPackInvalid.Code);
+        idea.Hook.Should().Be("Gancho");
+    }
+
+    /// <summary>
+    /// Drop e restore alternam o marcador sem mudar o restante da ideia.
+    /// </summary>
+    [Fact]
+    public void MarkDropped_ERestore_DevemAlternarDropped()
+    {
+        var idea = ContentIdea.Create(
+            LocalDate,
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedImage,
+            ContentPillar.Authority,
+            "Gancho",
+            "Ângulo",
+            "CTA",
+            StrategyId,
+            "plan.d30.0",
+            "Direção",
+            scenes: null,
+            slides: null,
+            forbiddenTerms: []).Value;
+
+        idea.MarkDropped();
+        idea.Dropped.Should().BeTrue();
+        idea.Restore();
+        idea.Dropped.Should().BeFalse();
+        idea.Hook.Should().Be("Gancho");
+    }
 }

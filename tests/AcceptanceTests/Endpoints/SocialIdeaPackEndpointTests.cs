@@ -172,6 +172,59 @@ public sealed class SocialIdeaPackEndpointTests : IClassFixture<WebApplicationFa
         AssertOpenApi(nameof(SocialController.GenerateIdeaPack));
         AssertOpenApi(nameof(SocialController.GetIdeaPack));
         AssertOpenApi(nameof(SocialController.GetIdeaPackByRun));
+        AssertOpenApi(nameof(SocialController.ReviseIdeaPackIdea));
+        AssertOpenApi(nameof(SocialController.DropIdeaPackIdea));
+        AssertOpenApi(nameof(SocialController.SubmitIdeaPack));
+        AssertOpenApi(nameof(SocialController.ApproveIdeaPack));
+        AssertOpenApi(nameof(SocialController.RejectIdeaPack));
+        AssertOpenApi(nameof(SocialController.RequestIdeaPackChanges));
+        AssertOpenApi(nameof(SocialController.MaterializeIdeaPack));
+    }
+
+    /// <summary>
+    /// Sem social.copilot.generate a revisão retorna 403.
+    /// </summary>
+    [Fact]
+    public async Task ReviseIdeaPack_WithoutPermission_ShouldReturn403()
+    {
+        var workspaceId = Guid.NewGuid();
+        var client = CreateClient(
+            workspaceId,
+            flagsEnabled: true,
+            strategyId: Guid.NewGuid(),
+            allowGenerate: false);
+
+        var response = await client.PostAsync(
+            $"/api/v1/social/idea-packs/{Guid.NewGuid()}/ideas/{Guid.NewGuid()}:revise?workspaceId={workspaceId}",
+            new StringContent(
+                """{"hook":"Gancho","angle":"Angulo","cta":"CTA","visualDirection":"Direcao"}""",
+                Encoding.UTF8,
+                "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    /// <summary>
+    /// Pacote inexistente na revisão devolve Social.IdeaPackNotFound.
+    /// </summary>
+    [Fact]
+    public async Task ReviseIdeaPack_WhenMissing_ShouldReturn404()
+    {
+        var workspaceId = Guid.NewGuid();
+        var client = CreateClient(workspaceId, flagsEnabled: true, strategyId: Guid.NewGuid());
+
+        var response = await client.PostAsync(
+            $"/api/v1/social/idea-packs/{Guid.NewGuid()}/ideas/{Guid.NewGuid()}:revise?workspaceId={workspaceId}",
+            new StringContent(
+                """{"hook":"Gancho","angle":"Angulo","cta":"CTA","visualDirection":"Direcao"}""",
+                Encoding.UTF8,
+                "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var envelope = JsonSerializer.Deserialize<Result<IdeaPackMutationDto>>(
+            await response.Content.ReadAsStringAsync(),
+            JsonOptions);
+        envelope!.Error!.Code.Should().Be(SocialErrors.IdeaPackNotFound.Code);
     }
 
     private static void AssertOpenApi(string methodName)
@@ -357,5 +410,16 @@ public sealed class SocialIdeaPackEndpointTests : IClassFixture<WebApplicationFa
         public Task AddAsync(ContentIdeaPack pack, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task DeleteAsync(ContentIdeaPack pack, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<ContentIdeaPack?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+            GetByIdAsync(id, cancellationToken);
+
+        public Task UpdateAsync(ContentIdeaPack pack, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<ContentIdeaPack>> ListByWorkspaceAndStatusAsync(
+            Guid workspaceId,
+            ContentIdeaPackStatus status,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ContentIdeaPack>>([]);
     }
 }

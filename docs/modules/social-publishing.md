@@ -835,7 +835,7 @@ Chave lógica: **`workspaceId` + `rangeStart` + `rangeEnd` + `seed`**. Persistid
 
 ## 7.5 Pacote de ideias alinhado à estratégia (roadmap 02, fase 2)
 
-O agente de social media propõe um `ContentIdeaPack` a partir da estratégia vigente, do Brand Voice e do intervalo pedido. Nenhum `OrganicPost` nasce nesta fase. Aprovação do pacote, drop, materialização, imagem, vídeo e calendário ficam nas fases 3 a 6. `POST /api/v1/social/plans:generate` e o fallback do ADR 0054 permanecem intactos.
+O agente de social media propõe um `ContentIdeaPack` a partir da estratégia vigente, do Brand Voice e do intervalo pedido. Nenhum `OrganicPost` nasce nesta fase. Aprovação, drop e materialização estão na seção 7.6. Imagem, vídeo e calendário ficam nas fases 4 a 6. `POST /api/v1/social/plans:generate` e o fallback do ADR 0054 permanecem intactos.
 
 ### Diferença entre os dois agentes
 
@@ -846,7 +846,7 @@ O agente de social media propõe um `ContentIdeaPack` a partir da estratégia vi
 
 ### Domínio
 
-`ContentIdeaPack` é a unidade de decisão. Status: `Proposed`, `PendingApproval`, `Approved`, `Rejected`. Nesta fase o pacote só nasce `Proposed`. A ideia não tem status próprio. O campo `Dropped` nasce `false`; a mutação de drop fica na Fase 3.
+`ContentIdeaPack` é a unidade de decisão. Status da fase 2: `Proposed`, `PendingApproval`, `Approved`, `Rejected`. Nesta fase o pacote só nasce `Proposed`. A ideia não tem status próprio. O campo `Dropped` nasce `false`. A fase 3 acrescenta `ChangesRequested` e as mutações de revisão, drop, envio e decisão (seção 7.6).
 
 `ContentIdea.Create` exige rede, formato, pilar, gancho, ângulo, CTA e `strategyProposalId`. Reel, TikTok e `StoryVideo` exigem roteiro com lista não vazia e teto `ContentIdeaLimits.MaxScenes` (12). Carrossel exige 2 a 10 slides com título e direção visual. `FeedImage` e `StoryImage` exigem uma direção visual. Par rede × formato reusa `OrganicFormatSupport`. Termo proibido do Brand Voice ou do dossiê devolve `Social.IdeaPackInvalid`. `Social.CarouselSlideCountInvalid` permanece reservado à Fase 4.
 
@@ -1013,6 +1013,147 @@ O POST não exige `agents.runs.write`. O host chama `IAgentRunEnqueueService` de
 | Sem permissão | **403** | `Auth.Forbidden` |
 
 Testes: `ContentIdeaTests`, `ContentIdeaPackGateTests`, `ContentIdeaPackTests`, `ExecuteSocialIdeationCommandTests`, `HttpSocialIdeationAgentTests`, `SocialIdeaPackEndpointTests`, round-trip em `SocialPublishingRepositoryTests`. ADR: [0059](../adr/0059-content-ideation-from-strategy.md).
+
+---
+
+## 7.6 Aprovação e materialização do pacote de ideias (roadmap 02, fase 3)
+
+A agência revisa o pacote `Proposed` ou `ChangesRequested`, envia ao portal e o cliente decide o pacote inteiro. Aprovação materializa `OrganicPost` em `Draft` com legenda. A mídia continua vazia. Imagem e vídeo não geram arquivo nesta fase. A UI Blazor do portal e do calendário fica na fase 6. Decisão: [ADR 0065](../adr/0065-idea-pack-approval-and-materialization.md).
+
+### Estados do pacote
+
+```text
+Proposed --submit--> PendingApproval --approve--> Approved --materialize--> OrganicPost Draft
+ChangesRequested --submit--> PendingApproval
+PendingApproval --reject + comentário--> Rejected
+PendingApproval --request changes + comentário--> ChangesRequested
+Proposed / ChangesRequested --revise / drop--> o mesmo status
+```
+
+Transição ilegal devolve `Social.InvalidTransition` (HTTP 409). Recusa e pedido de ajuste exigem comentário (`Social.ApprovalCommentRequired`). Recusa ou ajuste não criam `OrganicPost`.
+
+### O que é editável antes do envio
+
+Enquanto o pacote está `Proposed` ou `ChangesRequested`, a agência pode alterar gancho, ângulo, CTA, roteiro, slides e direção visual. Data, rede, formato, pilar e citação da estratégia ficam fixos. Drop marca `Dropped` e revalida o gate nas ideias restantes. Se o pacote ficar ilegal (quota de pilar, `Sale` adjacente, teto semanal ou termo proibido), a operação devolve `Social.IdeaPackInvalid` e o estado anterior permanece. Pacote `Approved` não se edita.
+
+### Envio ao cliente
+
+`POST /api/v1/social/idea-packs/{id}:submit?workspaceId=` leva `Proposed` ou `ChangesRequested` a `PendingApproval`. Pacote só com ideias dropadas não envia (`Social.IdeaPackInvalid`). O token segue o ADR 0047: persistido só como hash SHA-256, escopo do workspace, expiração obrigatória (14 dias). Sem link ativo, o submit cria um `ApprovalLink` e devolve o token em claro uma única vez. Com link ativo, o pacote transiciona e o token **não** é rotacionado, para não invalidar o portal de posts.
+
+#### Saída do submit (`Result<IdeaPackSubmittedDto>`)
+
+Sem link ativo:
+
+```json
+{
+  "isSuccess": true,
+  "value": {
+    "packId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "status": "PendingApproval",
+    "plainToken": "xY9k…",
+    "expiresAtUtc": "2026-11-16T12:00:00Z",
+    "relativePath": "/approve/xY9k…"
+  },
+  "error": null
+}
+```
+
+Com link ativo, `plainToken`, `expiresAtUtc` e `relativePath` vêm `null`.
+
+### Payload público
+
+`GET /api/v1/public/social/approvals/{token}` inclui `ideaPacks` com ideias não dropadas: gancho, ângulo, CTA, formato, rede, data, roteiro e slides. Sem custo, nome de modelo, margem, prompt ou `runId` interno de cota. Token inválido, expirado ou revogado devolve 404 homogêneo `Social.ApprovalTokenInvalid`. O tenant é resolvido pelo host antes de abrir o banco.
+
+```json
+{
+  "ideaPacks": [
+    {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "rangeStart": "2026-11-02",
+      "rangeEnd": "2026-11-06",
+      "ideas": [
+        {
+          "id": "11111111-1111-1111-1111-111111111111",
+          "localDate": "2026-11-02",
+          "platform": "Instagram",
+          "format": "FeedImage",
+          "pillar": "Authority",
+          "hook": "O erro que esvazia o funil",
+          "angle": "Diagnóstico em 3 passos",
+          "cta": "Salve este post",
+          "visualDirection": "Produto em fundo claro, texto curto no terço superior",
+          "scenes": [],
+          "slides": []
+        }
+      ]
+    }
+  ]
+}
+```
+
+### Decisão
+
+O pacote inteiro é aprovado, recusado ou devolvido. O cliente não aprova ideia a ideia. As rotas anônima e autenticada chamam o mesmo `DecideIdeaPackCommand`.
+
+- Portal: `POST /api/v1/public/social/approvals/{token}/idea-packs/{packId}/decisions` com `{ "decision": "Approve" | "Reject" | "RequestChanges", "comment": "..." }`.
+- Agência: `POST /api/v1/social/idea-packs/{id}:approve|:reject|:request-changes?workspaceId=`. Recusa e ajuste exigem `{ "comment": "..." }`.
+
+`Workspace.ClientOrganicApprovalRequired` nasce `true`. Com portal obrigatório, só a rota anônima decide (`Auth.Forbidden` na rota autenticada). Com portal dispensado, a agência decide com `social.approval.decide`. A flag se altera em `PATCH /api/v1/workspaces/{id}/client-organic-approval`.
+
+Aprovar leva o pacote a `Approved`. O domínio não materializa nessa transição. O host, em seguida, abre handoff de mídia e chama `MaterializeIdeaPackCommand`. Recusar ou pedir ajuste não deixa post órfão.
+
+### Handoff de mídia
+
+Depois de `Approved`, o host envia `OpenIdeaPackMediaHandoffsCommand` ao módulo Agents. Origem `SocialIdeation`, `sourceProposalId` = proposta da corrida do pacote. Destino `ImageGeneration` se houver `FeedImage`, `FeedCarousel` ou `StoryImage` não dropada; `VideoGeneration` se houver `Reel`, `TikTokVideo` ou `StoryVideo` não dropada. O handoff não enfileira `AgentRun`, não chama provedor e não marca `Stale` os handoffs da estratégia. `POST /api/v1/agents/runs` continua sem aceitar esses kinds (fases 4 e 5). Se o handoff falhar depois do `Approved`, a aprovação permanece e o host retenta de forma idempotente.
+
+### Materialização
+
+Só pacote `Approved`. Cada ideia não dropada vira `OrganicPost` editorial em `Draft`, horário local 10:00, conexão ativa da rede ou `Guid.Empty`, mídia vazia, `IdeaId` preenchido. Segunda chamada não duplica: índice único filtrado `IX_OrganicPosts_IdeaId`. O brief de `GenerateSlotCopyCommand` ganha gancho, CTA, roteiro/slides e direção visual da ideia. O plano editorial atual continua chamando o comando sem esses campos. Falha de cópia entra em `failedSlots`; posts já criados permanecem. `CommitAsync` ocorre por ideia. Snapshot em `social.ContentIdeaPackMaterializations`. Retry autenticado: `POST /api/v1/social/idea-packs/{id}:materialize?workspaceId=` (`social.copilot.generate`). O `GET` autenticado do pacote pode incluir `createdPostIds` e `failedSlots`.
+
+`:schedule` e a publicação seguem exigindo mídia válida. Story continua `Social.PublishFormatUnsupported`. Sem estratégia vigente, o calendário e o planner atuais continuam iguais.
+
+#### Saída da materialização (`Result<MaterializedIdeaPackDto>`)
+
+```json
+{
+  "isSuccess": true,
+  "value": {
+    "packId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "createdPostIds": ["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"],
+    "failedIdeas": []
+  },
+  "error": null
+}
+```
+
+### Rotas
+
+| Método | Rota | Permissão |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/social/idea-packs/{id}/ideas/{ideaId}:revise?workspaceId=` | `social.copilot.generate` |
+| `POST` | `/api/v1/social/idea-packs/{id}/ideas/{ideaId}:drop?workspaceId=` | `social.copilot.generate` |
+| `POST` | `/api/v1/social/idea-packs/{id}:submit?workspaceId=` | `social.copilot.generate` |
+| `POST` | `/api/v1/social/idea-packs/{id}:approve?workspaceId=` | `social.approval.decide` |
+| `POST` | `/api/v1/social/idea-packs/{id}:reject?workspaceId=` | `social.approval.decide` |
+| `POST` | `/api/v1/social/idea-packs/{id}:request-changes?workspaceId=` | `social.approval.decide` |
+| `POST` | `/api/v1/social/idea-packs/{id}:materialize?workspaceId=` | `social.copilot.generate` |
+| `GET` | `/api/v1/public/social/approvals/{token}` | anônimo |
+| `POST` | `/api/v1/public/social/approvals/{token}/idea-packs/{packId}/decisions` | anônimo |
+| `PATCH` | `/api/v1/workspaces/{id}/client-organic-approval` | `ManageWorkspaces` |
+
+### Erros de borda
+
+| Cenário | HTTP | Código |
+| :--- | :---: | :--- |
+| Pacote inexistente | **404** | `Social.IdeaPackNotFound` |
+| Transição ilegal ou edição de `Approved` | **409** | `Social.InvalidTransition` |
+| Gate recusou revisão ou drop | **422** | `Social.IdeaPackInvalid` |
+| Recusa ou ajuste sem comentário | **422** | `Social.ApprovalCommentRequired` |
+| Agência decide com portal obrigatório | **403** | `Auth.Forbidden` |
+| Token público inválido | **404** | `Social.ApprovalTokenInvalid` |
+| Sem permissão | **403** | `Auth.Forbidden` |
+
+Testes: `ContentIdeaPackTests`, `ContentIdeaTests`, `IdeaPackApprovalCommandTests`, `OpenIdeaPackMediaHandoffsCommandTests`, `SetWorkspaceClientOrganicApprovalCommandTests`, `SocialIdeaPackEndpointTests`, `PublicApprovalEndpointTests`, round-trip em `SocialPublishingRepositoryTests`.
 
 ---
 
@@ -1394,7 +1535,8 @@ Tenant resolvido antes do banco (`X-Tenant-Id` slug ou `X-Forwarded-Host`). Hand
     ],
     "primaryColor": "#2563EB",
     "logoUrl": "https://cdn/logo.png",
-    "agencyName": "Agência Alfa"
+    "agencyName": "Agência Alfa",
+    "ideaPacks": []
   }
 }
 ```

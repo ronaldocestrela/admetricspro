@@ -277,4 +277,19 @@ public sealed class OrganicPostRepository : IOrganicPostRepository
             })
             .ToList();
     }
+
+    /// <inheritdoc />
+    public async Task<OrganicPost?> GetByIdeaIdAsync(Guid ideaId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var contextResult = await _contextAccessor.GetDbContextAsync(cancellationToken);
+        if (contextResult.IsFailure)
+        {
+            return null;
+        }
+
+        return await contextResult.Value.OrganicPosts
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.IdeaId == ideaId, cancellationToken);
+    }
 }

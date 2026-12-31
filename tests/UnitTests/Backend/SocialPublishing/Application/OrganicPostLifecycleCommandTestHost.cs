@@ -272,6 +272,13 @@ internal sealed class InMemoryApprovalLinkRepository : IApprovalLinkRepository
 
         return Task.FromResult(count);
     }
+
+    /// <inheritdoc />
+    public Task<ApprovalLink?> GetActiveByWorkspaceAsync(
+        Guid workspaceId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(AllLinks.FirstOrDefault(link => link.WorkspaceId == workspaceId && link.IsActiveAt(utcNow)));
 }
 
 /// <summary>

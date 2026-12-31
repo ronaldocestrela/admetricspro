@@ -38,6 +38,22 @@ namespace Internal.Generated.WolverineHandlers
             * Dependency: Descriptor: ServiceType: Microsoft.EntityFrameworkCore.DbContextOptions"1[Master.Infrastructure.Persistence.MasterDbContext] Lifetime: Scoped ImplementationFactory: Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.CreateDbContextOptions
             * The service registration for Microsoft.EntityFrameworkCore.DbContextOptions<Master.Infrastructure.Persistence.MasterDbContext> is an 'opaque' lambda factory with the Scoped lifetime and requires service location
             */
+            var contentIdeaPackRepository = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<SocialPublishing.Application.Abstractions.IContentIdeaPackRepository>(serviceScope.ServiceProvider);
+            
+            /*
+            * Dependency: Descriptor: ServiceType: SocialPublishing.Infrastructure.Persistence.SocialPublishingDbContextAccessor Lifetime: Scoped ImplementationType: SocialPublishing.Infrastructure.Persistence.SocialPublishingDbContextAccessor
+            * 
+            * Dependency: Descriptor: ServiceType: SocialPublishing.Infrastructure.Persistence.SocialPublishingDbContextFactory Lifetime: Scoped ImplementationType: SocialPublishing.Infrastructure.Persistence.SocialPublishingDbContextFactory
+            * 
+            * Dependency: Descriptor: ServiceType: BuildingBlocks.Application.MultiTenancy.ITenantConnectionResolver Lifetime: Scoped ImplementationType: Master.Infrastructure.Services.CachedTenantConnectionResolver
+            * 
+            * Dependency: Descriptor: ServiceType: Master.Application.Repositories.ITenantRepository Lifetime: Scoped ImplementationType: Master.Infrastructure.Repositories.TenantRepository
+            * 
+            * Dependency: Descriptor: ServiceType: Master.Infrastructure.Persistence.MasterDbContext Lifetime: Scoped ImplementationType: Master.Infrastructure.Persistence.MasterDbContext
+            * 
+            * Dependency: Descriptor: ServiceType: Microsoft.EntityFrameworkCore.DbContextOptions"1[Master.Infrastructure.Persistence.MasterDbContext] Lifetime: Scoped ImplementationFactory: Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.CreateDbContextOptions
+            * The service registration for Microsoft.EntityFrameworkCore.DbContextOptions<Master.Infrastructure.Persistence.MasterDbContext> is an 'opaque' lambda factory with the Scoped lifetime and requires service location
+            */
             var organicPostRepository = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<SocialPublishing.Application.Abstractions.IOrganicPostRepository>(serviceScope.ServiceProvider);
             
             /*
@@ -60,7 +76,7 @@ namespace Internal.Generated.WolverineHandlers
 
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("message.handler", "SocialPublishing.Application.Approvals.Queries.GetPublicApprovalBoard.GetPublicApprovalBoardQueryHandler");
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "SocialPublishing.Application.Approvals.Queries.GetPublicApprovalBoard.GetPublicApprovalBoardQueryHandler");
-            var getPublicApprovalBoardQueryHandler = new SocialPublishing.Application.Approvals.Queries.GetPublicApprovalBoard.GetPublicApprovalBoardQueryHandler(approvalLinkRepository, organicPostRepository, tenantContextAccessor, _timeProvider);
+            var getPublicApprovalBoardQueryHandler = new SocialPublishing.Application.Approvals.Queries.GetPublicApprovalBoard.GetPublicApprovalBoardQueryHandler(approvalLinkRepository, organicPostRepository, contentIdeaPackRepository, tenantContextAccessor, _timeProvider);
             
             // The actual message execution
             var outgoing1 = await getPublicApprovalBoardQueryHandler.Handle(getPublicApprovalBoardQuery, cancellation).ConfigureAwait(false);

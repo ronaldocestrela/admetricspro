@@ -26,7 +26,8 @@ public sealed class OrganicPost : AggregateRoot<Guid>
         string caption,
         DateTime scheduledAtUtc,
         OrganicPostStatus status,
-        DateTime createdAtUtc)
+        DateTime createdAtUtc,
+        Guid? ideaId = null)
         : base(id)
     {
         WorkspaceId = workspaceId;
@@ -38,6 +39,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
         ScheduledAtUtc = scheduledAtUtc;
         Status = status;
         CreatedAtUtc = createdAtUtc;
+        IdeaId = ideaId;
     }
 
     private OrganicPost()
@@ -101,6 +103,11 @@ public sealed class OrganicPost : AggregateRoot<Guid>
     /// Obtém o comentário do cliente final ao solicitar alterações via portal público.
     /// </summary>
     public string? ClientApprovalComment { get; private set; }
+
+    /// <summary>
+    /// Obtém a ideia de origem quando o post nasceu da materialização de um pacote.
+    /// </summary>
+    public Guid? IdeaId { get; private set; }
 
     /// <summary>
     /// Obtém a coleção de mídias associadas ao post.
@@ -210,6 +217,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
     /// <param name="caption">Legenda composta (texto e hashtags).</param>
     /// <param name="localScheduledAt">Data/hora local desejada no fuso do workspace.</param>
     /// <param name="workspaceTimeZoneId">Identificador IANA do fuso (ex.: America/Sao_Paulo).</param>
+    /// <param name="ideaId">Ideia de origem, quando o rascunho nasce de um pacote aprovado.</param>
     /// <returns>Resultado com o post em <see cref="OrganicPostStatus.Draft"/> ou erro de validação.</returns>
     public static Result<OrganicPost> CreateEditorialDraft(
         Guid workspaceId,
@@ -219,7 +227,8 @@ public sealed class OrganicPost : AggregateRoot<Guid>
         ContentPillar pillar,
         string caption,
         DateTime localScheduledAt,
-        string workspaceTimeZoneId)
+        string workspaceTimeZoneId,
+        Guid? ideaId = null)
     {
         if (workspaceId == Guid.Empty)
         {
@@ -254,7 +263,8 @@ public sealed class OrganicPost : AggregateRoot<Guid>
             caption,
             scheduledUtcResult.Value,
             OrganicPostStatus.Draft,
-            DateTime.UtcNow);
+            DateTime.UtcNow,
+            ideaId is Guid value && value != Guid.Empty ? value : null);
 
         return Result<OrganicPost>.Success(post);
     }

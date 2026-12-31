@@ -24,4 +24,9 @@ public enum ContentIdeaPackStatus
     /// Pacote recusado.
     /// </summary>
     Rejected = 4,
+
+    /// <summary>
+    /// Cliente pediu ajuste. A agência revisa e reenvia.
+    /// </summary>
+    ChangesRequested = 5,
 }

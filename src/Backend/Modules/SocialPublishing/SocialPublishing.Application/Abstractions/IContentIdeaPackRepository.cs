@@ -52,4 +52,32 @@ public interface IContentIdeaPackRepository
     /// <param name="cancellationToken">Token de cancelamento.</param>
     /// <returns>Tarefa de conclusão.</returns>
     Task DeleteAsync(ContentIdeaPack pack, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Obtém um pacote rastreado para mutação, incluindo as ideias.
+    /// </summary>
+    /// <param name="id">Identificador do pacote.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>O pacote ou <c>null</c>.</returns>
+    Task<ContentIdeaPack?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Marca um pacote existente como modificado.
+    /// </summary>
+    /// <param name="pack">Agregado atualizado.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Tarefa de conclusão.</returns>
+    Task UpdateAsync(ContentIdeaPack pack, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lista pacotes do workspace no status informado.
+    /// </summary>
+    /// <param name="workspaceId">Workspace dono.</param>
+    /// <param name="status">Status filtrado.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Pacotes no status solicitado.</returns>
+    Task<IReadOnlyList<ContentIdeaPack>> ListByWorkspaceAndStatusAsync(
+        Guid workspaceId,
+        ContentIdeaPackStatus status,
+        CancellationToken cancellationToken = default);
 }

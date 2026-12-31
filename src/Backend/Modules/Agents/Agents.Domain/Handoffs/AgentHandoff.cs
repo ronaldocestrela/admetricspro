@@ -161,6 +161,53 @@ public sealed class AgentHandoff : AggregateRoot<Guid>
     }
 
     /// <summary>
+    /// Abre handoffs de mídia a partir de um pacote de ideias aprovado. Não enfileira corrida.
+    /// </summary>
+    /// <param name="workspaceId">Workspace dono.</param>
+    /// <param name="sourceProposalId">Proposta da corrida de ideação, ou o identificador do pacote.</param>
+    /// <param name="includeImage">Há ideia ativa de imagem, carrossel ou Story estático.</param>
+    /// <param name="includeVideo">Há ideia ativa de Reel, TikTok ou Story em vídeo.</param>
+    /// <param name="createdAtUtc">Instante UTC da abertura.</param>
+    /// <returns>Os handoffs a persistir.</returns>
+    public static Result<IReadOnlyList<AgentHandoff>> OpenFromApprovedIdeaPack(
+        Guid workspaceId,
+        Guid sourceProposalId,
+        bool includeImage,
+        bool includeVideo,
+        DateTime createdAtUtc)
+    {
+        if (workspaceId == Guid.Empty || sourceProposalId == Guid.Empty)
+        {
+            return Result<IReadOnlyList<AgentHandoff>>.Failure(AgentsErrors.WorkspaceRequired);
+        }
+
+        var handoffs = new List<AgentHandoff>();
+        if (includeImage)
+        {
+            var image = Open(workspaceId, sourceProposalId, AgentKind.SocialIdeation, AgentKind.ImageGeneration, createdAtUtc);
+            if (image.IsFailure)
+            {
+                return Result<IReadOnlyList<AgentHandoff>>.Failure(image.Error);
+            }
+
+            handoffs.Add(image.Value);
+        }
+
+        if (includeVideo)
+        {
+            var video = Open(workspaceId, sourceProposalId, AgentKind.SocialIdeation, AgentKind.VideoGeneration, createdAtUtc);
+            if (video.IsFailure)
+            {
+                return Result<IReadOnlyList<AgentHandoff>>.Failure(video.Error);
+            }
+
+            handoffs.Add(video.Value);
+        }
+
+        return Result<IReadOnlyList<AgentHandoff>>.Success(handoffs);
+    }
+
+    /// <summary>
     /// Marca o handoff como <see cref="HandoffStatus.Stale"/>. A segunda chamada é idempotente.
     /// </summary>
     /// <returns>Sucesso. O status permanece <see cref="HandoffStatus.Stale"/> se já estava obsoleto.</returns>

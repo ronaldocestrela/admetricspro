@@ -379,6 +379,10 @@ namespace SocialPublishing.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ClientApprovalComment")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -465,6 +469,39 @@ namespace SocialPublishing.Infrastructure.Persistence.Migrations
                     b.HasIndex("WorkspaceId");
 
                     b.ToTable("ContentIdeaPackGenerations", "social");
+                });
+
+            modelBuilder.Entity("SocialPublishing.Domain.Ideation.ContentIdeaPackMaterialization", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("PackId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("_createdPostIds")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("CreatedPostIdsJson");
+
+                    b.Property<string>("_failedIdeas")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("FailedIdeasJson");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PackId")
+                        .IsUnique();
+
+                    b.ToTable("ContentIdeaPackMaterializations", "social");
                 });
 
             modelBuilder.Entity("SocialPublishing.Domain.Planning.EditorialPlanGeneration", b =>
@@ -595,6 +632,9 @@ namespace SocialPublishing.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 
+                    b.Property<Guid?>("IdeaId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Pillar")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -621,6 +661,11 @@ namespace SocialPublishing.Infrastructure.Persistence.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("IdeaId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_OrganicPosts_IdeaId")
+                        .HasFilter("[IdeaId] IS NOT NULL");
 
                     b.HasIndex("WorkspaceId");
 

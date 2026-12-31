@@ -230,6 +230,111 @@ public sealed class ContentIdea : Entity<Guid>
     internal void AttachToPack(Guid packId) => PackId = packId;
 
     /// <summary>
+    /// Revisa gancho, ângulo, CTA, direção visual, roteiro e slides. Data, rede, formato, pilar e citação permanecem.
+    /// </summary>
+    /// <param name="hook">Novo gancho.</param>
+    /// <param name="angle">Novo ângulo.</param>
+    /// <param name="cta">Novo CTA.</param>
+    /// <param name="visualDirection">Nova direção visual, quando o formato exigir.</param>
+    /// <param name="scenes">Novo roteiro, quando o formato for vídeo.</param>
+    /// <param name="slides">Novos slides, quando o formato for carrossel.</param>
+    /// <param name="forbiddenTerms">Termos proibidos do Brand Voice e do dossiê.</param>
+    /// <returns>Sucesso ou <see cref="SocialErrors.IdeaPackInvalid"/>.</returns>
+    public Result Revise(
+        string hook,
+        string angle,
+        string cta,
+        string? visualDirection,
+        IReadOnlyList<ContentIdeaScene>? scenes,
+        IReadOnlyList<ContentIdeaSlide>? slides,
+        IReadOnlyCollection<string> forbiddenTerms)
+    {
+        if (!TryNormalizeRequired(hook, ContentIdeaLimits.MaxShortTextLength, out var normalizedHook)
+            || !TryNormalizeRequired(angle, ContentIdeaLimits.MaxShortTextLength, out var normalizedAngle)
+            || !TryNormalizeRequired(cta, ContentIdeaLimits.MaxShortTextLength, out var normalizedCta))
+        {
+            return Result.Failure(SocialErrors.IdeaPackInvalid);
+        }
+
+        string? normalizedDirection = VisualDirection;
+        var normalizedScenes = new List<ContentIdeaScene>();
+        var normalizedSlides = new List<ContentIdeaSlide>();
+
+        if (Format is OrganicPostFormat.FeedImage or OrganicPostFormat.StoryImage)
+        {
+            if (!TryNormalizeRequired(visualDirection, ContentIdeaLimits.MaxDirectionLength, out normalizedDirection))
+            {
+                return Result.Failure(SocialErrors.IdeaPackInvalid);
+            }
+        }
+        else if (Format is OrganicPostFormat.Reel or OrganicPostFormat.TikTokVideo or OrganicPostFormat.StoryVideo)
+        {
+            if (!TryNormalizeScenes(scenes, normalizedScenes))
+            {
+                return Result.Failure(SocialErrors.IdeaPackInvalid);
+            }
+        }
+        else if (Format == OrganicPostFormat.FeedCarousel)
+        {
+            if (!TryNormalizeSlides(slides, normalizedSlides))
+            {
+                return Result.Failure(SocialErrors.IdeaPackInvalid);
+            }
+        }
+
+        var previousHook = Hook;
+        var previousAngle = Angle;
+        var previousCta = Cta;
+        var previousDirection = VisualDirection;
+        var previousScenes = _scenes.ToList();
+        var previousSlides = _slides.ToList();
+
+        Hook = normalizedHook;
+        Angle = normalizedAngle;
+        Cta = normalizedCta;
+        VisualDirection = Format is OrganicPostFormat.FeedImage or OrganicPostFormat.StoryImage
+            ? normalizedDirection
+            : VisualDirection;
+
+        if (Format is OrganicPostFormat.Reel or OrganicPostFormat.TikTokVideo or OrganicPostFormat.StoryVideo)
+        {
+            _scenes.Clear();
+            _scenes.AddRange(normalizedScenes);
+        }
+
+        if (Format == OrganicPostFormat.FeedCarousel)
+        {
+            _slides.Clear();
+            _slides.AddRange(normalizedSlides);
+        }
+
+        if (ContainsForbiddenTerm(forbiddenTerms))
+        {
+            Hook = previousHook;
+            Angle = previousAngle;
+            Cta = previousCta;
+            VisualDirection = previousDirection;
+            _scenes.Clear();
+            _scenes.AddRange(previousScenes);
+            _slides.Clear();
+            _slides.AddRange(previousSlides);
+            return Result.Failure(SocialErrors.IdeaPackInvalid);
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Marca a ideia como dropada na revisão da agência.
+    /// </summary>
+    public void MarkDropped() => Dropped = true;
+
+    /// <summary>
+    /// Restaura uma ideia dropada quando a revalidação do pacote falha.
+    /// </summary>
+    public void Restore() => Dropped = false;
+
+    /// <summary>
     /// Verifica se algum texto da ideia contém termo proibido.
     /// </summary>
     /// <param name="forbiddenTerms">Termos proibidos.</param>

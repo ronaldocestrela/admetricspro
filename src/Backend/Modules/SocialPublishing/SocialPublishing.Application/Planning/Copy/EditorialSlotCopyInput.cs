@@ -11,8 +11,16 @@ namespace SocialPublishing.Application.Planning.Copy;
 /// <param name="Pillar">Pilar editorial.</param>
 /// <param name="Platform">Rede de publicação.</param>
 /// <param name="Format">Formato sugerido.</param>
+/// <param name="IdeaHook">Gancho da ideia aprovada.</param>
+/// <param name="IdeaCta">CTA da ideia aprovada.</param>
+/// <param name="IdeaScript">Roteiro ou slides em texto.</param>
+/// <param name="IdeaVisualDirection">Direção visual da ideia.</param>
 public sealed record EditorialSlotCopyInput(
     DateOnly LocalDate,
     ContentPillar Pillar,
     OrganicPlatform Platform,
-    OrganicPostFormat Format);
+    OrganicPostFormat Format,
+    string? IdeaHook = null,
+    string? IdeaCta = null,
+    string? IdeaScript = null,
+    string? IdeaVisualDirection = null);

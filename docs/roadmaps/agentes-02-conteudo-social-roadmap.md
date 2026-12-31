@@ -108,6 +108,8 @@ Objetivo: dado um intervalo e a estratégia vigente, devolver ideias. Não criar
 
 ## 4. Fase 3 — Aprovação e materialização
 
+**Status:** implementada em 2026-12-30. Spec em [social-publishing.md](../modules/social-publishing.md) seção 7.6. Decisão em [ADR 0065](../adr/0065-idea-pack-approval-and-materialization.md). A UI Blazor permanece na Fase 6.
+
 Objetivo: o cliente aprova o pacote. Os posts nascem em `Draft` com legenda. Mídia continua vazia.
 
 ### Subfase 3.1 — Revisão da agência
