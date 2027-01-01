@@ -16,6 +16,15 @@ public interface IContentIdeaPackRepository
     Task<ContentIdeaPack?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Obtém o pacote que contém a ideia informada.
+    /// </summary>
+    /// <param name="ideaId">Identificador da ideia.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>O pacote ou <c>null</c>.</returns>
+    Task<ContentIdeaPack?> GetByIdeaIdAsync(Guid ideaId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<ContentIdeaPack?>(null);
+
+    /// <summary>
     /// Obtém o pacote originado pela corrida informada.
     /// </summary>
     /// <param name="runId">Identificador da corrida.</param>

@@ -60,6 +60,7 @@ public static class SocialPublishingModuleServiceExtensions
         services.AddScoped<IContentIdeaPackGenerationRepository, ContentIdeaPackGenerationRepository>();
         services.AddScoped<IContentIdeaPackRepository, ContentIdeaPackRepository>();
         services.AddScoped<IContentIdeaPackMaterializationRepository, ContentIdeaPackMaterializationRepository>();
+        services.AddScoped<IGeneratedCarouselSlideCheckpointRepository, GeneratedCarouselSlideCheckpointRepository>();
         services.AddScoped<ISocialPublishingUnitOfWork, SocialPublishingUnitOfWork>();
         services.AddScoped<ISocialUserInitiatedJobCommitter, SocialUserInitiatedJobCommitter>();
         services.AddScoped<ISocialPublishingSchemaMigrator, SocialPublishingSchemaMigrator>();

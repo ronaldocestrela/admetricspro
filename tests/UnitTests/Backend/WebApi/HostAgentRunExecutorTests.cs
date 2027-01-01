@@ -23,6 +23,7 @@ using SocialPublishing.Domain;
 using SocialPublishing.Domain.Brand;
 using SocialPublishing.Domain.Connections;
 using SocialPublishing.Domain.Ideation;
+using SocialPublishing.Domain.Posts;
 using Tenants.Application.Workspaces.DTOs;
 using Tenants.Application.Workspaces.Queries.GetWorkspaceById;
 using WebApi.AgentsRuns;
@@ -463,6 +464,55 @@ public sealed class HostAgentRunExecutorTests
                 command.WorkspaceId == run.WorkspaceId
                 && command.RunId == run.Id
                 && command.GenerationId == generation.Id),
+            Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Corrida ImageGeneration despacha o comando social e devolve o JSON fino com postId.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_QuandoImageGeneration_DeveDespacharComandoSocial()
+    {
+        var workspaceId = Guid.NewGuid();
+        var post = OrganicPost.CreateEditorialDraft(
+            workspaceId,
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.StoryImage,
+            ContentPillar.Authority,
+            "Story",
+            new DateTime(2026, 11, 2, 10, 0, 0),
+            "America/Sao_Paulo",
+            Guid.NewGuid()).Value;
+        post.AcceptMaterializedIdea().IsSuccess.Should().BeTrue();
+        post.ReplaceGeneratedImage("story.png", "image/png", 1080, 1920).IsSuccess.Should().BeTrue();
+
+        var posts = Substitute.For<IOrganicPostRepository>();
+        posts.GetByIdAsync(post.Id, Arg.Any<CancellationToken>()).Returns(post);
+        _bus.SendAsync(Arg.Any<global::SocialPublishing.Application.Posts.Commands.ExecutePostImageGeneration.ExecutePostImageGenerationCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result<global::SocialPublishing.Application.Posts.DTOs.OrganicPostDto>.Success(
+                global::SocialPublishing.Application.Posts.OrganicPostMapping.ToDto(post)));
+
+        var run = AgentRun.Queue(
+            workspaceId,
+            AgentKind.ImageGeneration,
+            $"{workspaceId:D}:ImageGeneration:{post.Id:N}",
+            Guid.NewGuid()).Value;
+        run.MarkRunning().IsSuccess.Should().BeTrue();
+
+        var executor = new HostAgentRunExecutor(
+            _bus,
+            _fallback,
+            _dossiers,
+            posts: posts);
+        var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
+
+        outcome.Payload.IsSuccess.Should().BeTrue();
+        outcome.Payload.Value.Should().Contain(post.Id.ToString("D"));
+        outcome.Usage.Images.Should().Be(1);
+        await _bus.Received(1).SendAsync(
+            Arg.Is<global::SocialPublishing.Application.Posts.Commands.ExecutePostImageGeneration.ExecutePostImageGenerationCommand>(
+                command => command.PostId == post.Id),
             Arg.Any<CancellationToken>());
     }
 

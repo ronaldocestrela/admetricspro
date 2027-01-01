@@ -16,14 +16,16 @@ using SiteIntelligence.Domain.Reports;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Ideation.Commands.DiscardSocialIdeationPack;
 using SocialPublishing.Application.Ideation.Commands.ExecuteSocialIdeation;
+using SocialPublishing.Application.Posts.Commands.ExecutePostImageGeneration;
 using SocialPublishing.Domain;
+using SocialPublishing.Domain.Posts;
 using Tenants.Application.Workspaces.Queries.GetWorkspaceById;
 using WebApi.Social;
 
 namespace WebApi.AgentsRuns;
 
 /// <summary>
-/// Executor do host: Seo e Geo montam o relatório; Strategist monta o pacote e chama o modelo; SocialIdeation persiste o pacote de ideias; os demais kinds usam o agente falso.
+/// Executor do host: Seo e Geo montam o relatório; Strategist monta o pacote e chama o modelo; SocialIdeation persiste o pacote de ideias; ImageGeneration gera a mídia do post; os demais kinds usam o agente falso.
 /// </summary>
 public sealed class HostAgentRunExecutor : IAgentRunExecutor
 {
@@ -37,6 +39,11 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
     /// </summary>
     public const string IdeaPackSchema = "social.idea-pack.v1";
 
+    /// <summary>
+    /// Schema do JSON fino que referencia o post com imagem gerada.
+    /// </summary>
+    public const string PostImageSchema = "social.post-image.v1";
+
     private readonly ICommandBus _bus;
     private readonly FakeAgentRunExecutor _fallback;
     private readonly IClientDossierRepository _dossiers;
@@ -44,6 +51,8 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
     private readonly IDigitalStrategistAgent? _strategist;
     private readonly ISocialIdeationInputAssembler? _ideationAssembler;
     private readonly IContentIdeaPackGenerationRepository? _generations;
+    private readonly IOrganicPostRepository? _posts;
+    private readonly IGeneratedCarouselSlideCheckpointRepository? _checkpoints;
     private readonly StrategyProposalGate _strategyGate = new();
 
     /// <summary>
@@ -56,6 +65,8 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
     /// <param name="strategist">Porta do modelo do estrategista. Nulo só nos testes de Seo/Geo.</param>
     /// <param name="ideationAssembler">Monta o dossiê de ideação. Nulo só nos testes que não exercitam SocialIdeation.</param>
     /// <param name="generations">Pedidos de geração. Nulo só nos testes que não exercitam SocialIdeation.</param>
+    /// <param name="posts">Posts orgânicos. Nulo só nos testes que não exercitam ImageGeneration.</param>
+    /// <param name="checkpoints">Checkpoints de slide. Nulo só nos testes que não exercitam ImageGeneration.</param>
     public HostAgentRunExecutor(
         ICommandBus bus,
         FakeAgentRunExecutor fallback,
@@ -63,7 +74,9 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
         IStrategyInputAssembler? strategyAssembler = null,
         IDigitalStrategistAgent? strategist = null,
         ISocialIdeationInputAssembler? ideationAssembler = null,
-        IContentIdeaPackGenerationRepository? generations = null)
+        IContentIdeaPackGenerationRepository? generations = null,
+        IOrganicPostRepository? posts = null,
+        IGeneratedCarouselSlideCheckpointRepository? checkpoints = null)
     {
         _bus = bus ?? throw new ArgumentNullException(nameof(bus));
         _fallback = fallback ?? throw new ArgumentNullException(nameof(fallback));
@@ -72,6 +85,8 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
         _strategist = strategist;
         _ideationAssembler = ideationAssembler;
         _generations = generations;
+        _posts = posts;
+        _checkpoints = checkpoints;
     }
 
     /// <inheritdoc />
@@ -98,6 +113,11 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
         if (run.Kind == AgentKind.SocialIdeation)
         {
             return await ExecuteSocialIdeationAsync(run, cancellationToken);
+        }
+
+        if (run.Kind == AgentKind.ImageGeneration)
+        {
+            return await ExecuteImageGenerationAsync(run, cancellationToken);
         }
 
         return await _fallback.ExecuteAsync(run, cancellationToken);
@@ -318,6 +338,93 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
             providerCalled: true,
             new AgentUsageReport(executed.Value.LanguageTokens, 0, 0, 0));
     }
+
+    private async Task<AgentRunExecutionOutcome> ExecuteImageGenerationAsync(
+        AgentRun run,
+        CancellationToken cancellationToken)
+    {
+        if (_posts is null)
+        {
+            return AgentRunExecutionOutcome.Failure(SocialErrors.PostNotFound, providerCalled: false, AgentUsageReport.Zero);
+        }
+
+        if (!TryReadPostId(run, out var postId))
+        {
+            return AgentRunExecutionOutcome.Failure(SocialErrors.PostNotFound, providerCalled: false, AgentUsageReport.Zero);
+        }
+
+        var post = await _posts.GetByIdAsync(postId, cancellationToken);
+        if (post is null || post.WorkspaceId != run.WorkspaceId)
+        {
+            return AgentRunExecutionOutcome.Failure(SocialErrors.PostNotFound, providerCalled: false, AgentUsageReport.Zero);
+        }
+
+        var executed = await _bus.SendAsync(
+            new ExecutePostImageGenerationCommand(run.WorkspaceId, postId),
+            cancellationToken);
+        if (executed.IsFailure)
+        {
+            var providerCalled = ProviderWasCalled(executed.Error);
+            var generated = providerCalled
+                ? await CountGeneratedImagesAsync(postId, cancellationToken)
+                : 0;
+            return AgentRunExecutionOutcome.Failure(
+                executed.Error,
+                providerCalled,
+                providerCalled ? new AgentUsageReport(0, generated, 0, 0) : AgentUsageReport.Zero);
+        }
+
+        var images = executed.Value.Media?.Count ?? 0;
+        return AgentRunExecutionOutcome.Success(
+            SerializePostImage(postId),
+            providerCalled: true,
+            new AgentUsageReport(0, images, 0, 0));
+    }
+
+    private async Task<int> CountGeneratedImagesAsync(Guid postId, CancellationToken cancellationToken)
+    {
+        if (_checkpoints is null)
+        {
+            return 0;
+        }
+
+        var checkpoints = await _checkpoints.ListByPostIdAsync(postId, cancellationToken);
+        return checkpoints.Count;
+    }
+
+    private static bool ProviderWasCalled(Error error) =>
+        error.Code is "Social.ImageGenerationFailed"
+            or "Social.MediaAspectInvalid"
+            or "Storage.WriteFailed"
+            or "Storage.ReadFailed"
+            or "Storage.DeleteFailed"
+            or "Storage.ObjectNotFound"
+            or "Storage.KeyInvalid";
+
+    private static bool TryReadPostId(AgentRun run, out Guid postId)
+    {
+        postId = Guid.Empty;
+        var parts = run.IdempotencyKey.Split(':');
+        if (parts.Length != 3)
+        {
+            return false;
+        }
+
+        var hash = parts[2];
+        if (hash.Length < 32)
+        {
+            return false;
+        }
+
+        return Guid.TryParseExact(hash[..32], "N", out postId);
+    }
+
+    private static string SerializePostImage(Guid postId) =>
+        JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["schema"] = PostImageSchema,
+            ["postId"] = postId.ToString("D"),
+        });
 
     private static bool TryReadGenerationId(AgentRun run, out Guid generationId)
     {

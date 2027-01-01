@@ -204,7 +204,7 @@ public sealed class AgentRunEnqueueService : IAgentRunEnqueueService
             request.MonthlyVideoSeconds,
             request.MonthlySiteCrawls);
         var ledger = AgentUsageLedger.Open(period.Year, period.Month);
-        var lines = AgentUsageReservationTable.For(run.Kind);
+        var lines = AgentUsageReservationTable.For(run.Kind, request.ReservedImageUnits);
 
         foreach (var line in lines)
         {

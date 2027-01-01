@@ -186,6 +186,11 @@ public sealed class AgentsController : ControllerBase
             return BadRequest(Result<EnqueueAgentRunDto>.Failure(AgentsErrors.IdempotencyKeyInvalid));
         }
 
+        if (kind is AgentKind.ImageGeneration or AgentKind.VideoGeneration)
+        {
+            return BadRequest(Result<EnqueueAgentRunDto>.Failure(AgentsErrors.KindRequiresSocialTrigger));
+        }
+
         var tenantId = _tenants.TenantContext?.TenantId;
         if (tenantId is null || tenantId.Value == Guid.Empty)
         {

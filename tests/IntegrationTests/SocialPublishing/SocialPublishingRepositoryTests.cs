@@ -685,6 +685,64 @@ public sealed class SocialPublishingRepositoryTests(SqlServerFixture fixture)
     }
 
     /// <summary>
+    /// Checkpoint de slide e replace de carrossel recarregam no schema social.
+    /// </summary>
+    [Fact]
+    public async Task CarouselCheckpointAndReplace_ShouldRoundTrip()
+    {
+        var tenantId = Guid.NewGuid();
+        var workspaceId = Guid.NewGuid();
+        var connectionString = await PrepareMigratedDatabaseAsync();
+        var resolver = new FakeTenantConnectionResolver(new Dictionary<Guid, string> { [tenantId] = connectionString });
+        resolver.SetCurrentTenant(tenantId);
+
+        var accessor = new SocialPublishingDbContextAccessor(new SocialPublishingDbContextFactory(resolver));
+        var postRepository = new OrganicPostRepository(accessor);
+        var checkpoints = new GeneratedCarouselSlideCheckpointRepository(accessor);
+        var unitOfWork = new SocialPublishingUnitOfWork(accessor);
+
+        var post = OrganicPost.CreateEditorialDraft(
+            workspaceId,
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedCarousel,
+            ContentPillar.Authority,
+            "Carrossel",
+            new DateTime(2026, 11, 2, 10, 0, 0),
+            "America/Sao_Paulo",
+            Guid.NewGuid()).Value;
+        post.AcceptMaterializedIdea().IsSuccess.Should().BeTrue();
+        await postRepository.AddAsync(post, CancellationToken.None);
+        await unitOfWork.CommitAsync(CancellationToken.None);
+
+        var firstAsset = Guid.NewGuid();
+        var secondAsset = Guid.NewGuid();
+        var first = GeneratedCarouselSlideCheckpoint.Create(
+            post.Id, 0, firstAsset, "organic-media/durable/a", OrganicMediaMimeTypes.Png, 1080, 1350);
+        await checkpoints.UpsertAsync(first, CancellationToken.None);
+        await unitOfWork.CommitAsync(CancellationToken.None);
+
+        var listed = await checkpoints.ListByPostIdAsync(post.Id, CancellationToken.None);
+        listed.Should().ContainSingle(item => item.SlideIndex == 0 && item.AssetId == firstAsset);
+
+        var loaded = await postRepository.GetByIdAsync(post.Id, CancellationToken.None);
+        loaded!.ReplaceGeneratedCarousel(
+        [
+            new GeneratedCarouselSlide("organic-media/durable/a", OrganicMediaMimeTypes.Png, 1080, 1350, firstAsset),
+            new GeneratedCarouselSlide("organic-media/durable/b", OrganicMediaMimeTypes.Png, 1080, 1350, secondAsset),
+        ]).IsSuccess.Should().BeTrue();
+        await postRepository.UpdateAsync(loaded, CancellationToken.None);
+        await checkpoints.DeleteByPostIdAsync(post.Id, CancellationToken.None);
+        await unitOfWork.CommitAsync(CancellationToken.None);
+
+        var reloaded = await postRepository.GetByIdAsync(post.Id, CancellationToken.None);
+        reloaded!.Media.Should().HaveCount(2);
+        reloaded.Media[0].SortOrder.Should().Be(0);
+        reloaded.Media[1].SortOrder.Should().Be(1);
+        (await checkpoints.ListByPostIdAsync(post.Id, CancellationToken.None)).Should().BeEmpty();
+    }
+
+    /// <summary>
     /// Formatos Story persistem e recarregam pelo repositório.
     /// </summary>
     [Theory]

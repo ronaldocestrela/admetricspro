@@ -52,4 +52,23 @@ public sealed class ImageSharpFeedImageNormalizerTests
         result.Value.Width.Should().Be(1080);
         result.Value.Height.Should().Be(1080);
     }
+
+    /// <summary>
+    /// Proporção 9:16 deve sair em 1080x1920.
+    /// </summary>
+    [Fact]
+    public async Task NormalizeAsync_Para916_DeveProduzir1080x1920()
+    {
+        var normalizer = new ImageSharpFeedImageNormalizer();
+
+        var result = await normalizer.NormalizeAsync(
+            MinimalPng,
+            OrganicMediaMimeTypes.Png,
+            AspectRatioRules.Label916,
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Width.Should().Be(1080);
+        result.Value.Height.Should().Be(1920);
+    }
 }

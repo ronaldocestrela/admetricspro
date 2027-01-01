@@ -207,6 +207,12 @@ public sealed class OrganicMediaAsset : Entity<Guid>
     }
 
     /// <summary>
+    /// Define a ordem do item no carrossel após o registro.
+    /// </summary>
+    /// <param name="sortOrder">Índice baseado em zero.</param>
+    public void AssignSortOrder(int sortOrder) => SortOrder = sortOrder;
+
+    /// <summary>
     /// Obtém a proporção derivada das dimensões.
     /// </summary>
     /// <returns>Proporção largura/altura.</returns>

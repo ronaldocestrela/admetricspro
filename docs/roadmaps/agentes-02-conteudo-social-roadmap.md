@@ -140,6 +140,8 @@ Objetivo: o cliente aprova o pacote. Os posts nascem em `Draft` com legenda. Mí
 
 ## 5. Fase 4 — Gerador de imagens
 
+**Status:** implementada em 2026-12-31. Spec em [social-publishing.md](../modules/social-publishing.md) (POST `:generate-image`) e [agents.md](../modules/agents.md). Decisão em [ADR 0066](../adr/0066-organic-carousel-and-story-image-generation.md). A UI Blazor permanece na Fase 6. Vídeo permanece na Fase 5.
+
 Objetivo: estender o ADR 0051 para carrossel e Story estático. `FeedImage` permanece como está.
 
 ### Subfase 4.1 — Brief
@@ -161,7 +163,7 @@ Objetivo: estender o ADR 0051 para carrossel e Story estático. `FeedImage` perm
 
 ### Subfase 4.4 — API
 
-* **4.4.1 (TDD - Red / Green):** `POST /api/v1/social/posts/{id}:generate-image` aceita carrossel e Story quando as regras passam. Resposta `Result<UserInitiatedJobDto>` com messaging ligado, como no adendo do ADR 0051. `GET` do job até `Succeeded`.
+* **4.4.1 (TDD - Red / Green):** `POST /api/v1/social/posts/{id}:generate-image` aceita carrossel e Story quando as regras passam. `FeedImage` legado mantém `OrganicPostDto` síncrono ou `UserInitiatedJobDto`. Carrossel e Story devolvem aceite com `runId`; o `GET` da corrida vai até estado terminal.
 * **4.4.2 (Docs):** Exemplos por formato.
 
 ---

@@ -71,7 +71,8 @@ public sealed class AcceptGeneratePostImageCommandHandler
         var post = loadResult.Value;
         if (post.Status != OrganicPostStatus.Approved)
         {
-            return Result<UserInitiatedJobDto>.Failure(SocialErrors.InvalidTransition);
+            return Result<UserInitiatedJobDto>.Failure(
+                post.IdeaId is not null ? SocialErrors.IdeaNotApproved : SocialErrors.InvalidTransition);
         }
 
         if (post.Format != OrganicPostFormat.FeedImage)

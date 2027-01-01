@@ -189,7 +189,7 @@ HTTP **200** com `Result<UserInitiatedJobDto>` e `Status = Accepted` nos POSTs a
 | Tipo | Routing key | Fila | Consumidor |
 | :--- | :--- | :--- | :--- |
 | Plano editorial | `social.editorial-plan-generate.v1` | `admetricspro.social.generate-plan` | `SocialEditorialPlanJobConsumer` → `GenerateEditorialPlanCommand` |
-| Imagem Nano Banana | `social.post-image-generate.v1` | `admetricspro.social.generate-image` | `SocialPostImageJobConsumer` → `GeneratePostImageCommand` |
+| Imagem Nano Banana (`FeedImage` legado) | `social.post-image-generate.v1` | `admetricspro.social.generate-image` | `SocialPostImageJobConsumer` → `GeneratePostImageCommand` |
 | Relatório sob demanda | `analytics.report-generate.v1` | `admetricspro.analytics.report-job` | `AnalyticsReportJobConsumer` → `GenerateReportCommand` |
 | Disparo de agendamento | `analytics.report-dispatch.v1` | `admetricspro.analytics.report-job` | `AnalyticsReportJobConsumer` → `DispatchReportScheduleCommand` |
 | Lote (>5 itens) | `integrations.bulk-campaign-mutation.v1` | `admetricspro.integrations.bulk-campaign-mutation` | `BulkCampaignJobConsumer` → `BulkCampaignOperationCommand` |
@@ -204,7 +204,7 @@ O status vive em `agents.AgentRuns`, não em `messaging.UserInitiatedJobs`. O pu
 | :--- | :--- |
 | Tipo / routing key | `agents.run.requested.v1` |
 | Fila | `admetricspro.agents.run-requested` |
-| Consumidor | `AgentRunRequestedConsumer` (`WebApi/Messaging`) → `ExecuteAgentRunCommand`. O despacho por `AgentKind` é interno ao execute (executor do host); o consumidor não ramifica |
+| Consumidor | `AgentRunRequestedConsumer` (`WebApi/Messaging`) → `ExecuteAgentRunCommand`. O despacho por `AgentKind` é interno ao execute (executor do host); o consumidor não ramifica. `ImageGeneration` de carrossel e Story usa esta corrida; o job legado de feed permanece em `social.post-image-generate.v1` |
 | Payload | `tenantId` e `runId`. Sem token, senha, connection string, prompt ou hash. Inalterado na subfase 1.3 de SiteIntelligence |
 | Prefetch | `Messaging:Consumers:AgentRun:Prefetch` (padrão 1, máx. 4) |
 | Sem `tenantId` | `Messaging.TenantRequired`; dead-letter; não abre `AgentsDbContext` |

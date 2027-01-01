@@ -557,6 +557,48 @@ namespace SocialPublishing.Infrastructure.Persistence.Migrations
                     b.ToTable("EditorialPlanGenerations", "social");
                 });
 
+            modelBuilder.Entity("SocialPublishing.Domain.Posts.GeneratedCarouselSlideCheckpoint", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("int");
+
+                    b.Property<string>("MimeType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("ObjectKey")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SlideIndex")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Width")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PostId", "SlideIndex")
+                        .IsUnique();
+
+                    b.ToTable("GeneratedCarouselSlideCheckpoints", "social");
+                });
+
             modelBuilder.Entity("SocialPublishing.Domain.Posts.OrganicMediaAsset", b =>
                 {
                     b.Property<Guid>("Id")

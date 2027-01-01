@@ -6,6 +6,7 @@ using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Ideation;
 using SocialPublishing.Application.Ideation.Commands.DecideIdeaPackByAgency;
 using SocialPublishing.Application.Ideation.Commands.DecidePublicIdeaPack;
+using SocialPublishing.Application.Ideation.Commands.AcceptMaterializedIdea;
 using SocialPublishing.Application.Ideation.Commands.MaterializeIdeaPack;
 using SocialPublishing.Application.Ideation.Commands.MaterializeIdeaPackByAgency;
 using SocialPublishing.Application.Ideation.DTOs;
@@ -110,11 +111,21 @@ public sealed class IdeaPackApprovalCoordinator
     /// <param name="packId">Pacote aprovado.</param>
     /// <param name="cancellationToken">Token de cancelamento.</param>
     /// <returns>Posts criados e slots falhos.</returns>
-    public Task<Result<MaterializedIdeaPackDto>> MaterializeAsync(
+    public async Task<Result<MaterializedIdeaPackDto>> MaterializeAsync(
         Guid workspaceId,
         Guid packId,
-        CancellationToken cancellationToken) =>
-        _sender.SendAsync(new MaterializeIdeaPackByAgencyCommand(workspaceId, packId), cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        var materialized = await _sender.SendAsync(
+            new MaterializeIdeaPackByAgencyCommand(workspaceId, packId),
+            cancellationToken);
+        if (materialized.IsSuccess)
+        {
+            await AcceptCreatedPostsAsync(workspaceId, materialized.Value.CreatedPostIds, cancellationToken);
+        }
+
+        return materialized;
+    }
 
     private async Task AfterApprovedAsync(Guid packId, CancellationToken cancellationToken)
     {
@@ -136,6 +147,23 @@ public sealed class IdeaPackApprovalCoordinator
             new OpenIdeaPackMediaHandoffsCommand(pack.WorkspaceId, sourceId, includeImage, includeVideo),
             cancellationToken);
 
-        await _sender.SendAsync(new MaterializeIdeaPackCommand(pack.WorkspaceId, pack.Id), cancellationToken);
+        var materialized = await _sender.SendAsync(
+            new MaterializeIdeaPackCommand(pack.WorkspaceId, pack.Id),
+            cancellationToken);
+        if (materialized.IsSuccess)
+        {
+            await AcceptCreatedPostsAsync(pack.WorkspaceId, materialized.Value.CreatedPostIds, cancellationToken);
+        }
+    }
+
+    private async Task AcceptCreatedPostsAsync(
+        Guid workspaceId,
+        IReadOnlyList<Guid> postIds,
+        CancellationToken cancellationToken)
+    {
+        foreach (var postId in postIds)
+        {
+            await _sender.SendAsync(new AcceptMaterializedIdeaCommand(workspaceId, postId), cancellationToken);
+        }
     }
 }

@@ -526,6 +526,164 @@ public sealed class OrganicPostTests
     }
 
     /// <summary>
+    /// Post materializado em Draft com ideia aceita vai a Approved sem portal.
+    /// </summary>
+    [Fact]
+    public void AcceptMaterializedIdea_EmDraftComIdeaId_DeveIrParaApproved()
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedImage,
+            ContentPillar.Authority,
+            "Legenda da ideia",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            Guid.NewGuid()).Value;
+
+        var accepted = post.AcceptMaterializedIdea();
+
+        accepted.IsSuccess.Should().BeTrue();
+        post.Status.Should().Be(OrganicPostStatus.Approved);
+    }
+
+    /// <summary>
+    /// Aceite sem ideia de origem falha.
+    /// </summary>
+    [Fact]
+    public void AcceptMaterializedIdea_SemIdeaId_DeveRetornarIdeaNotApproved()
+    {
+        var post = CreateDraftPost().Value;
+
+        post.AcceptMaterializedIdea().Error.Code.Should().Be(SocialErrors.IdeaNotApproved.Code);
+        post.Status.Should().Be(OrganicPostStatus.Draft);
+    }
+
+    /// <summary>
+    /// Aceite já em Approved é idempotente.
+    /// </summary>
+    [Fact]
+    public void AcceptMaterializedIdea_JaApproved_DevePermanecerApproved()
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedCarousel,
+            ContentPillar.Authority,
+            "Legenda",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            Guid.NewGuid()).Value;
+        post.AcceptMaterializedIdea().IsSuccess.Should().BeTrue();
+
+        post.AcceptMaterializedIdea().IsSuccess.Should().BeTrue();
+        post.Status.Should().Be(OrganicPostStatus.Approved);
+    }
+
+    /// <summary>
+    /// Story estático aprovado aceita imagem gerada 9:16.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedImage_EmApprovedStoryImage_DeveAnexarMidia916()
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.StoryImage,
+            ContentPillar.Authority,
+            "Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone).Value;
+        post.SubmitForApproval().IsSuccess.Should().BeTrue();
+        post.Approve().IsSuccess.Should().BeTrue();
+
+        var replace = post.ReplaceGeneratedImage("story.png", "image/png", 1080, 1920);
+
+        replace.IsSuccess.Should().BeTrue();
+        post.Media.Should().ContainSingle();
+        post.Media[0].AspectLabel.Should().Be(AspectRatioRules.Label916);
+    }
+
+    /// <summary>
+    /// Carrossel aprovado substitui a coleção inteira quando há de 2 a 10 slides.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedCarousel_ComDoisSlides_DeveAnexarColecaoOrdenada()
+    {
+        var post = SeedApprovedCarousel();
+
+        var replace = post.ReplaceGeneratedCarousel(
+        [
+            new GeneratedCarouselSlide("slide-0.png", "image/png", 1080, 1350, Guid.NewGuid()),
+            new GeneratedCarouselSlide("slide-1.png", "image/png", 1080, 1350, Guid.NewGuid()),
+        ]);
+
+        replace.IsSuccess.Should().BeTrue();
+        post.Media.Should().HaveCount(2);
+        post.Media[0].SortOrder.Should().Be(0);
+        post.Media[1].SortOrder.Should().Be(1);
+        post.Media[0].ObjectKey.Should().Be("slide-0.png");
+    }
+
+    /// <summary>
+    /// A coleção pública de mídia permanece ordenada por SortOrder mesmo após materialização fora de ordem.
+    /// </summary>
+    [Fact]
+    public void Media_AposMaterializacaoForaDeOrdem_DeveExporSlidesPorSortOrder()
+    {
+        var post = SeedApprovedCarousel();
+        post.ReplaceGeneratedCarousel(
+        [
+            new GeneratedCarouselSlide("slide-0.png", "image/png", 1080, 1350, Guid.NewGuid()),
+            new GeneratedCarouselSlide("slide-1.png", "image/png", 1080, 1350, Guid.NewGuid()),
+        ]).IsSuccess.Should().BeTrue();
+
+        var mediaField = typeof(OrganicPost).GetField(
+            "_media",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var persisted = (List<OrganicMediaAsset>)mediaField!.GetValue(post)!;
+        persisted.Reverse();
+
+        post.Media.Should().HaveCount(2);
+        post.Media[0].SortOrder.Should().Be(0);
+        post.Media[1].SortOrder.Should().Be(1);
+        post.Media[0].ObjectKey.Should().Be("slide-0.png");
+        post.Media[1].ObjectKey.Should().Be("slide-1.png");
+    }
+
+    /// <summary>
+    /// Carrossel com menos de 2 slides recusa a troca da coleção.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedCarousel_ComUmSlide_DeveRetornarCarouselSlideCountInvalid()
+    {
+        var post = SeedApprovedCarousel();
+
+        post.ReplaceGeneratedCarousel(
+            [new GeneratedCarouselSlide("slide-0.png", "image/png", 1080, 1350, Guid.NewGuid())])
+            .Error.Code.Should().Be(SocialErrors.CarouselSlideCountInvalid.Code);
+        post.Media.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Carrossel recusa misturar vídeo na coleção gerada.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedCarousel_ComVideo_DeveRetornarMediaMimeInvalid()
+    {
+        var post = SeedApprovedCarousel();
+
+        post.ReplaceGeneratedCarousel(
+        [
+            new GeneratedCarouselSlide("slide-0.mp4", "video/mp4", 1080, 1350, Guid.NewGuid()),
+            new GeneratedCarouselSlide("slide-1.png", "image/png", 1080, 1350, Guid.NewGuid()),
+        ]).Error.Code.Should().Be(SocialErrors.MediaMimeInvalid.Code);
+    }
+
+    /// <summary>
     /// Valida transições ilegais retornam InvalidTransition.
     /// </summary>
     [Fact]
@@ -819,5 +977,21 @@ public sealed class OrganicPostTests
             "Legenda válida",
             new DateTime(2026, 6, 2, 10, 0, 0),
             SaoPauloTimeZone);
+    }
+
+    private static OrganicPost SeedApprovedCarousel()
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedCarousel,
+            ContentPillar.Authority,
+            "Carrossel",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone).Value;
+        post.SubmitForApproval().IsSuccess.Should().BeTrue();
+        post.Approve().IsSuccess.Should().BeTrue();
+        return post;
     }
 }

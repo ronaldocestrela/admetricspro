@@ -33,6 +33,14 @@ public static class AgentsErrors
         Error.Validation("Agents.IdempotencyKeyInvalid", "A chave idempotente da execução está fora do contrato.");
 
     /// <summary>
+    /// Erro quando o POST genérico de corridas recebe um kind disparado só pelo fluxo social.
+    /// </summary>
+    public static Error KindRequiresSocialTrigger { get; } =
+        Error.Validation(
+            "Agents.KindRequiresSocialTrigger",
+            "A geração de imagem ou vídeo é disparada pelo post orgânico, não por esta rota.");
+
+    /// <summary>
     /// Cria o conflito de uma execução já ativa para a mesma chave, carregando o identificador existente.
     /// </summary>
     /// <param name="runId">Identificador da execução <c>Queued</c> ou <c>Running</c>.</param>

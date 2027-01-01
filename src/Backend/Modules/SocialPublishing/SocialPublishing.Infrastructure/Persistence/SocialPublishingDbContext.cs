@@ -87,6 +87,11 @@ public sealed class SocialPublishingDbContext : DbContext
     public DbSet<ContentIdeaPackMaterialization> ContentIdeaPackMaterializations => Set<ContentIdeaPackMaterialization>();
 
     /// <summary>
+    /// Obtém os checkpoints de slides de carrossel gerados.
+    /// </summary>
+    public DbSet<GeneratedCarouselSlideCheckpoint> GeneratedCarouselSlideCheckpoints => Set<GeneratedCarouselSlideCheckpoint>();
+
+    /// <summary>
     /// Obtém linhas de outbox compartilhadas gravadas na mesma transação do claim do job orgânico.
     /// </summary>
     public DbSet<IntegrationOutboxMessage> IntegrationOutboxMessages => Set<IntegrationOutboxMessage>();

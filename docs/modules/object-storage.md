@@ -84,7 +84,7 @@ Upload pago para a Graph API, previews de CDN de anúncios, Creative Hub com URL
 | Origem | Bucket | Chave | Metadado que permanece no SQL | Fora deste corte |
 | :--- | :--- | :--- | :--- | :--- |
 | Upload `POST /api/v1/social/media` (JPEG, PNG, MP4) | `admetricspro-organic` | chave atual com `staging` ou `durable` | `OrganicMediaAssets` | — |
-| PNG do Nano Banana após normalização | `admetricspro-organic` | mesma chave durable que `ReplaceGeneratedImage` | `OrganicMediaAssets` | — |
+| PNG do Nano Banana após normalização | `admetricspro-organic` | mesma chave durable que `ReplaceGeneratedImage` / slide de carrossel | `OrganicMediaAssets`; checkpoint de slide em `GeneratedCarouselSlideCheckpoints` até o replace completo | — |
 | PDF de `GeneratedReport` | `admetricspro-reports` | `{tenantId:N}/{workspaceId:N}/{reportId:N}.pdf` | `PdfObjectKey`; `PdfContent` legado até migração 6.5 | `RenderModelJson` |
 | PDF de `SiteReport` (SEO ou GEO) | `admetricspro-reports` | `{tenantId:N}/{workspaceId:N}/{reportId:N}.pdf` | `PdfObjectKey` | o agregado `SiteReport` recompõe o PDF |
 | Snapshot do crawl de site | `admetricspro-reports` | `{tenantId:N}/{workspaceId:N}/crawl/{snapshotId:N}.json` | `SiteCrawlSnapshots` (semente, instante, páginas, chave) | o JSON recompõe `SiteCrawlSnapshot` para o reuso GEO |

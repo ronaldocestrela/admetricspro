@@ -146,6 +146,7 @@ builder.Services.AddScoped<Agents.Application.Runs.FakeAgentRunExecutor>();
 builder.Services.AddScoped<Agents.Application.Strategy.IStrategyInputAssembler, WebApi.AgentsRuns.StrategyInputAssembler>();
 builder.Services.AddScoped<WebApi.Social.ISocialIdeationInputAssembler, WebApi.Social.SocialIdeationInputAssembler>();
 builder.Services.AddScoped<WebApi.Social.SocialIdeationGenerationCoordinator>();
+builder.Services.AddScoped<WebApi.Social.PostImageGenerationCoordinator>();
 builder.Services.AddScoped<SocialPublishing.Application.Abstractions.IContentIdeaPackReviewContext, WebApi.Social.SocialIdeaPackReviewContext>();
 builder.Services.AddScoped<SocialPublishing.Application.Abstractions.IWorkspaceClientApprovalPolicy, WebApi.Social.WorkspaceClientApprovalPolicy>();
 builder.Services.AddScoped<WebApi.Social.IdeaPackApprovalCoordinator>();
@@ -161,6 +162,8 @@ builder.Services.AddScoped<Agents.Application.Abstractions.IProposalGateRegistry
     var strategy = new Agents.Application.Strategy.StrategyProposalGate();
     var packs = sp.GetRequiredService<SocialPublishing.Application.Abstractions.IContentIdeaPackRepository>();
     var ideation = new WebApi.AgentsRuns.SocialIdeationProposalGate(packs);
+    var posts = sp.GetRequiredService<SocialPublishing.Application.Abstractions.IOrganicPostRepository>();
+    var images = new WebApi.AgentsRuns.ImageGenerationProposalGate(posts);
     var gates = Enum.GetValues<Agents.Domain.Runs.AgentKind>().ToDictionary(
         kind => kind,
         kind => kind switch
@@ -169,6 +172,7 @@ builder.Services.AddScoped<Agents.Application.Abstractions.IProposalGateRegistry
             Agents.Domain.Runs.AgentKind.Geo => geo,
             Agents.Domain.Runs.AgentKind.Strategist => strategy,
             Agents.Domain.Runs.AgentKind.SocialIdeation => ideation,
+            Agents.Domain.Runs.AgentKind.ImageGeneration => images,
             _ => generic,
         });
     return new Agents.Application.Proposals.ProposalGateRegistry(gates);

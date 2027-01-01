@@ -110,9 +110,20 @@ public sealed class OrganicPost : AggregateRoot<Guid>
     public Guid? IdeaId { get; private set; }
 
     /// <summary>
-    /// Obtém a coleção de mídias associadas ao post.
+    /// Obtém a coleção de mídias associadas ao post, ordenada por <see cref="OrganicMediaAsset.SortOrder"/>.
     /// </summary>
-    public IReadOnlyList<OrganicMediaAsset> Media => _media.AsReadOnly();
+    public IReadOnlyList<OrganicMediaAsset> Media =>
+        _media.OrderBy(asset => asset.SortOrder).ThenBy(asset => asset.Id).ToList();
+
+    /// <summary>
+    /// Reordena a coleção persistida de mídia pelo índice do carrossel após materialização.
+    /// </summary>
+    public void RestoreMediaOrder() =>
+        _media.Sort(static (left, right) =>
+        {
+            var byOrder = left.SortOrder.CompareTo(right.SortOrder);
+            return byOrder != 0 ? byOrder : left.Id.CompareTo(right.Id);
+        });
 
     /// <summary>
     /// Obtém o histórico de revisões de agendamento.
@@ -319,6 +330,37 @@ public sealed class OrganicPost : AggregateRoot<Guid>
         Transition(OrganicPostStatus.PendingApproval, OrganicPostStatus.Approved);
 
     /// <summary>
+    /// Leva o rascunho materializado de um pacote aprovado direto a <see cref="OrganicPostStatus.Approved"/>.
+    /// Não abre segundo portal. Idempotente se o post já estiver aprovado.
+    /// </summary>
+    /// <returns>Sucesso, <see cref="SocialErrors.IdeaNotApproved"/> ou <see cref="SocialErrors.InvalidTransition"/>.</returns>
+    public Result AcceptMaterializedIdea()
+    {
+        if (IdeaId is null)
+        {
+            return Result.Failure(SocialErrors.IdeaNotApproved);
+        }
+
+        if (Status == OrganicPostStatus.Approved)
+        {
+            return Result.Success();
+        }
+
+        if (Status != OrganicPostStatus.Draft)
+        {
+            return Result.Failure(SocialErrors.InvalidTransition);
+        }
+
+        if (string.IsNullOrWhiteSpace(Caption))
+        {
+            return Result.Failure(SocialErrors.CaptionRequired);
+        }
+
+        Status = OrganicPostStatus.Approved;
+        return Result.Success();
+    }
+
+    /// <summary>
     /// Rejeita o post na aprovação.
     /// </summary>
     /// <returns>Resultado da transição.</returns>
@@ -360,7 +402,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Substitui a mídia do post por uma imagem gerada, somente em <see cref="OrganicPostStatus.Approved"/> e <see cref="OrganicPostFormat.FeedImage"/>.
+    /// Substitui a mídia do post por uma imagem gerada, somente em <see cref="OrganicPostStatus.Approved"/> e formato de imagem única (<see cref="OrganicPostFormat.FeedImage"/> ou <see cref="OrganicPostFormat.StoryImage"/>).
     /// </summary>
     /// <param name="objectKey">Chave do objeto no armazenamento externo.</param>
     /// <param name="mimeType">Tipo MIME da imagem (ex.: <c>image/png</c>).</param>
@@ -380,7 +422,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
             return Result.Failure(SocialErrors.InvalidTransition);
         }
 
-        if (Format != OrganicPostFormat.FeedImage)
+        if (Format is not (OrganicPostFormat.FeedImage or OrganicPostFormat.StoryImage))
         {
             return Result.Failure(SocialErrors.ImageGenerationFormatUnsupported);
         }
@@ -403,6 +445,60 @@ public sealed class OrganicPost : AggregateRoot<Guid>
 
         _media.Clear();
         _media.Add(assetResult.Value);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Substitui a coleção do carrossel pela sequência gerada, somente em <see cref="OrganicPostStatus.Approved"/> e <see cref="OrganicPostFormat.FeedCarousel"/>.
+    /// </summary>
+    /// <param name="slides">Slides já persistidos, na ordem de publicação.</param>
+    /// <returns>Sucesso ou falha de transição, contagem, MIME ou proporção.</returns>
+    public Result ReplaceGeneratedCarousel(IReadOnlyList<GeneratedCarouselSlide> slides)
+    {
+        ArgumentNullException.ThrowIfNull(slides);
+
+        if (Status != OrganicPostStatus.Approved)
+        {
+            return Result.Failure(SocialErrors.InvalidTransition);
+        }
+
+        if (Format != OrganicPostFormat.FeedCarousel)
+        {
+            return Result.Failure(SocialErrors.ImageGenerationFormatUnsupported);
+        }
+
+        if (slides.Count < CarouselMinItems || slides.Count > CarouselMaxItems)
+        {
+            return Result.Failure(SocialErrors.CarouselSlideCountInvalid);
+        }
+
+        var registered = new List<OrganicMediaAsset>(slides.Count);
+        string? anchorLabel = null;
+        for (var index = 0; index < slides.Count; index++)
+        {
+            var slide = slides[index];
+            var assetResult = OrganicMediaAsset.Register(
+                WorkspaceId,
+                Format,
+                slide.MimeType,
+                durationMilliseconds: null,
+                slide.Width,
+                slide.Height,
+                slide.ObjectKey,
+                carouselAnchorAspectLabel: anchorLabel,
+                assetId: slide.AssetId);
+            if (assetResult.IsFailure)
+            {
+                return Result.Failure(assetResult.Error);
+            }
+
+            assetResult.Value.AssignSortOrder(index);
+            anchorLabel ??= assetResult.Value.AspectLabel;
+            registered.Add(assetResult.Value);
+        }
+
+        _media.Clear();
+        _media.AddRange(registered);
         return Result.Success();
     }
 

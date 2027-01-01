@@ -49,3 +49,7 @@ Requisitos:
 ## Adendo (Fase 8 — mensageria, ADR 0052)
 
 Com `Messaging:Enabled=true`, `POST ...:generate-image` grava `UserInitiatedJob` + outbox e o `GeneratePostImageCommand` executa no consumidor `social.post-image-generate.v1`. O contrato HTTP passa a `Result<UserInitiatedJobDto>` até a conclusão consultada via `GET .../jobs/{jobId}`.
+
+## Adendo (roadmap 02, fase 4 — ADR 0066)
+
+Carrossel e Story estático usam o mesmo `POST ...:generate-image`, o mesmo `ISocialImageGenerator` e a chave durable. A corrida `ImageGeneration`, a cota por slide e o aceite `runId` estão no [ADR 0066](0066-organic-carousel-and-story-image-generation.md). O `FeedImage` legado permanece neste ADR e na configuração `SocialImageAi`.

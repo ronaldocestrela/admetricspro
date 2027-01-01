@@ -227,6 +227,10 @@ internal sealed class InMemoryOrganicPostRepository : IOrganicPostRepository
         return Task.FromResult<IReadOnlyList<OrganicPostTractionCandidate>>(fromPosts);
     }
 
+    /// <inheritdoc />
+    public Task<OrganicPost?> GetByIdeaIdAsync(Guid ideaId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(AllPosts.FirstOrDefault(post => post.IdeaId == ideaId));
+
     /// <summary>
     /// Candidatos explícitos para testes de scan de tração.
     /// </summary>

@@ -11,6 +11,7 @@ using SocialPublishing.Infrastructure.Media;
 using SocialPublishing.Domain.Brand;
 using SocialPublishing.Domain.Connections;
 using SocialPublishing.Domain.Posts;
+using ContentPillar = SocialPublishing.Domain.Brand.ContentPillar;
 using Xunit;
 
 namespace UnitTests.Backend.SocialPublishing.Application;
@@ -114,6 +115,35 @@ public sealed class GeneratePostImageCommandTests
     }
 
     /// <summary>
+    /// Post materializado ainda em Draft devolve IdeaNotApproved.
+    /// </summary>
+    [Fact]
+    public async Task Handle_MaterializadoEmDraft_DeveRetornarIdeaNotApproved()
+    {
+        var host = new OrganicPostLifecycleCommandTestHost();
+        var post = OrganicPost.CreateEditorialDraft(
+            host.WorkspaceId,
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedImage,
+            ContentPillar.Authority,
+            "Legenda",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            "America/Sao_Paulo",
+            Guid.NewGuid()).Value;
+        host.PostRepository.AllPosts.Add(post);
+        var imageGenerator = Substitute.For<ISocialImageGenerator>();
+        var handler = CreateHandler(host, SeedBrandVoice(host.WorkspaceId), imageGenerator, new InMemoryOrganicMediaStore());
+
+        var result = await handler.Handle(
+            new GeneratePostImageCommand(host.WorkspaceId, post.Id),
+            CancellationToken.None);
+
+        result.Error.Code.Should().Be(SocialErrors.IdeaNotApproved.Code);
+        await imageGenerator.DidNotReceive().GenerateAsync(Arg.Any<ImageBrief>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
     /// Falha do provedor não deve commitar.
     /// </summary>
     [Fact]
@@ -164,7 +194,9 @@ public sealed class GeneratePostImageCommandTests
             host.UnitOfWork,
             host.TenantContextAccessor,
             host.CurrentUserContext,
-            Options.Create(new SocialImageAiOptions { ImageSize = "1K" }));
+            Options.Create(new SocialImageAiOptions { ImageSize = "1K" }),
+            Substitute.For<IContentIdeaPackRepository>(),
+            Substitute.For<IGeneratedCarouselSlideCheckpointRepository>());
     }
 
     private static BrandVoiceProfile SeedBrandVoice(Guid workspaceId)

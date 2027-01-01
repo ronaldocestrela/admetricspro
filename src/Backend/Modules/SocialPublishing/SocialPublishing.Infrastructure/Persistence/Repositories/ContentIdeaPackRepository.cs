@@ -37,6 +37,29 @@ public sealed class ContentIdeaPackRepository : IContentIdeaPackRepository
     }
 
     /// <inheritdoc />
+    public async Task<ContentIdeaPack?> GetByIdeaIdAsync(Guid ideaId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await GetContextAsync(cancellationToken);
+        if (context is null)
+        {
+            return null;
+        }
+
+        var packId = await context.Set<ContentIdea>()
+            .AsNoTracking()
+            .Where(idea => idea.Id == ideaId)
+            .Select(idea => idea.PackId)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (packId == Guid.Empty)
+        {
+            return null;
+        }
+
+        return await GetByIdAsync(packId, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<ContentIdeaPack?> GetByRunIdAsync(Guid runId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

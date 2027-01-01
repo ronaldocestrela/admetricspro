@@ -29,6 +29,8 @@ Saídas laterais:
 
 Reagendamento permitido em `Draft`, `PendingApproval`, `Approved`, `Scheduled` e `ChangesRequested`.
 
+Post materializado de pacote aprovado sai de `Draft` para `Approved` por `AcceptMaterializedIdea`, sem segundo portal, quando há `IdeaId`, legenda preenchida e pacote `Approved`. Posts do planner sem `IdeaId` seguem o portal atual.
+
 Após o cliente solicitar alterações (`ChangesRequested`), a equipe pode revisar a legenda (`:revise-caption`), reagendar e reenviar para aprovação (`:submit`).
 
 Formatos previstos: `FeedImage`, `FeedCarousel`, `Reel`, `TikTokVideo`, `StoryImage`, `StoryVideo`.
@@ -68,8 +70,10 @@ Pilares de conteúdo: `Authority`, `Sale`, `Connection`, `SocialProof`.
 | `Social.AiConfigurationMissing` | `SocialAi:BaseUrl`, `Model` ou `ApiKey` ausentes. |
 | `Social.ImageGenerationFailed` | Falha de rede ou resposta inválida do Gemini (imagem). |
 | `Social.ImageAiConfigurationMissing` | `SocialImageAi:BaseUrl`, `Model` ou `ApiKey` ausentes. |
-| `Social.ImageGenerationFormatUnsupported` | Geração de imagem só para `FeedImage` aprovado. |
+| `Social.ImageGenerationFormatUnsupported` | Geração de imagem só para `FeedImage`, `FeedCarousel` e `StoryImage`. |
 | `Social.ImageGenerationDirectionTooLong` | Campo `direction` acima de 500 caracteres. |
+| `Social.IdeaNotApproved` | Geração ou aceite com post materializado em `Draft`, ou pacote de origem que não está `Approved`. |
+| `Social.CarouselSlideCountInvalid` | Carrossel gerado fora de 2–10 slides. |
 | `Social.HashtagPolicyViolated` | Hashtag duplicada, com espaço ou acima do teto configurado. |
 | `Social.PillarWeightsInvalid` | Pesos dos pilares somam valor diferente de 100 ou algum peso é negativo. |
 | `Social.BrandVoiceNotFound` | Workspace sem DNA de marca persistido. |
@@ -200,9 +204,10 @@ Contexto: `SocialPublishingDbContext` (não herda `TenantDbContext`). Histórico
 | Tabela | Colunas principais | Índices / FK |
 | :--- | :--- | :--- |
 | `OrganicConnections` | `Id`, `WorkspaceId`, `Platform`, `ExternalAccountId`, `DisplayName`, `EncryptedAccessToken`, `EncryptedRefreshToken`, `AccessTokenExpiresAtUtc`, `Scopes`, `Status`, `CreatedAtUtc` | Único `(WorkspaceId, Platform, ExternalAccountId)` |
-| `OrganicPosts` | `Id`, `WorkspaceId`, `ConnectionId`, `Platform`, `Format`, `Pillar`, `Caption`, `ScheduledAtUtc`, `Status`, `CreatedAtUtc` | `(WorkspaceId, ScheduledAtUtc)` |
+| `OrganicPosts` | `Id`, `WorkspaceId`, `ConnectionId`, `Platform`, `Format`, `Pillar`, `Caption`, `ScheduledAtUtc`, `Status`, `CreatedAtUtc`, `IdeaId` | `(WorkspaceId, ScheduledAtUtc)`; único filtrado `IdeaId` |
+| `GeneratedCarouselSlideCheckpoints` | `Id`, `PostId`, `SlideIndex`, `AssetId`, `ObjectKey`, `MimeType`, `Width`, `Height`, `CreatedAtUtc` | Único `(PostId, SlideIndex)` |
 | `ScheduleRevisions` | `Id`, `OrganicPostId`, `PreviousScheduledAtUtc`, `NewScheduledAtUtc`, `RevisedByUserId`, `RevisedAtUtc` | FK → `OrganicPosts` (cascade) |
-| `OrganicMediaAssets` | `Id`, `OrganicPostId` (nullable), `WorkspaceId`, `Format`, `ObjectKey`, `MimeType`, `DurationMilliseconds`, `AspectLabel`, `Width`, `Height`, `SortOrder` | FK opcional → `OrganicPosts` (cascade); índice `WorkspaceId`. **Sem coluna de binário.** |
+| `OrganicMediaAssets` | `Id`, `OrganicPostId` (nullable), `WorkspaceId`, `Format`, `ObjectKey`, `MimeType`, `DurationMilliseconds`, `AspectLabel`, `Width`, `Height`, `SortOrder` | FK opcional → `OrganicPosts` (cascade); índice `WorkspaceId`. **Sem coluna de binário.** A leitura do agregado expõe `OrganicPost.Media` ordenada por `SortOrder` (índice 0-based do carrossel), independentemente da ordem física do SQL. |
 | `BrandVoiceProfiles` | `Id`, `WorkspaceId`, `Tone`, `Persona`, `EmojiPolicy`, `HashtagLimit`, pilares (`PillarAuthority`…), `LanguageCode`, `BusinessSummary`, `TargetAudience`, `MainOffer`, `Differentiators`, `PrimaryColor`, `SecondaryColor`, `AccentColor`, `LogoObjectKey`, `LogoContentType`, `MandatoryLinksJson`, `ForbiddenTermsJson`, `CreatedAtUtc` | Único `WorkspaceId` |
 
 Exemplo de valor persistido para token (nunca plaintext):
@@ -848,7 +853,7 @@ O agente de social media propõe um `ContentIdeaPack` a partir da estratégia vi
 
 `ContentIdeaPack` é a unidade de decisão. Status da fase 2: `Proposed`, `PendingApproval`, `Approved`, `Rejected`. Nesta fase o pacote só nasce `Proposed`. A ideia não tem status próprio. O campo `Dropped` nasce `false`. A fase 3 acrescenta `ChangesRequested` e as mutações de revisão, drop, envio e decisão (seção 7.6).
 
-`ContentIdea.Create` exige rede, formato, pilar, gancho, ângulo, CTA e `strategyProposalId`. Reel, TikTok e `StoryVideo` exigem roteiro com lista não vazia e teto `ContentIdeaLimits.MaxScenes` (12). Carrossel exige 2 a 10 slides com título e direção visual. `FeedImage` e `StoryImage` exigem uma direção visual. Par rede × formato reusa `OrganicFormatSupport`. Termo proibido do Brand Voice ou do dossiê devolve `Social.IdeaPackInvalid`. `Social.CarouselSlideCountInvalid` permanece reservado à Fase 4.
+`ContentIdea.Create` exige rede, formato, pilar, gancho, ângulo, CTA e `strategyProposalId`. Reel, TikTok e `StoryVideo` exigem roteiro com lista não vazia e teto `ContentIdeaLimits.MaxScenes` (12). Carrossel exige 2 a 10 slides com título e direção visual. `FeedImage` e `StoryImage` exigem uma direção visual. Par rede × formato reusa `OrganicFormatSupport`. Termo proibido do Brand Voice ou do dossiê devolve `Social.IdeaPackInvalid`. A geração de carrossel fora de 2–10 slides devolve `Social.CarouselSlideCountInvalid`.
 
 O gate do pacote exige data local dentro do intervalo, soma de pilares igual a `EditorialCalendarPlanner.ComputeExpectedPillarCounts`, no máximo um `Sale` em dias civis adjacentes, slots por semana ISO até `postsPerWeek`, e ao menos uma citação estável da estratégia: `plan.d30.{i}`, `plan.d60.{i}`, `plan.d90.{i}`, `message.attract`, `message.capture`, `message.convert`.
 
@@ -1110,6 +1115,8 @@ Depois de `Approved`, o host envia `OpenIdeaPackMediaHandoffsCommand` ao módulo
 
 Só pacote `Approved`. Cada ideia não dropada vira `OrganicPost` editorial em `Draft`, horário local 10:00, conexão ativa da rede ou `Guid.Empty`, mídia vazia, `IdeaId` preenchido. Segunda chamada não duplica: índice único filtrado `IX_OrganicPosts_IdeaId`. O brief de `GenerateSlotCopyCommand` ganha gancho, CTA, roteiro/slides e direção visual da ideia. O plano editorial atual continua chamando o comando sem esses campos. Falha de cópia entra em `failedSlots`; posts já criados permanecem. `CommitAsync` ocorre por ideia. Snapshot em `social.ContentIdeaPackMaterializations`. Retry autenticado: `POST /api/v1/social/idea-packs/{id}:materialize?workspaceId=` (`social.copilot.generate`). O `GET` autenticado do pacote pode incluir `createdPostIds` e `failedSlots`.
 
+Depois da materialização, o host chama `AcceptMaterializedIdeaCommand` por post (`CommitAsync` por post). O aceite leva o rascunho a `Approved` sem novo token de cliente. Retry de `POST .../idea-packs/{id}:materialize` também aceita os posts criados.
+
 `:schedule` e a publicação seguem exigindo mídia válida. Story continua `Social.PublishFormatUnsupported`. Sem estratégia vigente, o calendário e o planner atuais continuam iguais.
 
 #### Saída da materialização (`Result<MaterializedIdeaPackDto>`)
@@ -1171,9 +1178,13 @@ Transição `PendingApproval` → `Approved` (não abre job outbox; use `:schedu
 
 ### `POST /api/v1/social/posts/{id}:generate-image`
 
-Gera imagem de feed para post já **`Approved`** e formato **`FeedImage`**, via **Gemini Nano Banana** (`ISocialImageGenerator`). Permissão **`social.copilot.generate`**. O brief é montado no servidor (Brand Voice + legenda sem hashtags); corpo HTTP opcional:
+Gera imagem para post já **`Approved`**. Permissão **`social.copilot.generate`**. O brief é montado no servidor (Brand Voice + legenda sem hashtags). Post com `IdeaId` usa a direção visual da ideia; `direction` HTTP livre permanece só no `FeedImage` legado sem ideia. Hashtags ficam fora do prompt.
 
-Com **`Messaging:Enabled=true`** (ADR 0052, Fase 8), o POST retorna **`Result<UserInitiatedJobDto>`** em `200` com `status: Accepted` e a execução ocorre no consumidor `social.post-image-generate.v1`. Status: `GET /api/v1/workspaces/{workspaceId}/jobs/{jobId}`. Com mensageria desligada, o comportamento síncrono anterior permanece.
+Duas chaves de liga: o `FeedImage` legado obedece à configuração **`SocialImageAi`**. Carrossel e Story estático obedecem `agents.studio` + `agents.social.image`. Flag de imagem desligada não desliga o feed já entregue.
+
+**`FeedImage` legado.** Com **`Messaging:Enabled=true`**, o POST retorna **`Result<UserInitiatedJobDto>`** em `200` com `status: Accepted` e a execução ocorre no consumidor `social.post-image-generate.v1`. Status: `GET /api/v1/workspaces/{workspaceId}/jobs/{jobId}`. Com mensageria desligada, a resposta síncrona é `Result<OrganicPostDto>`.
+
+**`FeedCarousel` e `StoryImage`.** O host abre uma corrida `ImageGeneration` (`InputHash` = `postId` em formato `N`; nova geração após sucesso usa sufixo `r{n}`). A resposta é `Result<PostImageGenerationAcceptedDto>` com `runId`. Acompanhar em `GET /api/v1/agents/runs/{runId}?workspaceId=`. `POST /api/v1/agents/runs` continua recusando `ImageGeneration` solto.
 
 ```json
 {
@@ -1183,23 +1194,43 @@ Com **`Messaging:Enabled=true`** (ADR 0052, Fase 8), o POST retorna **`Result<Us
 
 | Campo | Regra |
 | :--- | :--- |
-| `direction` | Opcional; até **500** caracteres → `Social.ImageGenerationDirectionTooLong` |
+| `direction` | Opcional; até **500** caracteres → `Social.ImageGenerationDirectionTooLong`. Ignorado quando o post tem `IdeaId`. |
 
-Configuração: seção **`SocialImageAi`** / variáveis `SOCIAL_IMAGE_AI_*` (ADR 0051, ADR 0018). Modelo padrão `gemini-nano-banana-2.1`, resolução `1K`.
+Aceite de carrossel/Story:
+
+```json
+{
+  "isSuccess": true,
+  "isFailure": false,
+  "error": { "code": "", "description": "", "type": 0 },
+  "value": {
+    "runId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+    "status": "Queued",
+    "attempt": 1,
+    "postId": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+  }
+}
+```
+
+Configuração: seção **`SocialImageAi`** / variáveis `SOCIAL_IMAGE_AI_*` (ADR 0051, ADR 0018). Modelo padrão `gemini-nano-banana-2.1`, resolução `1K`. O adaptador envia `aspect_ratio` `4:5` (Instagram feed/carrossel), `1:1` (Facebook feed/carrossel) ou `9:16` (Story). Se o provedor recusar `9:16`, a falha é `Social.ImageGenerationFailed`.
 
 O adaptador `HttpGeminiImageGenerator` lê a imagem na resposta REST da **Interactions API** em `steps[].content[]` com `type: image` e `data` (base64), típico de `model_output` com `status: completed`. O atalho `output_image` existe no SDK oficial, mas **não** vem no JSON HTTP; quando há vários blocos, usa-se a **última** imagem em `model_output`. Modelos com thinking podem expor rascunhos em `steps[].summary[]` — fallback opcional. Falha de parse gera log com `status` e tipos de step/content (sem payload sensível) e retorna `Social.ImageGenerationFailed`.
 
-A resposta `200` (`Result<OrganicPostDto>`) inclui `media[]`. O PNG retornado pelo modelo é **recortado e redimensionado** no servidor para **1080×1350** (Instagram) ou **1080×1080** (Facebook) antes de `ReplaceGeneratedImage`. A prévia no calendário usa `publicUrl` quando `ObjectStorage:PublicBaseUrl` e `ObjectStorage:PublishUrlSigningKey` estão configurados; sem URL pública, o WebApp lê `GET /api/v1/social/posts/{id}/media/{assetId}` e serve bytes via ticket curto `GET /social/media-preview/{ticket}` (evita data URLs grandes no circuito Blazor Server). Com `ObjectStorage:Provider=Local`, montar volume em `SocialPublishing__Media__LocalRoot` (`/app/data/social-media`) — destino em disco **ou** origem da cópia para MinIO ([Fase 5 em object-storage.md](object-storage.md)). Modo MinIO nas réplicas de produção: só depois do runbook de cópia; overlay: `docker compose -f docker-compose.yml -f docker-compose.minio.yml up`.
+O PNG retornado pelo modelo é **recortado e redimensionado** no servidor para **1080×1350** (Instagram), **1080×1080** (Facebook) ou **1080×1920** (Story) antes de `ReplaceGeneratedImage` ou `ReplaceGeneratedCarousel`. Carrossel gera um arquivo por slide, grava checkpoint `postId + slideIndex` e só troca a coleção quando o conjunto completo existe. Falha no slide k preserva os objetos já gravados e o checkpoint; o retry não regenera slide pronto. Cota: uma imagem por slide. A prévia no calendário usa `publicUrl` quando `ObjectStorage:PublicBaseUrl` e `ObjectStorage:PublishUrlSigningKey` estão configurados; sem URL pública, o WebApp lê `GET /api/v1/social/posts/{id}/media/{assetId}` e serve bytes via ticket curto `GET /social/media-preview/{ticket}` (evita data URLs grandes no circuito Blazor Server). Com `ObjectStorage:Provider=Local`, montar volume em `SocialPublishing__Media__LocalRoot` (`/app/data/social-media`) — destino em disco **ou** origem da cópia para MinIO ([Fase 5 em object-storage.md](object-storage.md)). Modo MinIO nas réplicas de produção: só depois do runbook de cópia; overlay: `docker compose -f docker-compose.yml -f docker-compose.minio.yml up`.
 
 | Código | HTTP | Quando |
 | :--- | :--- | :--- |
-| `Social.ImageGenerationFormatUnsupported` | 422 | Formato diferente de `FeedImage` |
-| `Social.InvalidTransition` | 422 | Status diferente de `Approved` |
+| `Social.ImageGenerationFormatUnsupported` | 422 | Formato de vídeo |
+| `Social.InvalidTransition` | 422 | `FeedImage` legado fora de `Approved` |
+| `Social.IdeaNotApproved` | 409 | Post materializado em `Draft` ou pacote que não está `Approved` |
+| `Social.CarouselSlideCountInvalid` | 422 | Carrossel sem 2–10 slides na ideia |
 | `Social.BrandVoiceNotFound` | 404 | Workspace sem DNA de marca |
 | `Social.ImageAiConfigurationMissing` | 422 | `SocialImageAi` incompleto |
 | `Social.ImageGenerationFailed` | 400 | Falha de rede ou resposta inválida do Gemini |
+| `Agents.AgentDisabled` | 403 | `agents.studio` ou `agents.social.image` desligada |
+| `Agents.QuotaExceeded` | 409 | Teto mensal de imagens estourado |
 
-A imagem gerada pode incluir marca d'água **SynthID** (política Google). Carrossel, Reel e TikTok não são suportados nesta entrega.
+A imagem gerada pode incluir marca d'água **SynthID** (política Google). Reel, TikTok e Story em vídeo ficam na fase 5. Story estático não dispara `PublicationJob`.
 
 ### `POST /api/v1/social/posts/{id}:schedule`
 

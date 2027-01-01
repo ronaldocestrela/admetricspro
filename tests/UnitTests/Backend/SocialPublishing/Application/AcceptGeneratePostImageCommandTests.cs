@@ -79,4 +79,37 @@ public sealed class AcceptGeneratePostImageCommandTests
             Arg.Any<IntegrationOutboxMessage>(),
             Arg.Any<CancellationToken>());
     }
+
+    /// <summary>
+    /// Feed materializado ainda em Draft devolve IdeaNotApproved.
+    /// </summary>
+    [Fact]
+    public async Task Handle_MaterializadoEmDraft_DeveRetornarIdeaNotApproved()
+    {
+        var host = new OrganicPostLifecycleCommandTestHost();
+        var post = OrganicPost.CreateEditorialDraft(
+            host.WorkspaceId,
+            Guid.NewGuid(),
+            global::SocialPublishing.Domain.Connections.OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedImage,
+            global::SocialPublishing.Domain.Brand.ContentPillar.Authority,
+            "Feed",
+            new DateTime(2026, 11, 2, 10, 0, 0),
+            "America/Sao_Paulo",
+            Guid.NewGuid()).Value;
+        host.PostRepository.AllPosts.Add(post);
+
+        var handler = new AcceptGeneratePostImageCommandHandler(
+            host.PostRepository,
+            _committer,
+            host.TenantContextAccessor,
+            host.CurrentUserContext,
+            host.TimeProvider);
+
+        var result = await handler.Handle(
+            new AcceptGeneratePostImageCommand(host.WorkspaceId, post.Id, null),
+            CancellationToken.None);
+
+        result.Error.Code.Should().Be(global::SocialPublishing.Domain.SocialErrors.IdeaNotApproved.Code);
+    }
 }

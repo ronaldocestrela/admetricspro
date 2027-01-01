@@ -265,7 +265,19 @@ public static class SocialErrors
     /// Erro quando a geração de imagem não é suportada para o formato do post.
     /// </summary>
     public static Error ImageGenerationFormatUnsupported { get; } =
-        Error.Validation("Social.ImageGenerationFormatUnsupported", "A geração de imagem por IA está disponível apenas para posts de imagem única no feed.");
+        Error.Validation("Social.ImageGenerationFormatUnsupported", "A geração de imagem por IA está disponível apenas para FeedImage, FeedCarousel e StoryImage.");
+
+    /// <summary>
+    /// Erro quando a geração de mídia aponta para ideia ou post que ainda não está aprovado.
+    /// </summary>
+    public static Error IdeaNotApproved { get; } =
+        Error.Conflict("Social.IdeaNotApproved", "A geração de mídia exige ideia e post aprovados.");
+
+    /// <summary>
+    /// Erro quando o carrossel gerado não tem entre 2 e 10 slides.
+    /// </summary>
+    public static Error CarouselSlideCountInvalid { get; } =
+        Error.Validation("Social.CarouselSlideCountInvalid", "O carrossel gerado deve conter entre 2 e 10 slides.");
 
     /// <summary>
     /// Erro quando o direcionamento visual opcional excede o tamanho permitido.

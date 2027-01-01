@@ -71,6 +71,7 @@ public sealed class SocialController : ControllerBase
     private readonly IMessagingFeatureGate _messagingFeatureGate;
     private readonly SocialIdeationGenerationCoordinator _ideation;
     private readonly IdeaPackApprovalCoordinator _ideaPackApproval;
+    private readonly PostImageGenerationCoordinator _postImage;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="SocialController"/>.
@@ -80,18 +81,21 @@ public sealed class SocialController : ControllerBase
     /// <param name="messagingFeatureGate">Feature flag de mensageria durável.</param>
     /// <param name="ideation">Coordenador do POST de pacote de ideias.</param>
     /// <param name="ideaPackApproval">Coordenador da decisão e materialização do pacote.</param>
+    /// <param name="postImage">Coordenador da corrida de imagem de carrossel e Story.</param>
     public SocialController(
         ICommandBus sender,
         IOptions<OrganicMediaOptions> mediaOptions,
         IMessagingFeatureGate messagingFeatureGate,
         SocialIdeationGenerationCoordinator ideation,
-        IdeaPackApprovalCoordinator ideaPackApproval)
+        IdeaPackApprovalCoordinator ideaPackApproval,
+        PostImageGenerationCoordinator postImage)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         _mediaOptions = mediaOptions?.Value ?? throw new ArgumentNullException(nameof(mediaOptions));
         _messagingFeatureGate = messagingFeatureGate ?? throw new ArgumentNullException(nameof(messagingFeatureGate));
         _ideation = ideation ?? throw new ArgumentNullException(nameof(ideation));
         _ideaPackApproval = ideaPackApproval ?? throw new ArgumentNullException(nameof(ideaPackApproval));
+        _postImage = postImage ?? throw new ArgumentNullException(nameof(postImage));
     }
 
     /// <summary>
@@ -1024,21 +1028,23 @@ public sealed class SocialController : ControllerBase
     }
 
     /// <summary>
-    /// Gera imagem de feed para post aprovado via Gemini Nano Banana.
+    /// Gera imagem para post aprovado: feed legado, carrossel ou Story estático.
     /// </summary>
     /// <param name="id">Identificador do post.</param>
     /// <param name="workspaceId">Workspace proprietário.</param>
-    /// <param name="body">Direcionamento visual opcional.</param>
+    /// <param name="body">Direcionamento visual opcional, usado só no feed legado sem ideia.</param>
     /// <param name="cancellationToken">Token de cancelamento.</param>
-    /// <returns>Post atualizado com mídia anexada ou falha de negócio.</returns>
+    /// <returns>Post atualizado, job legado ou aceite da corrida de imagem.</returns>
     [HttpPost("posts/{id:guid}:generate-image")]
-    [EndpointSummary("Gera imagem de feed para post aprovado (Nano Banana)")]
+    [EndpointSummary("Gera imagem para post aprovado (feed, carrossel ou Story estático)")]
     [ProducesResponseType(typeof(Result<OrganicPostDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(Result<UserInitiatedJobDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<PostImageGenerationAcceptedDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(Result<OrganicPostDto>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(Result<OrganicPostDto>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(Result<OrganicPostDto>), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(Result<OrganicPostDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<OrganicPostDto>), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(Result<OrganicPostDto>), StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult> GeneratePostImage(
         Guid id,
@@ -1046,20 +1052,6 @@ public sealed class SocialController : ControllerBase
         [FromBody] GeneratePostImageRequest? body,
         CancellationToken cancellationToken = default)
     {
-        if (_messagingFeatureGate.IsEnabled)
-        {
-            if (workspaceId == Guid.Empty)
-            {
-                return BadRequest(Result<UserInitiatedJobDto>.Failure(SocialErrors.WorkspaceRequired));
-            }
-
-            var accept = await _sender.SendAsync(
-                new AcceptGeneratePostImageCommand(workspaceId, id, body?.Direction),
-                cancellationToken);
-
-            return MapUserInitiatedJobResult(accept);
-        }
-
         if (workspaceId == Guid.Empty)
         {
             return BadRequest(Result<OrganicPostDto>.Failure(SocialErrors.WorkspaceRequired));
@@ -1074,6 +1066,27 @@ public sealed class SocialController : ControllerBase
                 ErrorType.Unauthorized => Unauthorized(Result<OrganicPostDto>.Failure(workspaceResult.Error)),
                 _ => BadRequest(Result<OrganicPostDto>.Failure(workspaceResult.Error))
             };
+        }
+
+        var loaded = await _postImage.LoadPostAsync(workspaceId, id, cancellationToken);
+        if (loaded.IsFailure)
+        {
+            return MapEnvelopeToActionResult(Result<OrganicPostDto>.Failure(loaded.Error));
+        }
+
+        if (PostImageGenerationCoordinator.UsesAgentRun(loaded.Value.Format))
+        {
+            var accepted = await _postImage.GenerateAsync(workspaceId, id, cancellationToken);
+            return MapEnvelopeToActionResult(accepted);
+        }
+
+        if (_messagingFeatureGate.IsEnabled)
+        {
+            var accept = await _sender.SendAsync(
+                new AcceptGeneratePostImageCommand(workspaceId, id, body?.Direction),
+                cancellationToken);
+
+            return MapUserInitiatedJobResult(accept);
         }
 
         var imageCommandResult = await _sender.SendAsync(
