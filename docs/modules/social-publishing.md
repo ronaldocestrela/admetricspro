@@ -2,7 +2,7 @@
 
 ## 1. Visão geral
 
-O bounded context **SocialPublishing** cobre gestão e publicação orgânica na plataforma AdMetricsPro: conexão com Meta (Instagram Professional/Business e Facebook Pages) e TikTok Content Posting API, geração de cronograma e criativos com IA, calendário com aprovação white-label e sugestão de impulsionamento quando um post orgânico ganha tração.
+O bounded context **SocialPublishing** cobre gestão e publicação orgânica na plataforma AdMetricsPro: conexão com Meta (Instagram Professional/Business e Facebook Pages) e TikTok Content Posting API, geração de cronograma e criativos com IA, calendário com aprovação white-label e sugestão de impulsionamento quando um post orgânico ganha tração. A fase 5 do roadmap 02 gera MP4 de Reel, TikTok e Story em vídeo após aprovação (`POST :generate-video`, ADR 0060).
 
 Até a **Subfase 6.4** o módulo inclui scan de tração, sugestões `PaidBoostSuggestion`, aceite/dispensa, handoff `CreatePaidBoostDraftCommand` para rascunho pausado em Integrations e **superfície Blazor** (`BoostSuggestionBanner` na grade do calendário, métodos de boost em `ISocialPublishingClient`). Até a **Subfase 5.4** já incluía o **modelo de domínio puro**, **persistência EF no schema `social`**, `GET /api/v1/social/status`, permissões RBAC `SocialRead` (`social.read`), **`SocialConnectionsManage`** (`social.connections.manage`), **`SocialMediaManage`** (`social.media.manage`) e **`SocialCopilotGenerate`** (`social.copilot.generate`), **state OAuth HMAC-SHA256**, adaptadores com **`ExchangeCodeAsync`** e **`PublishAsync`**, **`OrganicTokenProtector`**, rotas OAuth **`authorize`** / **`callback`**, porta **`IOrganicMediaStore`** (local ou S3-compatível), **`POST /api/v1/social/media`**, **ingestão de Brand Voice**, **planner editorial** e **geração de cópia** (`GenerateSlotCopyCommand` / `GenerateEditorialPlanCommand`), **aprovação interna e agendamento** (`:submit`, `:approve`, `:schedule`, `:reject`, `:reschedule`), **outbox `PublicationJob`**, **`DispatchDuePublicationsCommand`** (somente worker) e **`SocialPublishingDispatchWorker`** com kill switch `killswitch.social-publishing.dispatch` (desligado por padrão), **listagem/revogação local de conexões** (`GET`/`DELETE /api/v1/social/connections`), **UI Blazor** `/social/connections`, **grade de calendário** `/social/calendar` com drag-and-drop de reagendamento, **portal público de aprovação** (`/approve/{token}`), **formulário de voz de marca** `/social/brand-voice` e **geração de cronograma** no calendário — tudo via **`ISocialPublishingClient`** (sem `DbContext`, repositório ou ICommandBus no frontend). Sinergia orgânica + mídia paga concluída na Fase 6 (ADR 0048).
 
@@ -74,6 +74,11 @@ Pilares de conteúdo: `Authority`, `Sale`, `Connection`, `SocialProof`.
 | `Social.ImageGenerationDirectionTooLong` | Campo `direction` acima de 500 caracteres. |
 | `Social.IdeaNotApproved` | Geração ou aceite com post materializado em `Draft`, ou pacote de origem que não está `Approved`. |
 | `Social.CarouselSlideCountInvalid` | Carrossel gerado fora de 2–10 slides. |
+| `Social.VideoGenerationFailed` | Falha de rede ou resposta inválida do Gemini (vídeo), inclusive sonda sem duração. |
+| `Social.VideoAiConfigurationMissing` | `SocialVideoAi:BaseUrl`, `Model` ou `ApiKey` ausentes. |
+| `Social.VideoDurationInvalid` | Duração do vídeo gerado fora de 1–15 segundos. |
+| `Social.VideoGenerationFormatUnsupported` | Geração de vídeo só para `Reel`, `TikTokVideo` e `StoryVideo`. |
+| `Social.VideoProviderTransient` | 429, 5xx ou timeout do provedor de vídeo; a corrida pode ser retentada. |
 | `Social.HashtagPolicyViolated` | Hashtag duplicada, com espaço ou acima do teto configurado. |
 | `Social.PillarWeightsInvalid` | Pesos dos pilares somam valor diferente de 100 ou algum peso é negativo. |
 | `Social.BrandVoiceNotFound` | Workspace sem DNA de marca persistido. |
@@ -1230,7 +1235,48 @@ O PNG retornado pelo modelo é **recortado e redimensionado** no servidor para *
 | `Agents.AgentDisabled` | 403 | `agents.studio` ou `agents.social.image` desligada |
 | `Agents.QuotaExceeded` | 409 | Teto mensal de imagens estourado |
 
-A imagem gerada pode incluir marca d'água **SynthID** (política Google). Reel, TikTok e Story em vídeo ficam na fase 5. Story estático não dispara `PublicationJob`.
+A imagem gerada pode incluir marca d'água **SynthID** (política Google). Story estático não dispara `PublicationJob`.
+
+### `POST /api/v1/social/posts/{id}:generate-video`
+
+Gera MP4 para post já **`Approved`** de `Reel`, `TikTokVideo` ou `StoryVideo`. Permissão **`social.copilot.generate`**. O brief é montado no servidor (cenas do roteiro, CTA, Brand Voice e legenda sem hashtags). Sem prompt livre. Flags `agents.studio` + `agents.social.video`. O host abre uma corrida `VideoGeneration` (`InputHash` = `postId` em formato `N`; nova geração após sucesso usa sufixo `r{n}`) e devolve `Result<PostVideoGenerationAcceptedDto>` com `runId`. Acompanhar em `GET /api/v1/agents/runs/{runId}?workspaceId=`. `POST /api/v1/agents/runs` continua recusando `VideoGeneration` solto.
+
+O adaptador `HttpGeminiOmniVideoGenerator` chama a Interactions API com `gemini-omni-1.2-flash`, `aspect_ratio` `9:16`, `duration` `15s` e `resolution` `1080p`. Arquivo acima de 4 MB usa `delivery=uri`, poll até `ACTIVE` e download dos bytes. Configuração: seção **`SocialVideoAi`** / variáveis `SOCIAL_VIDEO_AI_*` ([ADR 0060](../adr/0060-organic-video-generation.md)).
+
+Fluxo do consumidor: gera → put durable `organic-media/durable/{tenant}/{workspace}/{asset}` → sonda `IMediaProbe` → `ReplaceGeneratedVideo`. Falha de put não altera o post. Falha de sonda apaga o objeto. Duração gerada: 1–15 s. Upload manual de MP4 continua exigindo só duração positiva.
+
+Legenda queimada: **não suportada pelo adaptador Gemini Omni**. O MP4 sai sem texto queimado; a legenda do post continua no caption da rede. Sem flag `agents.social.video.captions`.
+
+Aceite:
+
+```json
+{
+  "isSuccess": true,
+  "isFailure": false,
+  "error": { "code": "", "description": "", "type": 0 },
+  "value": {
+    "runId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+    "status": "Queued",
+    "attempt": 1,
+    "postId": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+  }
+}
+```
+
+| Código | HTTP | Quando |
+| :--- | :--- | :--- |
+| `Social.VideoGenerationFormatUnsupported` | 422 | Formato de imagem |
+| `Social.IdeaNotApproved` | 409 | Post materializado em `Draft` ou pacote que não está `Approved` |
+| `Social.VideoDurationInvalid` | 422 | Duração sondada fora de 1–15 s |
+| `Social.MediaAspectInvalid` | 422 | Proporção diferente de 9:16 |
+| `Social.VideoAiConfigurationMissing` | 422 | `SocialVideoAi` incompleto |
+| `Social.VideoGenerationFailed` | 400 | Falha do provedor ou sonda ilegível após delete |
+| `Social.VideoProviderTransient` | 400 | 429/5xx; a corrida permanece para retry |
+| `Agents.AgentDisabled` | 403 | `agents.studio` ou `agents.social.video` desligada |
+| `Agents.QuotaExceeded` | 409 | Teto mensal de segundos de vídeo estourado |
+| `Storage.WriteFailed` | 400 | Put durable falhou; o post não muda |
+
+Cota: reserva 15 `VideoSeconds` na entrada; sucesso liquida a duração real sondada (arredondada para cima).
 
 ### `POST /api/v1/social/posts/{id}:schedule`
 
@@ -1371,6 +1417,17 @@ Publicação orgânica na borda HTTP: `IOrganicPlatformAdapter.PublishAsync` rec
 | `Reel` | `MetaInstagramOrganicAdapter` | `POST /media` (`media_type=REELS`, `video_url`) → `GET /{container-id}?fields=status_code` (exige `FINISHED`) → `media_publish` |
 | `TikTokVideo` | `TikTokContentPostingAdapter` | `POST .../video/init/` (`PULL_FROM_URL`) → `POST .../status/fetch/` (`PUBLISH_COMPLETE`) |
 | `StoryImage`, `StoryVideo` | nenhum nesta versão | Sem chamada HTTP; `Social.PublishFormatUnsupported`. O worker não publica Story. |
+
+### Gera arquivo versus publica sozinho (roadmap 02, fase 5)
+
+| Formato | Gera arquivo nesta versão | Publica sozinho |
+| :--- | :--- | :--- |
+| `FeedImage` | sim (`:generate-image`) | sim |
+| `FeedCarousel` | sim (`:generate-image`) | sim |
+| `StoryImage` | sim (`:generate-image`) | não (`Social.PublishFormatUnsupported`) |
+| `Reel` | sim (`:generate-video`) | sim, com MP4 válido |
+| `TikTokVideo` | sim (`:generate-video`) | sim, com MP4 válido |
+| `StoryVideo` | sim (`:generate-video`) | não (`Social.PublishFormatUnsupported`) |
 
 `OrganicPublishOptions` (`SocialPublishing:Publish`): `MaxAttempts` (3), `BaseDelayMs` (500), `MaxDelayMs` (10_000), `TikTokPrivacyLevel` (`PUBLIC_TO_EVERYONE`).
 

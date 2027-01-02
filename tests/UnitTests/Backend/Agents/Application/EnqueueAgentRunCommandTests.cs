@@ -176,6 +176,23 @@ public sealed class EnqueueAgentRunCommandTests
     }
 
     /// <summary>
+    /// POST genérico recusa VideoGeneration; a corrida nasce só pelo post orgânico.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoVideoGeneration_DeveRetornarKindRequiresSocialTrigger()
+    {
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            ValidCommand() with { Kind = AgentKind.VideoGeneration },
+            CancellationToken.None);
+
+        result.Error.Code.Should().Be(AgentsErrors.KindRequiresSocialTrigger.Code);
+        _dossiers.GetCalls.Should().Be(0);
+        _committer.Commits.Should().BeEmpty();
+    }
+
+    /// <summary>
     /// Sem dossiê vigente e sem corrida anterior, a fila não abre.
     /// </summary>
     [Fact]

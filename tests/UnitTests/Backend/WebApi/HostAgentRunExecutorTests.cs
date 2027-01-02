@@ -517,6 +517,56 @@ public sealed class HostAgentRunExecutorTests
     }
 
     /// <summary>
+    /// Corrida VideoGeneration despacha o comando social e liquida a duração real.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_QuandoVideoGeneration_DeveDespacharComandoSocial()
+    {
+        var workspaceId = Guid.NewGuid();
+        var post = OrganicPost.CreateEditorialDraft(
+            workspaceId,
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.Reel,
+            ContentPillar.Authority,
+            "Reel",
+            new DateTime(2026, 11, 2, 10, 0, 0),
+            "America/Sao_Paulo",
+            Guid.NewGuid()).Value;
+        post.AcceptMaterializedIdea().IsSuccess.Should().BeTrue();
+        post.ReplaceGeneratedVideo("reel.mp4", OrganicMediaMimeTypes.Mp4, 1080, 1920, 12_100).IsSuccess.Should().BeTrue();
+
+        var posts = Substitute.For<IOrganicPostRepository>();
+        posts.GetByIdAsync(post.Id, Arg.Any<CancellationToken>()).Returns(post);
+        _bus.SendAsync(Arg.Any<global::SocialPublishing.Application.Posts.Commands.ExecutePostVideoGeneration.ExecutePostVideoGenerationCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result<global::SocialPublishing.Application.Posts.DTOs.OrganicPostDto>.Success(
+                global::SocialPublishing.Application.Posts.OrganicPostMapping.ToDto(post)));
+
+        var run = AgentRun.Queue(
+            workspaceId,
+            AgentKind.VideoGeneration,
+            $"{workspaceId:D}:VideoGeneration:{post.Id:N}",
+            Guid.NewGuid()).Value;
+        run.MarkRunning().IsSuccess.Should().BeTrue();
+
+        var executor = new HostAgentRunExecutor(
+            _bus,
+            _fallback,
+            _dossiers,
+            posts: posts);
+        var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
+
+        outcome.Payload.IsSuccess.Should().BeTrue();
+        outcome.Payload.Value.Should().Contain(post.Id.ToString("D"));
+        outcome.Payload.Value.Should().Contain(HostAgentRunExecutor.PostVideoSchema);
+        outcome.Usage.VideoSeconds.Should().Be(13);
+        await _bus.Received(1).SendAsync(
+            Arg.Is<global::SocialPublishing.Application.Posts.Commands.ExecutePostVideoGeneration.ExecutePostVideoGenerationCommand>(
+                command => command.PostId == post.Id),
+            Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
     /// Compensate de SocialIdeation descarta o pacote órfão.
     /// </summary>
     [Fact]

@@ -449,6 +449,60 @@ public sealed class OrganicPost : AggregateRoot<Guid>
     }
 
     /// <summary>
+    /// Substitui a mídia do post por um vídeo gerado, somente em <see cref="OrganicPostStatus.Approved"/> e formato de vídeo (<see cref="OrganicPostFormat.Reel"/>, <see cref="OrganicPostFormat.TikTokVideo"/> ou <see cref="OrganicPostFormat.StoryVideo"/>).
+    /// </summary>
+    /// <param name="objectKey">Chave do objeto no armazenamento externo.</param>
+    /// <param name="mimeType">Tipo MIME do vídeo (ex.: <c>video/mp4</c>).</param>
+    /// <param name="width">Largura em pixels já sondada.</param>
+    /// <param name="height">Altura em pixels já sondada.</param>
+    /// <param name="durationMilliseconds">Duração em milissegundos já sondada.</param>
+    /// <param name="assetId">Identificador opcional do ativo; quando omitido, um novo GUID é usado.</param>
+    /// <returns>Resultado da operação ou falha de transição/validação.</returns>
+    public Result ReplaceGeneratedVideo(
+        string objectKey,
+        string mimeType,
+        int width,
+        int height,
+        int durationMilliseconds,
+        Guid? assetId = null)
+    {
+        if (Status != OrganicPostStatus.Approved)
+        {
+            return Result.Failure(SocialErrors.InvalidTransition);
+        }
+
+        if (Format is not (OrganicPostFormat.Reel or OrganicPostFormat.TikTokVideo or OrganicPostFormat.StoryVideo))
+        {
+            return Result.Failure(SocialErrors.VideoGenerationFormatUnsupported);
+        }
+
+        if (!VideoDurationLimits.IsGeneratedDurationValid(durationMilliseconds))
+        {
+            return Result.Failure(SocialErrors.VideoDurationInvalid);
+        }
+
+        var assetResult = OrganicMediaAsset.Register(
+            WorkspaceId,
+            Format,
+            mimeType,
+            durationMilliseconds,
+            width,
+            height,
+            objectKey,
+            carouselAnchorAspectLabel: null,
+            assetId: assetId);
+
+        if (assetResult.IsFailure)
+        {
+            return Result.Failure(assetResult.Error);
+        }
+
+        _media.Clear();
+        _media.Add(assetResult.Value);
+        return Result.Success();
+    }
+
+    /// <summary>
     /// Substitui a coleção do carrossel pela sequência gerada, somente em <see cref="OrganicPostStatus.Approved"/> e <see cref="OrganicPostFormat.FeedCarousel"/>.
     /// </summary>
     /// <param name="slides">Slides já persistidos, na ordem de publicação.</param>

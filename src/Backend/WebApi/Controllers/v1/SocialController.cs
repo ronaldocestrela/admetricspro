@@ -72,6 +72,7 @@ public sealed class SocialController : ControllerBase
     private readonly SocialIdeationGenerationCoordinator _ideation;
     private readonly IdeaPackApprovalCoordinator _ideaPackApproval;
     private readonly PostImageGenerationCoordinator _postImage;
+    private readonly PostVideoGenerationCoordinator _postVideo;
 
     /// <summary>
     /// Inicializa uma nova instância de <see cref="SocialController"/>.
@@ -82,13 +83,15 @@ public sealed class SocialController : ControllerBase
     /// <param name="ideation">Coordenador do POST de pacote de ideias.</param>
     /// <param name="ideaPackApproval">Coordenador da decisão e materialização do pacote.</param>
     /// <param name="postImage">Coordenador da corrida de imagem de carrossel e Story.</param>
+    /// <param name="postVideo">Coordenador da corrida de vídeo de Reel, TikTok e Story.</param>
     public SocialController(
         ICommandBus sender,
         IOptions<OrganicMediaOptions> mediaOptions,
         IMessagingFeatureGate messagingFeatureGate,
         SocialIdeationGenerationCoordinator ideation,
         IdeaPackApprovalCoordinator ideaPackApproval,
-        PostImageGenerationCoordinator postImage)
+        PostImageGenerationCoordinator postImage,
+        PostVideoGenerationCoordinator postVideo)
     {
         _sender = sender ?? throw new ArgumentNullException(nameof(sender));
         _mediaOptions = mediaOptions?.Value ?? throw new ArgumentNullException(nameof(mediaOptions));
@@ -96,6 +99,7 @@ public sealed class SocialController : ControllerBase
         _ideation = ideation ?? throw new ArgumentNullException(nameof(ideation));
         _ideaPackApproval = ideaPackApproval ?? throw new ArgumentNullException(nameof(ideaPackApproval));
         _postImage = postImage ?? throw new ArgumentNullException(nameof(postImage));
+        _postVideo = postVideo ?? throw new ArgumentNullException(nameof(postVideo));
     }
 
     /// <summary>
@@ -1094,6 +1098,47 @@ public sealed class SocialController : ControllerBase
             cancellationToken);
 
         return MapEnvelopeToActionResult(imageCommandResult);
+    }
+
+    /// <summary>
+    /// Gera vídeo para post aprovado de Reel, TikTok ou Story em vídeo.
+    /// </summary>
+    /// <param name="id">Identificador do post.</param>
+    /// <param name="workspaceId">Workspace proprietário.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Aceite da corrida de vídeo.</returns>
+    [HttpPost("posts/{id:guid}:generate-video")]
+    [EndpointSummary("Gera vídeo para post aprovado (Reel, TikTok ou Story em vídeo)")]
+    [ProducesResponseType(typeof(Result<PostVideoGenerationAcceptedDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<PostVideoGenerationAcceptedDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<PostVideoGenerationAcceptedDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<PostVideoGenerationAcceptedDto>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result<PostVideoGenerationAcceptedDto>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(Result<PostVideoGenerationAcceptedDto>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(Result<PostVideoGenerationAcceptedDto>), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult> GeneratePostVideo(
+        Guid id,
+        [FromQuery] Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<PostVideoGenerationAcceptedDto>.Failure(SocialErrors.WorkspaceRequired));
+        }
+
+        var workspaceResult = await _sender.SendAsync(new GetWorkspaceByIdQuery(workspaceId), cancellationToken);
+        if (workspaceResult.IsFailure)
+        {
+            return workspaceResult.Error.Type switch
+            {
+                ErrorType.NotFound => NotFound(Result<PostVideoGenerationAcceptedDto>.Failure(workspaceResult.Error)),
+                ErrorType.Unauthorized => Unauthorized(Result<PostVideoGenerationAcceptedDto>.Failure(workspaceResult.Error)),
+                _ => BadRequest(Result<PostVideoGenerationAcceptedDto>.Failure(workspaceResult.Error))
+            };
+        }
+
+        var accepted = await _postVideo.GenerateAsync(workspaceId, id, cancellationToken);
+        return MapEnvelopeToActionResult(accepted);
     }
 
     /// <summary>

@@ -216,6 +216,7 @@ public sealed class SocialPostLifecycleEndpointTests : IClassFixture<WebApplicat
         AssertOpenApi(typeof(SocialController), nameof(SocialController.RejectPost));
         AssertOpenApi(typeof(SocialController), nameof(SocialController.ReschedulePost));
         AssertOpenApi(typeof(SocialController), nameof(SocialController.GeneratePostImage));
+        AssertOpenApi(typeof(SocialController), nameof(SocialController.GeneratePostVideo));
     }
 
     private static Result<OrganicPostDto>? DeserializePost(string json) =>

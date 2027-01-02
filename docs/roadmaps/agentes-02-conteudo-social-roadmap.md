@@ -170,6 +170,8 @@ Objetivo: estender o ADR 0051 para carrossel e Story estático. `FeedImage` perm
 
 ## 6. Fase 5 — Gerador de vídeos
 
+**Status:** implementada em 2027-01-01. Spec em [social-publishing.md](../modules/social-publishing.md) (POST `:generate-video`) e [agents.md](../modules/agents.md). Decisão em [ADR 0060](../adr/0060-organic-video-generation.md). Fornecedor: Gemini Omni Flash. Duração gerada: teto de 15 s. Legenda queimada: não suportada pelo adaptador. A UI Blazor permanece na Fase 6.
+
 Objetivo: a partir do roteiro aprovado, gravar um MP4 válido. O fornecedor é decisão de ADR na abertura da fase, não um nome fixo neste roadmap. Critério do adaptador: gera 9:16, duração configurável dentro do teto, devolve bytes, não exige prompt livre do browser, segredo em `.env`.
 
 ### Subfase 5.1 — Porta e validação de arquivo
@@ -238,7 +240,7 @@ Objetivo: a agência acompanha pacote, aprovação e geração sem sair do calen
 * [ ] Pacote recusado pelo gate não vira post.
 * [ ] Aprovação materializa rascunhos idempotentes e não anexa mídia.
 * [ ] Carrossel só substitui a coleção quando todos os slides existem.
-* [ ] Vídeo passa por object storage e por sonda de proporção e duração.
-* [ ] Story não dispara `PublicationJob`.
+* [x] Vídeo passa por object storage e por sonda de proporção e duração.
+* [x] Story não dispara `PublicationJob`.
 * [ ] Sem estratégia vigente, o calendário atual continua funcionando.
-* [ ] Spec de social atualizada e ADRs 0059 e 0060 publicados.
+* [x] Spec de social atualizada e ADRs 0059 e 0060 publicados.

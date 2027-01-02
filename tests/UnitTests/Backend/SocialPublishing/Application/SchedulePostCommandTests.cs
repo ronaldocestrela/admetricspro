@@ -160,6 +160,66 @@ public sealed class SchedulePostCommandTests
         host.PublicationJobRepository.AllJobs.Should().ContainSingle();
     }
 
+    /// <summary>
+    /// Reel e TikTok com MP4 gerado válido seguem o schedule e abrem PublicationJob.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPlatform.Instagram, OrganicPostFormat.Reel)]
+    [InlineData(OrganicPlatform.TikTok, OrganicPostFormat.TikTokVideo)]
+    public async Task Handle_VideoGeradoValido_DeveCriarJob(OrganicPlatform platform, OrganicPostFormat format)
+    {
+        var host = new OrganicPostLifecycleCommandTestHost();
+        var post = OrganicPost.CreateEditorialDraft(
+            host.WorkspaceId,
+            Guid.NewGuid(),
+            platform,
+            format,
+            global::SocialPublishing.Domain.Brand.ContentPillar.Authority,
+            "Vídeo",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            "America/Sao_Paulo").Value;
+        host.PostRepository.AllPosts.Add(post);
+        OrganicPostLifecycleCommandTestHost.AdvanceTo(post, OrganicPostStatus.Approved);
+        post.ReplaceGeneratedVideo("reel.mp4", OrganicMediaMimeTypes.Mp4, 1080, 1920, 15_000).IsSuccess.Should().BeTrue();
+
+        var result = await CreateScheduleHandler(host).Handle(
+            new SchedulePostCommand(host.WorkspaceId, post.Id),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(OrganicPostStatus.Scheduled);
+        host.PublicationJobRepository.AllJobs.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Story com MP4 gerado válido continua sem PublicationJob.
+    /// </summary>
+    [Fact]
+    public async Task Handle_StoryVideoComMp4_DeveRetornarPublishFormatUnsupported()
+    {
+        var host = new OrganicPostLifecycleCommandTestHost();
+        var post = OrganicPost.CreateEditorialDraft(
+            host.WorkspaceId,
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.StoryVideo,
+            global::SocialPublishing.Domain.Brand.ContentPillar.Authority,
+            "Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            "America/Sao_Paulo").Value;
+        host.PostRepository.AllPosts.Add(post);
+        OrganicPostLifecycleCommandTestHost.AdvanceTo(post, OrganicPostStatus.Approved);
+        post.ReplaceGeneratedVideo("story.mp4", OrganicMediaMimeTypes.Mp4, 1080, 1920, 15_000).IsSuccess.Should().BeTrue();
+
+        var result = await CreateScheduleHandler(host).Handle(
+            new SchedulePostCommand(host.WorkspaceId, post.Id),
+            CancellationToken.None);
+
+        result.Error.Code.Should().Be(SocialErrors.PublishFormatUnsupported.Code);
+        host.PublicationJobRepository.AllJobs.Should().BeEmpty();
+        post.Status.Should().Be(OrganicPostStatus.Approved);
+    }
+
     private static SchedulePostCommandHandler CreateScheduleHandler(OrganicPostLifecycleCommandTestHost host) =>
         new(
             host.PostRepository,

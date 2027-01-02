@@ -966,6 +966,126 @@ public sealed class OrganicPostTests
         post.ScheduledAtUtc.Should().Be(expectedUtc);
     }
 
+    /// <summary>
+    /// Reel aprovado substitui a mídia por um MP4 9:16 dentro do teto de 15 segundos.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.Reel, OrganicPlatform.Instagram)]
+    [InlineData(OrganicPostFormat.TikTokVideo, OrganicPlatform.TikTok)]
+    [InlineData(OrganicPostFormat.StoryVideo, OrganicPlatform.Instagram)]
+    public void ReplaceGeneratedVideo_EmApprovedFormatoDeVideo_DeveAnexarMp4(
+        OrganicPostFormat format,
+        OrganicPlatform platform)
+    {
+        var post = SeedApprovedVideo(format, platform);
+
+        var replace = post.ReplaceGeneratedVideo(
+            "organic-media/durable/key.mp4",
+            OrganicMediaMimeTypes.Mp4,
+            1080,
+            1920,
+            durationMilliseconds: 15_000);
+
+        replace.IsSuccess.Should().BeTrue();
+        post.Media.Should().ContainSingle();
+        post.Media[0].ObjectKey.Should().Be("organic-media/durable/key.mp4");
+        post.Media[0].AspectLabel.Should().Be(AspectRatioRules.Label916);
+        post.Media[0].DurationMilliseconds.Should().Be(15_000);
+        post.Media[0].MimeType.Should().Be(OrganicMediaMimeTypes.Mp4);
+    }
+
+    /// <summary>
+    /// Substituição de vídeo fora de Approved retorna InvalidTransition.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedVideo_ForaDeApproved_DeveRetornarInvalidTransition()
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.Reel,
+            ContentPillar.Authority,
+            "Reel",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone).Value;
+
+        post.ReplaceGeneratedVideo("key.mp4", OrganicMediaMimeTypes.Mp4, 1080, 1920, 15_000)
+            .Error.Code.Should().Be(SocialErrors.InvalidTransition.Code);
+    }
+
+    /// <summary>
+    /// Formato de imagem recusa vídeo gerado.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedVideo_EmFeedImage_DeveRetornarVideoGenerationFormatUnsupported()
+    {
+        var post = CreateDraftPost().Value;
+        post.SubmitForApproval().IsSuccess.Should().BeTrue();
+        post.Approve().IsSuccess.Should().BeTrue();
+
+        post.ReplaceGeneratedVideo("key.mp4", OrganicMediaMimeTypes.Mp4, 1080, 1920, 15_000)
+            .Error.Code.Should().Be(SocialErrors.VideoGenerationFormatUnsupported.Code);
+    }
+
+    /// <summary>
+    /// Proporção diferente de 9:16 devolve MediaAspectInvalid.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedVideo_ProporcaoInvalida_DeveRetornarMediaAspectInvalid()
+    {
+        var post = SeedApprovedVideo(OrganicPostFormat.Reel, OrganicPlatform.Instagram);
+
+        post.ReplaceGeneratedVideo("key.mp4", OrganicMediaMimeTypes.Mp4, 1080, 1080, 15_000)
+            .Error.Code.Should().Be(SocialErrors.MediaAspectInvalid.Code);
+        post.Media.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Duração acima de 15 segundos devolve VideoDurationInvalid.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(15_001)]
+    [InlineData(60_000)]
+    public void ReplaceGeneratedVideo_DuracaoForaDoTeto_DeveRetornarVideoDurationInvalid(int durationMilliseconds)
+    {
+        var post = SeedApprovedVideo(OrganicPostFormat.Reel, OrganicPlatform.Instagram);
+
+        post.ReplaceGeneratedVideo("key.mp4", OrganicMediaMimeTypes.Mp4, 1080, 1920, durationMilliseconds)
+            .Error.Code.Should().Be(SocialErrors.VideoDurationInvalid.Code);
+        post.Media.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Imagem no lugar de MP4 é recusada.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedVideo_ComMimeDeImagem_DeveRecusar()
+    {
+        var post = SeedApprovedVideo(OrganicPostFormat.Reel, OrganicPlatform.Instagram);
+
+        post.ReplaceGeneratedVideo("key.png", OrganicMediaMimeTypes.Png, 1080, 1920, 15_000)
+            .IsFailure.Should().BeTrue();
+        post.Media.Should().BeEmpty();
+    }
+
+    private static OrganicPost SeedApprovedVideo(OrganicPostFormat format, OrganicPlatform platform)
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            platform,
+            format,
+            ContentPillar.Authority,
+            "Vídeo",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone).Value;
+        post.SubmitForApproval().IsSuccess.Should().BeTrue();
+        post.Approve().IsSuccess.Should().BeTrue();
+        return post;
+    }
+
     private static Result<OrganicPost> CreateDraftPost()
     {
         return OrganicPost.Create(

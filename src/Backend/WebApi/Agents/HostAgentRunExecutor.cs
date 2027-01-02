@@ -17,6 +17,7 @@ using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Ideation.Commands.DiscardSocialIdeationPack;
 using SocialPublishing.Application.Ideation.Commands.ExecuteSocialIdeation;
 using SocialPublishing.Application.Posts.Commands.ExecutePostImageGeneration;
+using SocialPublishing.Application.Posts.Commands.ExecutePostVideoGeneration;
 using SocialPublishing.Domain;
 using SocialPublishing.Domain.Posts;
 using Tenants.Application.Workspaces.Queries.GetWorkspaceById;
@@ -25,7 +26,7 @@ using WebApi.Social;
 namespace WebApi.AgentsRuns;
 
 /// <summary>
-/// Executor do host: Seo e Geo montam o relatório; Strategist monta o pacote e chama o modelo; SocialIdeation persiste o pacote de ideias; ImageGeneration gera a mídia do post; os demais kinds usam o agente falso.
+/// Executor do host: Seo e Geo montam o relatório; Strategist monta o pacote e chama o modelo; SocialIdeation persiste o pacote de ideias; ImageGeneration e VideoGeneration geram a mídia do post; os demais kinds usam o agente falso.
 /// </summary>
 public sealed class HostAgentRunExecutor : IAgentRunExecutor
 {
@@ -43,6 +44,11 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
     /// Schema do JSON fino que referencia o post com imagem gerada.
     /// </summary>
     public const string PostImageSchema = "social.post-image.v1";
+
+    /// <summary>
+    /// Schema do JSON fino que referencia o post com vídeo gerado.
+    /// </summary>
+    public const string PostVideoSchema = "social.post-video.v1";
 
     private readonly ICommandBus _bus;
     private readonly FakeAgentRunExecutor _fallback;
@@ -118,6 +124,11 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
         if (run.Kind == AgentKind.ImageGeneration)
         {
             return await ExecuteImageGenerationAsync(run, cancellationToken);
+        }
+
+        if (run.Kind == AgentKind.VideoGeneration)
+        {
+            return await ExecuteVideoGenerationAsync(run, cancellationToken);
         }
 
         return await _fallback.ExecuteAsync(run, cancellationToken);
@@ -392,9 +403,72 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
         return checkpoints.Count;
     }
 
+    private async Task<AgentRunExecutionOutcome> ExecuteVideoGenerationAsync(
+        AgentRun run,
+        CancellationToken cancellationToken)
+    {
+        if (_posts is null)
+        {
+            return AgentRunExecutionOutcome.Failure(SocialErrors.PostNotFound, providerCalled: false, AgentUsageReport.Zero);
+        }
+
+        if (!TryReadPostId(run, out var postId))
+        {
+            return AgentRunExecutionOutcome.Failure(SocialErrors.PostNotFound, providerCalled: false, AgentUsageReport.Zero);
+        }
+
+        var post = await _posts.GetByIdAsync(postId, cancellationToken);
+        if (post is null || post.WorkspaceId != run.WorkspaceId)
+        {
+            return AgentRunExecutionOutcome.Failure(SocialErrors.PostNotFound, providerCalled: false, AgentUsageReport.Zero);
+        }
+
+        var executed = await _bus.SendAsync(
+            new ExecutePostVideoGenerationCommand(run.WorkspaceId, postId),
+            cancellationToken);
+        if (executed.IsFailure)
+        {
+            var providerCalled = VideoProviderWasCalled(executed.Error);
+            return AgentRunExecutionOutcome.Failure(
+                executed.Error,
+                providerCalled,
+                providerCalled ? new AgentUsageReport(0, 0, VideoDurationLimits.DefaultSeconds, 0) : AgentUsageReport.Zero);
+        }
+
+        var refreshed = await _posts.GetByIdAsync(postId, cancellationToken) ?? post;
+        var seconds = ResolveVideoSeconds(refreshed);
+        return AgentRunExecutionOutcome.Success(
+            SerializePostVideo(postId),
+            providerCalled: true,
+            new AgentUsageReport(0, 0, seconds, 0));
+    }
+
+    private static int ResolveVideoSeconds(OrganicPost post)
+    {
+        var durationMs = post.Media.FirstOrDefault()?.DurationMilliseconds;
+        if (durationMs is null or <= 0)
+        {
+            return VideoDurationLimits.DefaultSeconds;
+        }
+
+        return (int)Math.Ceiling(durationMs.Value / 1000.0);
+    }
+
     private static bool ProviderWasCalled(Error error) =>
         error.Code is "Social.ImageGenerationFailed"
             or "Social.MediaAspectInvalid"
+            or "Storage.WriteFailed"
+            or "Storage.ReadFailed"
+            or "Storage.DeleteFailed"
+            or "Storage.ObjectNotFound"
+            or "Storage.KeyInvalid";
+
+    private static bool VideoProviderWasCalled(Error error) =>
+        error.Code is "Social.VideoGenerationFailed"
+            or "Social.VideoProviderTransient"
+            or "Social.MediaAspectInvalid"
+            or "Social.VideoDurationInvalid"
+            or "Social.MediaUnreadable"
             or "Storage.WriteFailed"
             or "Storage.ReadFailed"
             or "Storage.DeleteFailed"
@@ -423,6 +497,13 @@ public sealed class HostAgentRunExecutor : IAgentRunExecutor
         JsonSerializer.Serialize(new Dictionary<string, string>
         {
             ["schema"] = PostImageSchema,
+            ["postId"] = postId.ToString("D"),
+        });
+
+    private static string SerializePostVideo(Guid postId) =>
+        JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["schema"] = PostVideoSchema,
             ["postId"] = postId.ToString("D"),
         });
 

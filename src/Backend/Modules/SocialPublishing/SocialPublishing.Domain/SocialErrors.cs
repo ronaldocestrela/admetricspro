@@ -280,6 +280,43 @@ public static class SocialErrors
         Error.Validation("Social.CarouselSlideCountInvalid", "O carrossel gerado deve conter entre 2 e 10 slides.");
 
     /// <summary>
+    /// Erro quando o provedor de vídeo falha ou retorna resposta inválida.
+    /// </summary>
+    public static Error VideoGenerationFailed { get; } =
+        Error.Failure("Social.VideoGenerationFailed", "Não foi possível gerar o vídeo com o provedor de IA. Tente novamente.");
+
+    /// <summary>
+    /// Erro quando a configuração do provedor de vídeos sociais está incompleta.
+    /// </summary>
+    public static Error VideoAiConfigurationMissing { get; } =
+        Error.Validation("Social.VideoAiConfigurationMissing", "A configuração SocialVideoAi (BaseUrl, Model ou ApiKey) está incompleta.");
+
+    /// <summary>
+    /// Erro quando a duração do vídeo gerado está fora do teto do formato.
+    /// </summary>
+    public static Error VideoDurationInvalid { get; } =
+        Error.Validation("Social.VideoDurationInvalid", "A duração do vídeo gerado deve estar entre 1 e 15 segundos.");
+
+    /// <summary>
+    /// Erro quando a geração de vídeo não é suportada para o formato do post.
+    /// </summary>
+    public static Error VideoGenerationFormatUnsupported { get; } =
+        Error.Validation("Social.VideoGenerationFormatUnsupported", "A geração de vídeo por IA está disponível apenas para Reel, TikTokVideo e StoryVideo.");
+
+    /// <summary>
+    /// Falha transitória do provedor de vídeo (429 ou 5xx). A corrida permanece para nova tentativa.
+    /// </summary>
+    public static Error VideoProviderTransient { get; } = new VideoProviderTransientFailure();
+
+    private sealed record VideoProviderTransientFailure()
+        : Error("Social.VideoProviderTransient", "O provedor de vídeo falhou de forma transitória.", ErrorType.Failure),
+            ITransientIntegrationFailure
+    {
+        /// <inheritdoc />
+        public DateTimeOffset? NextAttemptAtUtc => null;
+    }
+
+    /// <summary>
     /// Erro quando o direcionamento visual opcional excede o tamanho permitido.
     /// </summary>
     public static Error ImageGenerationDirectionTooLong { get; } =

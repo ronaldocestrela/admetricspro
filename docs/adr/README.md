@@ -69,6 +69,7 @@ Este repositório registra todas as decisões arquiteturais fundamentais adotada
 | [0057](0057-site-intelligence-seo-and-geo.md) | Bounded context SiteIntelligence para relatórios de SEO e GEO | Aceito | 2026-12-25 |
 | [0058](0058-digital-strategist-agent.md) | Estrategista digital e proposta agents.strategy.v1 | Aceito | 2026-12-28 |
 | [0059](0059-content-ideation-from-strategy.md) | Ideação de conteúdo a partir da estratégia vigente | Aceito | 2026-12-29 |
+| [0060](0060-organic-video-generation.md) | Geração de vídeo orgânico com Gemini Omni Flash | Aceito | 2027-01-01 |
 | [0061](0061-site-report-html-pdf.md) | PDF do relatório de site a partir de template HTML | Aceito | 2026-12-28 |
 | [0062](0062-site-crawl-snapshot-object-storage.md) | Snapshot do crawl de site no bucket de relatórios | Aceito | 2026-12-28 |
 | [0063](0063-current-strategy-and-channel-role-handoff.md) | Estratégia vigente e handoff por papel de canal | Aceito | 2026-12-29 |
