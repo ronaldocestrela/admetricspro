@@ -64,6 +64,11 @@ namespace Agents.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("ChannelsJson");
 
+                    b.Property<string>("_destinationHostAllowlist")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("DestinationHostAllowlistJson");
+
                     b.HasKey("Id");
 
                     b.HasIndex("WorkspaceId")
@@ -91,13 +96,13 @@ namespace Agents.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 
-                    b.Property<Guid>("SourceProposalId")
-                        .HasColumnType("uniqueidentifier");
-
                     b.Property<string>("SourceKind")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid>("SourceProposalId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -117,82 +122,31 @@ namespace Agents.Infrastructure.Persistence.Migrations
                     b.ToTable("AgentHandoffs", "agents");
                 });
 
-            modelBuilder.Entity("Agents.Domain.Usage.AgentUsageMonth", b =>
+            modelBuilder.Entity("Agents.Domain.Paid.PaidAutonomyPolicy", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<string>("Class")
+                    b.Property<decimal>("BudgetFloorPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<string>("Mode")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 
-                    b.Property<int>("ConsumedUnits")
-                        .HasColumnType("int");
-
-                    b.Property<int>("PeriodMonth")
-                        .HasColumnType("int");
-
-                    b.Property<int>("PeriodYear")
-                        .HasColumnType("int");
-
-                    b.Property<int>("ReservedUnits")
-                        .HasColumnType("int");
-
-                    b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("rowversion");
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("PeriodYear", "PeriodMonth", "Class")
+                    b.HasIndex("WorkspaceId")
                         .IsUnique()
-                        .HasDatabaseName("IX_AgentUsageMonths_Period_Class");
+                        .HasDatabaseName("IX_PaidAutonomyPolicies_Workspace");
 
-                    b.ToTable("AgentUsageMonths", "agents");
-                });
-
-            modelBuilder.Entity("Agents.Domain.Usage.AgentUsageReservation", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Class")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("nvarchar(32)");
-
-                    b.Property<int>("PeriodMonth")
-                        .HasColumnType("int");
-
-                    b.Property<int>("PeriodYear")
-                        .HasColumnType("int");
-
-                    b.Property<int>("ReservedUnits")
-                        .HasColumnType("int");
-
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<int>("SettledUnits")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("nvarchar(32)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("RunId", "Class")
-                        .IsUnique()
-                        .HasDatabaseName("IX_AgentUsageReservations_Run_Class");
-
-                    b.ToTable("AgentUsageReservations", "agents");
+                    b.ToTable("PaidAutonomyPolicies", "agents");
                 });
 
             modelBuilder.Entity("Agents.Domain.Proposals.AgentProposal", b =>
@@ -304,14 +258,90 @@ namespace Agents.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("WorkspaceId", "Kind", "IdempotencyKey");
-
                     b.HasIndex("WorkspaceId", "Kind", "IdempotencyKey")
                         .IsUnique()
                         .HasDatabaseName("IX_AgentRuns_Workspace_Kind_Key_Active")
                         .HasFilter("[Status] IN (N'Queued', N'Running')");
 
                     b.ToTable("AgentRuns", "agents");
+                });
+
+            modelBuilder.Entity("Agents.Domain.Usage.AgentUsageMonth", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Class")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("ConsumedUnits")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PeriodMonth")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PeriodYear")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ReservedUnits")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PeriodYear", "PeriodMonth", "Class")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AgentUsageMonths_Period_Class");
+
+                    b.ToTable("AgentUsageMonths", "agents");
+                });
+
+            modelBuilder.Entity("Agents.Domain.Usage.AgentUsageReservation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Class")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("PeriodMonth")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PeriodYear")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ReservedUnits")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SettledUnits")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RunId", "Class")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AgentUsageReservations_Run_Class");
+
+                    b.ToTable("AgentUsageReservations", "agents");
                 });
 
             modelBuilder.Entity("BuildingBlocks.Domain.Messaging.IntegrationOutboxMessage", b =>

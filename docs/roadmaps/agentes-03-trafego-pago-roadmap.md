@@ -79,7 +79,7 @@ Tudo nesta fase é domínio e API. Nenhuma chamada à Meta, ao Google, ao TikTok
 
 * **1.3.1 (TDD - Red):** `PaidAutonomyPolicyTests`. No modo `RecommendOnly`, qualquer ação de escrita devolve `Paid.ActionNotAllowed`. No modo `PauseAndBudgetDown`, pausar e reduzir orçamento até o piso passam; aumentar orçamento, aumentar lance, ampliar idade/geo/interesse e criar campanha devolvem `Paid.PolicyDenied`. Piso padrão: 50% do orçamento diário aprovado, configurável por workspace, nunca zero.
 * **1.3.2 (TDD - Green):** `PaidAutonomyPolicy` por workspace, default `RecommendOnly`. `PUT /api/v1/agents/paid-policy/{workspaceId}` com permissão `agents.paid.policy.write`. Quem tem só `agents.proposal.decide` não altera a política.
-* **1.3.3 (Docs):** Tabela de ações permitidas por modo. ADR `0060-paid-media-agent-autonomy.md`.
+* **1.3.3 (Docs):** Tabela de ações permitidas por modo. ADR `0067-paid-media-agent-autonomy.md`.
 
 ---
 
@@ -245,7 +245,7 @@ Objetivo: com a flag `agents.paid.auto-apply` ligada e a política do workspace 
 * [ ] Google, TikTok e Microsoft podem ficar em “proposta e monitoramento” com `Paid.MutationUnavailable` na escrita, e a UI não trata isso como sucesso.
 * [ ] Modo automático recusa aumento de verba e nasce desligado.
 * [ ] Kill switch coberto por teste nas quatro redes que tiverem adaptador.
-* [ ] ADR 0060 e a spec de agentes atualizados com o contrato de plano, a política e o subconjunto de cada rede.
+* [ ] ADR 0067 e a spec de agentes atualizados com o contrato de plano, a política e o subconjunto de cada rede.
 
 ## 13. Sequência sugerida para vários agentes de implementação
 

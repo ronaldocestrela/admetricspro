@@ -1,6 +1,9 @@
 using Agents.Application.Dossiers.Commands.UpsertClientDossier;
 using Agents.Application.Dossiers.DTOs;
 using Agents.Application.Dossiers.Queries.GetClientDossier;
+using Agents.Application.Paid.Commands.UpsertPaidAutonomyPolicy;
+using Agents.Application.Paid.DTOs;
+using Agents.Application.Paid.Queries.GetPaidAutonomyPolicy;
 using Agents.Application.Handoffs.DTOs;
 using Agents.Application.Handoffs.Queries.GetAgentHandoffs;
 using Agents.Application.Proposals.Commands.DecideAgentProposal;
@@ -17,6 +20,7 @@ using Agents.Application.Status.DTOs;
 using Agents.Application.Status.Queries.GetAgentsModuleStatus;
 using Agents.Domain;
 using Agents.Domain.Dossiers;
+using Agents.Domain.Paid;
 using Agents.Domain.Runs;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.MultiTenancy;
@@ -124,7 +128,8 @@ public sealed class AgentsController : ControllerBase
                 request.Market?.City,
                 request.Restrictions?.ForbiddenTerms,
                 request.Restrictions?.Competitors,
-                request.Restrictions?.DisallowedClaims),
+                request.Restrictions?.DisallowedClaims,
+                request.DestinationHostAllowlist),
             cancellationToken);
 
         return Map(result);
@@ -153,6 +158,68 @@ public sealed class AgentsController : ControllerBase
         }
 
         var result = await _sender.SendAsync(new GetClientDossierQuery(workspaceId), cancellationToken);
+        return Map(result);
+    }
+
+    /// <summary>
+    /// Grava a política de autonomia paga do workspace.
+    /// </summary>
+    /// <param name="workspaceId">Identificador do workspace cliente.</param>
+    /// <param name="request">Modo e piso. Corpo nulo devolve <c>Paid.PolicyInvalid</c>.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A política gravada, ou falha de contrato ou autorização.</returns>
+    [HttpPut("paid-policy/{workspaceId:guid}")]
+    [EndpointSummary("Grava a política de autonomia paga de um workspace")]
+    [ProducesResponseType(typeof(Result<PaidAutonomyPolicyDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<PaidAutonomyPolicyDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<PaidAutonomyPolicyDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<PaidAutonomyPolicyDto>), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<Result<PaidAutonomyPolicyDto>>> UpsertPaidPolicy(
+        Guid workspaceId,
+        [FromBody] UpsertPaidAutonomyPolicyRequest? request,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<PaidAutonomyPolicyDto>.Failure(AgentsErrors.WorkspaceRequired));
+        }
+
+        if (request is null
+            || string.IsNullOrWhiteSpace(request.Mode)
+            || !Enum.TryParse(request.Mode, ignoreCase: false, out PaidAutonomyMode mode)
+            || !Enum.IsDefined(mode))
+        {
+            return BadRequest(Result<PaidAutonomyPolicyDto>.Failure(PaidErrors.PolicyInvalid));
+        }
+
+        var result = await _sender.SendAsync(
+            new UpsertPaidAutonomyPolicyCommand(workspaceId, mode, request.BudgetFloorPercent),
+            cancellationToken);
+        return Map(result);
+    }
+
+    /// <summary>
+    /// Lê a política de autonomia paga do workspace. Sem linha, devolve o padrão RecommendOnly.
+    /// </summary>
+    /// <param name="workspaceId">Identificador do workspace cliente.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>A política vigente ou o padrão de fábrica.</returns>
+    [HttpGet("paid-policy/{workspaceId:guid}")]
+    [EndpointSummary("Obtém a política de autonomia paga de um workspace")]
+    [ProducesResponseType(typeof(Result<PaidAutonomyPolicyDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<PaidAutonomyPolicyDto>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result<PaidAutonomyPolicyDto>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result<PaidAutonomyPolicyDto>), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<Result<PaidAutonomyPolicyDto>>> GetPaidPolicy(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty)
+        {
+            return BadRequest(Result<PaidAutonomyPolicyDto>.Failure(AgentsErrors.WorkspaceRequired));
+        }
+
+        var result = await _sender.SendAsync(new GetPaidAutonomyPolicyQuery(workspaceId), cancellationToken);
         return Map(result);
     }
 

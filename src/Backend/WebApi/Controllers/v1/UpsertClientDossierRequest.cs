@@ -10,6 +10,7 @@ namespace WebApi.Controllers.v1;
 /// <param name="Channels">Nomes dos canais de <c>AcquisitionChannel</c>. Lista vazia é válida.</param>
 /// <param name="Market">Praça. O país é obrigatório.</param>
 /// <param name="Restrictions">Restrições extras. Ausência vira listas vazias.</param>
+/// <param name="DestinationHostAllowlist">Hosts extras de URL de destino. Ausência vira lista vazia.</param>
 public sealed record UpsertClientDossierRequest(
     string? SiteUrl,
     string? Offer,
@@ -17,7 +18,8 @@ public sealed record UpsertClientDossierRequest(
     decimal MonthlyMediaBudget,
     IReadOnlyList<string>? Channels,
     DossierMarketRequest? Market,
-    DossierRestrictionsRequest? Restrictions);
+    DossierRestrictionsRequest? Restrictions,
+    IReadOnlyList<string>? DestinationHostAllowlist = null);
 
 /// <summary>
 /// Praça enviada no corpo do dossiê.

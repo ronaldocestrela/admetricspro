@@ -10,6 +10,7 @@ namespace Agents.Domain.Dossiers;
 public sealed class ClientDossier : AggregateRoot<Guid>
 {
     private readonly List<AcquisitionChannel> _channels;
+    private readonly List<string> _destinationHostAllowlist;
 
     private ClientDossier(
         Guid id,
@@ -21,6 +22,7 @@ public sealed class ClientDossier : AggregateRoot<Guid>
         IReadOnlyList<AcquisitionChannel> channels,
         DossierMarket market,
         DossierRestrictions restrictions,
+        IReadOnlyList<string> destinationHostAllowlist,
         int version,
         DossierStatus status)
         : base(id)
@@ -33,6 +35,7 @@ public sealed class ClientDossier : AggregateRoot<Guid>
         _channels = [.. channels];
         Market = market;
         Restrictions = restrictions;
+        _destinationHostAllowlist = [.. destinationHostAllowlist];
         Version = version;
         Status = status;
     }
@@ -44,6 +47,7 @@ public sealed class ClientDossier : AggregateRoot<Guid>
         Offer = string.Empty;
         Icp = string.Empty;
         _channels = [];
+        _destinationHostAllowlist = [];
         Market = null!;
         Restrictions = null!;
     }
@@ -89,6 +93,11 @@ public sealed class ClientDossier : AggregateRoot<Guid>
     public DossierRestrictions Restrictions { get; private set; }
 
     /// <summary>
+    /// Obtém a allowlist curta de hosts de URL de destino, além do host do site.
+    /// </summary>
+    public IReadOnlyList<string> DestinationHostAllowlist => _destinationHostAllowlist;
+
+    /// <summary>
     /// Obtém o número da versão. A primeira é 1.
     /// </summary>
     public int Version { get; private set; }
@@ -112,6 +121,7 @@ public sealed class ClientDossier : AggregateRoot<Guid>
     /// <param name="forbiddenTerms">Termos proibidos extras. Nulo vira lista vazia.</param>
     /// <param name="competitors">Concorrentes. Nulo vira lista vazia.</param>
     /// <param name="disallowedClaims">Promessas que não podem ser feitas. Nulo vira lista vazia.</param>
+    /// <param name="destinationHostAllowlist">Hosts extras de URL de destino. Nulo vira lista vazia.</param>
     /// <returns>
     /// A revisão criada, <see cref="AgentsErrors.WorkspaceRequired"/> ou <see cref="AgentsErrors.DossierInvalid"/>.
     /// </returns>
@@ -126,7 +136,8 @@ public sealed class ClientDossier : AggregateRoot<Guid>
         string? city,
         IReadOnlyList<string>? forbiddenTerms,
         IReadOnlyList<string>? competitors,
-        IReadOnlyList<string>? disallowedClaims)
+        IReadOnlyList<string>? disallowedClaims,
+        IReadOnlyList<string>? destinationHostAllowlist = null)
     {
         if (workspaceId == Guid.Empty)
         {
@@ -143,7 +154,8 @@ public sealed class ClientDossier : AggregateRoot<Guid>
             city,
             forbiddenTerms,
             competitors,
-            disallowedClaims);
+            disallowedClaims,
+            destinationHostAllowlist);
         if (content.IsFailure)
         {
             return Result<ClientDossier>.Failure(content.Error);
@@ -166,6 +178,7 @@ public sealed class ClientDossier : AggregateRoot<Guid>
     /// <param name="forbiddenTerms">Termos proibidos extras. Nulo vira lista vazia.</param>
     /// <param name="competitors">Concorrentes. Nulo vira lista vazia.</param>
     /// <param name="disallowedClaims">Promessas que não podem ser feitas. Nulo vira lista vazia.</param>
+    /// <param name="destinationHostAllowlist">Hosts extras de URL de destino. Nulo vira lista vazia.</param>
     /// <returns>A sucessora ou <see cref="AgentsErrors.DossierInvalid"/>.</returns>
     public Result<ClientDossier> Replace(
         string siteUrl,
@@ -177,7 +190,8 @@ public sealed class ClientDossier : AggregateRoot<Guid>
         string? city,
         IReadOnlyList<string>? forbiddenTerms,
         IReadOnlyList<string>? competitors,
-        IReadOnlyList<string>? disallowedClaims)
+        IReadOnlyList<string>? disallowedClaims,
+        IReadOnlyList<string>? destinationHostAllowlist = null)
     {
         var content = Compose(
             siteUrl,
@@ -189,7 +203,8 @@ public sealed class ClientDossier : AggregateRoot<Guid>
             city,
             forbiddenTerms,
             competitors,
-            disallowedClaims);
+            disallowedClaims,
+            destinationHostAllowlist);
         if (content.IsFailure)
         {
             return Result<ClientDossier>.Failure(content.Error);
@@ -245,6 +260,7 @@ public sealed class ClientDossier : AggregateRoot<Guid>
             content.Channels,
             content.Market,
             content.Restrictions,
+            content.DestinationHostAllowlist,
             version,
             status);
 
@@ -258,7 +274,8 @@ public sealed class ClientDossier : AggregateRoot<Guid>
         string? city,
         IReadOnlyList<string>? forbiddenTerms,
         IReadOnlyList<string>? competitors,
-        IReadOnlyList<string>? disallowedClaims)
+        IReadOnlyList<string>? disallowedClaims,
+        IReadOnlyList<string>? destinationHostAllowlist)
     {
         var normalizedUrl = NormalizeSiteUrl(siteUrl);
         if (normalizedUrl.IsFailure)
@@ -301,6 +318,12 @@ public sealed class ClientDossier : AggregateRoot<Guid>
             return Result<DossierContent>.Failure(restrictions.Error);
         }
 
+        var allowlist = NormalizeAllowlist(destinationHostAllowlist);
+        if (allowlist.IsFailure)
+        {
+            return Result<DossierContent>.Failure(allowlist.Error);
+        }
+
         return Result<DossierContent>.Success(new DossierContent(
             normalizedUrl.Value,
             normalizedOffer.Value,
@@ -308,7 +331,46 @@ public sealed class ClientDossier : AggregateRoot<Guid>
             monthlyMediaBudget,
             normalizedChannels.Value,
             market.Value,
-            restrictions.Value));
+            restrictions.Value,
+            allowlist.Value));
+    }
+
+    private static Result<IReadOnlyList<string>> NormalizeAllowlist(IReadOnlyList<string>? hosts)
+    {
+        if (hosts is null)
+        {
+            return Result<IReadOnlyList<string>>.Success([]);
+        }
+
+        if (hosts.Count > DossierLimits.MaxDestinationHostAllowlistItems)
+        {
+            return Result<IReadOnlyList<string>>.Failure(AgentsErrors.DossierInvalid);
+        }
+
+        var normalized = new List<string>(hosts.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var host in hosts)
+        {
+            if (string.IsNullOrWhiteSpace(host))
+            {
+                return Result<IReadOnlyList<string>>.Failure(AgentsErrors.DossierInvalid);
+            }
+
+            var trimmed = host.Trim().TrimEnd('.').ToLowerInvariant();
+            if (trimmed.Length == 0
+                || trimmed.Length > DossierLimits.MaxDestinationHostLength
+                || trimmed.Contains('/', StringComparison.Ordinal)
+                || trimmed.Contains(':', StringComparison.Ordinal)
+                || Uri.CheckHostName(trimmed) == UriHostNameType.Unknown
+                || !seen.Add(trimmed))
+            {
+                return Result<IReadOnlyList<string>>.Failure(AgentsErrors.DossierInvalid);
+            }
+
+            normalized.Add(trimmed);
+        }
+
+        return Result<IReadOnlyList<string>>.Success(normalized);
     }
 
     private static Result<string> NormalizeSiteUrl(string? siteUrl)
@@ -375,5 +437,6 @@ public sealed class ClientDossier : AggregateRoot<Guid>
         decimal MonthlyMediaBudget,
         IReadOnlyList<AcquisitionChannel> Channels,
         DossierMarket Market,
-        DossierRestrictions Restrictions);
+        DossierRestrictions Restrictions,
+        IReadOnlyList<string> DestinationHostAllowlist);
 }

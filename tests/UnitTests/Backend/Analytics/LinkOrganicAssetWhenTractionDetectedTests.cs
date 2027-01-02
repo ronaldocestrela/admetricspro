@@ -124,6 +124,9 @@ public sealed class LinkOrganicAssetWhenTractionDetectedTests
             return Task.FromResult(Result<Guid>.Success(asset.Id));
         }
 
+        public Task<CreativeHubAsset?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_store.Values.FirstOrDefault(asset => asset.Id == id));
+
         public Task<Result<IReadOnlyList<CreativeHubAsset>>> ListOrganicByWorkspaceAsync(
             Guid workspaceId,
             CancellationToken cancellationToken = default)

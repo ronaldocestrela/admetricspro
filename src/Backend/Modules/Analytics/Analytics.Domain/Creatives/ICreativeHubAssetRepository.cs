@@ -18,6 +18,14 @@ public interface ICreativeHubAssetRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Obtém um ativo do Creative Hub pelo identificador.
+    /// </summary>
+    /// <param name="id">Identificador do ativo.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>O ativo ou nulo.</returns>
+    Task<CreativeHubAsset?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Lista ativos com origem orgânica (post social) no workspace.
     /// </summary>
     /// <param name="workspaceId">Workspace proprietário.</param>

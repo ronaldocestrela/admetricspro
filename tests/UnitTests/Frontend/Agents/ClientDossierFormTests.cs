@@ -166,5 +166,6 @@ public sealed class ClientDossierFormTests : BunitTestBase
             5000m,
             [AcquisitionChannel.OrganicInstagram, AcquisitionChannel.MetaAds],
             new DossierMarketDto("Brasil", "São Paulo"),
-            new DossierRestrictionsDto(["garantido"], ["Concorrente A"], ["resultado em 7 dias"]));
+            new DossierRestrictionsDto(["garantido"], ["Concorrente A"], ["resultado em 7 dias"]),
+            []);
 }

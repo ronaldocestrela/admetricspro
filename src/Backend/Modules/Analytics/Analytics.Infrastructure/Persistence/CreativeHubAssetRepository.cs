@@ -73,6 +73,21 @@ public sealed class CreativeHubAssetRepository : ICreativeHubAssetRepository
     }
 
     /// <inheritdoc />
+    public async Task<CreativeHubAsset?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var contextResult = await _contextAccessor.GetDbContextAsync(cancellationToken);
+        if (contextResult.IsFailure)
+        {
+            return null;
+        }
+
+        return await contextResult.Value.CreativeHubAssets
+            .AsNoTracking()
+            .FirstOrDefaultAsync(asset => asset.Id == id, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<Result<IReadOnlyList<CreativeHubAsset>>> ListOrganicByWorkspaceAsync(
         Guid workspaceId,
         CancellationToken cancellationToken = default)

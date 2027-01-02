@@ -53,6 +53,85 @@ public sealed class ClientDossierTests
         result.Value.Restrictions.ForbiddenTerms.Should().Equal("Garantido");
         result.Value.Restrictions.Competitors.Should().Equal("Concorrente A");
         result.Value.Restrictions.DisallowedClaims.Should().Equal("Resultado em 7 dias");
+        result.Value.DestinationHostAllowlist.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Allowlist curta apara, baixa a caixa e aceita hosts distintos do site.
+    /// </summary>
+    [Fact]
+    public void Create_ComAllowlistDeHosts_DeveNormalizar()
+    {
+        var result = ClientDossier.Create(
+            WorkspaceId,
+            SiteUrl,
+            Offer,
+            Icp,
+            MonthlyMediaBudget,
+            [AcquisitionChannel.MetaAds],
+            Country,
+            City,
+            [],
+            [],
+            [],
+            ["  LP.Cliente.Example  ", "captura.cliente.example"]);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.DestinationHostAllowlist.Should().Equal("lp.cliente.example", "captura.cliente.example");
+    }
+
+    /// <summary>
+    /// Allowlist acima do teto, com URL ou com duplicata falha o contrato.
+    /// </summary>
+    [Theory]
+    [InlineData("https://lp.cliente.example")]
+    [InlineData("lp.cliente.example/path")]
+    public void Create_QuandoAllowlistInvalida_DeveRetornarDossierInvalid(string host)
+    {
+        var result = ClientDossier.Create(
+            WorkspaceId,
+            SiteUrl,
+            Offer,
+            Icp,
+            MonthlyMediaBudget,
+            [AcquisitionChannel.MetaAds],
+            Country,
+            City,
+            [],
+            [],
+            [],
+            [host]);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.DossierInvalid.Code);
+    }
+
+    /// <summary>
+    /// Mais hosts do que o teto nomeado falha o contrato.
+    /// </summary>
+    [Fact]
+    public void Create_QuandoAllowlistAcimaDoTeto_DeveRetornarDossierInvalid()
+    {
+        var hosts = Enumerable.Range(1, DossierLimits.MaxDestinationHostAllowlistItems + 1)
+            .Select(index => $"h{index}.cliente.example")
+            .ToArray();
+
+        var result = ClientDossier.Create(
+            WorkspaceId,
+            SiteUrl,
+            Offer,
+            Icp,
+            MonthlyMediaBudget,
+            [AcquisitionChannel.MetaAds],
+            Country,
+            City,
+            [],
+            [],
+            [],
+            hosts);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.DossierInvalid.Code);
     }
 
     /// <summary>

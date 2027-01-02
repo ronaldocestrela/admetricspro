@@ -48,6 +48,15 @@ Códigos estáveis da plataforma. O agregado e os handlers do dossiê emitem `Ag
 | `Strategy.ForbiddenClaim` | Texto da estratégia contém termo proibido do dossiê ou do Brand Voice. |
 | `Strategy.ProviderUnavailable` | Chave `SiteAi` vazia ou resposta inutilizável. Sem chave o adaptador não chama a rede. |
 | `Strategy.ProviderTransient` | 429, timeout ou 5xx. Implementa `ITransientIntegrationFailure`; a corrida permanece `Running`. |
+| `Paid.PlanInvalid` | JSON fora de `agents.paid-plan.v1`, nome vazio, moeda diferente da injetada, público fora da praça, URL que não é `https` ou host fora do site e da allowlist, criativo inexistente. |
+| `Paid.StrategyRequired` | `strategyProposalId` vazio, ou aprovação de kind pago sem estratégia vigente / com id diferente da vigente. |
+| `Paid.BudgetAboveCap` | Soma dos `ReadyToLaunch` vezes os dias do mês acima do teto mais restrito (dossiê e, se o host informar, workspace). |
+| `Paid.AccountNotConnected` | Item `ReadyToLaunch` com conta da rede desconectada. |
+| `Paid.ActionNotAllowed` | Escrita pedida no modo `RecommendOnly`. |
+| `Paid.PlanNotApproved` | Escrita na rede pedida sem verba aprovada. Reservado às fases de lançamento. |
+| `Paid.MutationUnavailable` | A rede ainda não tem adaptador de escrita. A proposta permanece. Reservado às fases de lançamento. |
+| `Paid.PolicyDenied` | Ação fora do subconjunto de `PauseAndBudgetDown` (aumento de verba, lance, público ou campanha nova). |
+| `Paid.PolicyInvalid` | Modo ou piso da política fora do contrato. Piso zero ou negativo falha. |
 
 ## 3. Erros operacionais do migrador
 
@@ -275,13 +284,14 @@ Exemplo do corpo do dossiê vigente. O `PUT` envia este objeto sem `id`, `versio
     "forbiddenTerms": ["garantido"],
     "competitors": ["Concorrente A"],
     "disallowedClaims": ["resultado em 7 dias"]
-  }
+  },
+  "destinationHostAllowlist": []
 }
 ```
 
 ## 6. Persistência
 
-Banco do tenant, schema `agents`, histórico exclusivo `agents.__EFMigrationsHistory`. As migrações são `Initial_AgentsSchema`, `AddClientDossiers`, `MapSharedIntegrationOutbox`, `AddActiveAgentRunUniqueIndex`, `AddCurrentApprovedProposalUniqueIndex`, `AddAgentHandoffs` e `AddAgentUsageLedger`. `MapSharedIntegrationOutbox` só atualiza o modelo: o `Up` não cria tabela. `AddActiveAgentRunUniqueIndex` cria o índice único filtrado da corrida ativa. `AddCurrentApprovedProposalUniqueIndex` repara `Approved` duplicadas e cria o índice único filtrado da proposta vigente. `AddAgentHandoffs` cria `agents.AgentHandoffs` e o índice único filtrado do handoff vigente. `AddAgentUsageLedger` cria `agents.AgentUsageMonths` e `agents.AgentUsageReservations`. O contexto mapeia `messaging.IntegrationOutboxMessages` com `ExcludeFromMigrations` e grava essa linha no mesmo `SaveChanges` da corrida. A tabela nasce na migração operacional do tenant, não no histórico `agents`. O contexto não mapeia `Workspace`, o cofre OAuth nem o branding, e não abre `TenantOperationalDbContext`. Nenhuma coluna guarda token, segredo, senha, chave de API, connection string, prompt ou credencial. `PayloadJson` da proposta é JSON opaco. O `PayloadJson` da outbox é o envelope, sem segredo. As listas do dossiê ficam em JSON de texto, não em `varbinary`.
+Banco do tenant, schema `agents`, histórico exclusivo `agents.__EFMigrationsHistory`. As migrações são `Initial_AgentsSchema`, `AddClientDossiers`, `MapSharedIntegrationOutbox`, `AddActiveAgentRunUniqueIndex`, `AddCurrentApprovedProposalUniqueIndex`, `AddAgentHandoffs`, `AddAgentUsageLedger` e `AddPaidPlanDossierAllowlistAndAutonomyPolicy`. `MapSharedIntegrationOutbox` só atualiza o modelo: o `Up` não cria tabela. `AddActiveAgentRunUniqueIndex` cria o índice único filtrado da corrida ativa. `AddCurrentApprovedProposalUniqueIndex` repara `Approved` duplicadas e cria o índice único filtrado da proposta vigente. `AddAgentHandoffs` cria `agents.AgentHandoffs` e o índice único filtrado do handoff vigente. `AddAgentUsageLedger` cria `agents.AgentUsageMonths` e `agents.AgentUsageReservations`. O contexto mapeia `messaging.IntegrationOutboxMessages` com `ExcludeFromMigrations` e grava essa linha no mesmo `SaveChanges` da corrida. A tabela nasce na migração operacional do tenant, não no histórico `agents`. O contexto não mapeia `Workspace`, o cofre OAuth nem o branding, e não abre `TenantOperationalDbContext`. Nenhuma coluna guarda token, segredo, senha, chave de API, connection string, prompt ou credencial. `PayloadJson` da proposta é JSON opaco. O `PayloadJson` da outbox é o envelope, sem segredo. As listas do dossiê ficam em JSON de texto, não em `varbinary`.
 
 O host chama `IAgentsSchemaMigrator` depois das migrações operacional, social e analytics: no provisionamento de um tenant novo e, no startup, para tenants `Active` e `Trial` quando `DatabaseMigrations:ApplyMasterMigrationsOnStartup` está ligado e o papel do processo é `Api` ou `All`. Fora do ambiente `Testing`.
 
@@ -346,8 +356,20 @@ Uma linha por revisão. A vigente é a de `Status = Current`. O índice único f
 | `ForbiddenTermsJson` | `nvarchar(max)` | Lista JSON. Vazia é `[]`. |
 | `CompetitorsJson` | `nvarchar(max)` | Lista JSON. Vazia é `[]`. |
 | `DisallowedClaimsJson` | `nvarchar(max)` | Lista JSON. Vazia é `[]`. |
+| `DestinationHostAllowlistJson` | `nvarchar(max)` | Hosts extras da URL de destino do plano pago. Ausência no PUT vira `[]`. Teto de 5 hosts. |
 | `Version` | `int` | A primeira é 1. |
 | `Status` | `nvarchar(32)` | Nome do enum `DossierStatus`: `Current` ou `Superseded`. |
+
+### `agents.PaidAutonomyPolicies`
+
+Uma linha por workspace. Sem linha, a leitura devolve `RecommendOnly` e piso 50. Índice único `IX_PaidAutonomyPolicies_Workspace`.
+
+| Coluna | Tipo | Notas |
+| :--- | :--- | :--- |
+| `Id` | `uniqueidentifier` | Chave primária. |
+| `WorkspaceId` | `uniqueidentifier` | Único. |
+| `Mode` | `nvarchar(32)` | `RecommendOnly` ou `PauseAndBudgetDown`. |
+| `BudgetFloorPercent` | `decimal(5,2)` | Maior que zero e até 100. Padrão 50. |
 
 ### `agents.AgentHandoffs`
 
@@ -497,7 +519,8 @@ Cada `PUT` bem-sucedido grava uma revisão nova. A anterior fica `Superseded` e 
     "forbiddenTerms": ["garantido"],
     "competitors": ["Concorrente A"],
     "disallowedClaims": ["resultado em 7 dias"]
-  }
+  },
+  "destinationHostAllowlist": ["lp.cliente.example"]
 }
 ```
 
@@ -526,7 +549,8 @@ Cada `PUT` bem-sucedido grava uma revisão nova. A anterior fica `Superseded` e 
       "forbiddenTerms": ["garantido"],
       "competitors": ["Concorrente A"],
       "disallowedClaims": ["resultado em 7 dias"]
-    }
+    },
+    "destinationHostAllowlist": ["lp.cliente.example"]
   }
 }
 ```
@@ -543,7 +567,7 @@ O corpo de sucesso é o mesmo `Result<ClientDossierDto>` do `PUT`.
 | `Auth.Unauthorized` | 401 | JWT ausente ou inválido |
 | `Auth.Forbidden` | 403 | `PUT` sem `AgentsDossierWrite`, `GET` sem `AgentsRead`, ou fora da carteira |
 | `Agents.WorkspaceRequired` | 400 | `workspaceId` vazio |
-| `Agents.DossierInvalid` | 400 | URL, oferta, ICP, orçamento, canal, praça ou restrição fora do contrato |
+| `Agents.DossierInvalid` | 400 | URL, oferta, ICP, orçamento, canal, praça, restrição ou allowlist de hosts fora do contrato |
 | `Agents.DossierNotFound` | 404 | `GET` sem revisão vigente |
 
 ## 9. UI — dossiê do cliente (Subfase 2.3)
@@ -1297,3 +1321,97 @@ Frequência: mês civil UTC. No máximo uma corrida `Succeeded` de `Seo` e uma d
 O worker `SiteAuditScheduleWorker` (host) percorre tenants `Active` e `Trial`, restaura o tenant e envia `ScheduleMonthlySiteAuditsCommand` sem permissão de usuário. O comando lista dossiês `Current` e reusa `IAgentRunEnqueueService` (flags, cota e outbox `agents.run.requested.v1`). Sem dossiê, flag desligada ou cota estourada: pula o kind e o ciclo segue. O tick não crawleia e não chama `BuildSeoReportCommand` nem `BuildGeoReportCommand`.
 
 O que **não** é automático: estrategista, publicação, campanha e escrita no site. A tela **Atualizar estratégia** exige `POST` explícito. Kill switch `killswitch.agents.dispatch` continua no dispatcher/execute; a agenda pode gravar outbox. `AddAgentsModule` continua sem hosted service. Decisão: [ADR 0064](../adr/0064-monthly-site-audit-schedule.md).
+
+## 23. Plano pago, verba e política (roadmap 03, fase 1)
+
+Tudo nesta fase é domínio e API. Nenhuma chamada à Meta, ao Google, ao TikTok ou à Microsoft. O plano vive no `PayloadJson` da `AgentProposal`, schema `agents.paid-plan.v1`. Não há tabela de plano. A verba aprovada é a proposta paga `Approved`. `GetCurrentApprovedProposalQuery` com o kind pago continua sendo a leitura. Decisão: [ADR 0067](../adr/0067-paid-media-agent-autonomy.md).
+
+### O plano não está no ar
+
+Aprovar o plano **não** cria campanha, **não** chama a rede e **não** marca item `Live`. Os estados desta fase são `Draft`, `ReadyToLaunch` e `RecommendationOnly`. `Submitted`, `Live` e `Failed` entram na fase 2. Item `RecommendationOnly` permanece no JSON e não entra na verba.
+
+### Aprovar estratégia e aprovar verba
+
+Aprovar `Strategist` valida `agents.strategy.v1`, aposenta a estratégia anterior e abre handoffs. Aprovar `PaidMeta`, `PaidGoogle`, `PaidTikTok` ou `PaidBing` valida `PaidMediaPlan` contra o dossiê vigente, a estratégia vigente (`strategyProposalId` igual ao id da vigente), a moeda injetada (conta conectada; fallback `BRL`), o teto e os criativos. Falha não commita. JSON `agents.fake.v1` não vira verba. No sucesso o handler carimba `approvedBudget` (`amount`, `currency`, `days`, `readyItemIds`) e aposenta a proposta paga anterior do mesmo kind, o que cancela a verba anterior. Recusar não grava verba. Sem estratégia vigente: `Paid.StrategyRequired`.
+
+As rotas continuam `POST /api/v1/agents/proposals/{id}:approve|reject` e `GET /api/v1/agents/proposals/current?agentKind=PaidMeta`. Não há rota nova de verba.
+
+### JSON do plano
+
+```json
+{
+  "schema": "agents.paid-plan.v1",
+  "strategyProposalId": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+  "network": "MetaAds",
+  "objective": "Leads",
+  "currency": "BRL",
+  "connected": true,
+  "campaigns": [
+    {
+      "id": "11111111-aaaa-bbbb-cccc-ddddeeee0001",
+      "name": "Leads São Paulo",
+      "status": "ReadyToLaunch",
+      "dailyBudget": 50,
+      "adSets": [
+        {
+          "id": "22222222-aaaa-bbbb-cccc-ddddeeee0001",
+          "name": "Conjunto leads",
+          "ageMin": 25,
+          "ageMax": 54,
+          "country": "Brasil",
+          "city": "São Paulo",
+          "radiusKm": null,
+          "interests": ["marketing digital"],
+          "ads": [
+            {
+              "id": "33333333-aaaa-bbbb-cccc-ddddeeee0001",
+              "name": "Anúncio leads",
+              "destinationUrl": "https://cliente.example/oferta",
+              "creative": { "kind": "OrganicPost", "id": "44444444-aaaa-bbbb-cccc-ddddeeee0001" }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "approvedBudget": {
+    "amount": 1550,
+    "currency": "BRL",
+    "days": 31,
+    "readyItemIds": ["11111111-aaaa-bbbb-cccc-ddddeeee0001"]
+  }
+}
+```
+
+`approvedBudget` só existe depois da aprovação. O bloco é carimbado pelo servidor.
+
+### Política de autonomia
+
+`PaidAutonomyPolicy` é por workspace. Sem linha, o padrão é `RecommendOnly` e piso 50% do orçamento diário aprovado. O piso é configurável, nunca zero.
+
+| Ação | `RecommendOnly` | `PauseAndBudgetDown` |
+| :--- | :--- | :--- |
+| Qualquer escrita | `Paid.ActionNotAllowed` | — |
+| Pausar | recusa | passa |
+| Reduzir orçamento até o piso | recusa | passa |
+| Reduzir abaixo do piso | recusa | `Paid.PolicyDenied` |
+| Aumentar orçamento | recusa | `Paid.PolicyDenied` |
+| Aumentar lance | recusa | `Paid.PolicyDenied` |
+| Ampliar idade, praça ou interesse | recusa | `Paid.PolicyDenied` |
+| Criar campanha | recusa | `Paid.PolicyDenied` |
+
+### `PUT /api/v1/agents/paid-policy/{workspaceId}`
+
+- **Autorização:** `TenantPermission.AgentsPaidPolicyWrite` (`agents.paid.policy.write`). Owner, Admin e SquadLeader escrevem. MediaManager, que tem `agents.proposal.decide`, **não** altera a política.
+- **Corpo:** `{ "mode": "PauseAndBudgetDown", "budgetFloorPercent": 40 }`. `budgetFloorPercent` nulo usa 50.
+
+### `GET /api/v1/agents/paid-policy/{workspaceId}`
+
+- **Autorização:** `agents.read`. Sem linha, devolve o padrão.
+
+| Código | HTTP | Quando |
+| :--- | :---: | :--- |
+| `Auth.Unauthorized` | 401 | JWT ausente ou inválido |
+| `Auth.Forbidden` | 403 | PUT sem `AgentsPaidPolicyWrite`, GET sem `AgentsRead`, ou fora da carteira |
+| `Agents.WorkspaceRequired` | 400 | `workspaceId` vazio |
+| `Paid.PolicyInvalid` | 400 | modo ou piso fora do contrato |

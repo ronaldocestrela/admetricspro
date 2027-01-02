@@ -1,5 +1,6 @@
 using System.Reflection;
 using Agents.Application.Abstractions;
+using Agents.Application.Paid;
 using Agents.Application.Proposals;
 using Agents.Application.Runs;
 using Agents.Application.Strategy;
@@ -44,7 +45,10 @@ public static class AgentsModuleServiceExtensions
         services.AddScoped<IClientDossierRepository, ClientDossierRepository>();
         services.AddScoped<IAgentHandoffRepository, AgentHandoffRepository>();
         services.AddScoped<IAgentUsageLedgerRepository, AgentUsageLedgerRepository>();
+        services.AddScoped<IPaidAutonomyPolicyRepository, PaidAutonomyPolicyRepository>();
         services.AddScoped<IAgentsUnitOfWork, AgentsUnitOfWork>();
+        services.TryAddScoped<IPaidCreativeResolver, UnresolvedPaidCreativeResolver>();
+        services.TryAddScoped<IPaidPlanWorkspaceContext, DisconnectedPaidPlanWorkspaceContext>();
         services.AddScoped<IAgentRunEnqueueCommitter, AgentRunEnqueueCommitter>();
         services.AddScoped<IAgentRunEnqueueService, AgentRunEnqueueService>();
         services.AddScoped<IAgentRunExecutor, FakeAgentRunExecutor>();

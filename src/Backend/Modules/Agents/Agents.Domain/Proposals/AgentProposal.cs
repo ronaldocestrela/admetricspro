@@ -176,6 +176,22 @@ public sealed class AgentProposal : AggregateRoot<Guid>
     }
 
     /// <summary>
+    /// Substitui o JSON da proposta ainda pendente. Usado para carimbar a verba na aprovação paga.
+    /// </summary>
+    /// <param name="payloadJson">JSON já validado pelo gate.</param>
+    /// <returns>Sucesso ou <see cref="AgentsErrors.ProposalSuperseded"/>.</returns>
+    public Result ReplacePayload(string payloadJson)
+    {
+        if (Status != ProposalStatus.PendingApproval)
+        {
+            return Result.Failure(AgentsErrors.ProposalSuperseded);
+        }
+
+        PayloadJson = payloadJson ?? string.Empty;
+        return Result.Success();
+    }
+
+    /// <summary>
     /// Aprova a proposta pendente e grava a decisão. O comentário é opcional e, se vier, é aparado.
     /// </summary>
     /// <param name="decidedByUserId">Usuário que aprovou.</param>

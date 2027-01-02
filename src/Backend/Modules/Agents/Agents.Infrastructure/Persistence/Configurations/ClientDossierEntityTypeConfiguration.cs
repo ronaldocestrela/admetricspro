@@ -52,6 +52,16 @@ public sealed class ClientDossierEntityTypeConfiguration : IEntityTypeConfigurat
             .IsRequired();
         builder.Ignore(dossier => dossier.Channels);
 
+        builder.Property<List<string>>("_destinationHostAllowlist")
+            .HasField("_destinationHostAllowlist")
+            .UsePropertyAccessMode(PropertyAccessMode.Field)
+            .HasColumnName("DestinationHostAllowlistJson")
+            .HasConversion(
+                hosts => JsonSerializer.Serialize(hosts, JsonOptions),
+                json => JsonSerializer.Deserialize<List<string>>(json, JsonOptions) ?? new List<string>())
+            .IsRequired();
+        builder.Ignore(dossier => dossier.DestinationHostAllowlist);
+
         builder.OwnsOne(dossier => dossier.Market, market =>
         {
             market.Property(item => item.Country)

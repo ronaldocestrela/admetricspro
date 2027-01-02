@@ -76,6 +76,7 @@ Este repositório registra todas as decisões arquiteturais fundamentais adotada
 | [0064](0064-monthly-site-audit-schedule.md) | Agenda mensal de auditoria SEO e GEO | Aceito | 2026-12-29 |
 | [0065](0065-idea-pack-approval-and-materialization.md) | Aprovação e materialização do pacote de ideias | Aceito | 2026-12-30 |
 | [0066](0066-organic-carousel-and-story-image-generation.md) | Geração de imagem de carrossel e Story estático | Aceito | 2026-12-31 |
+| [0067](0067-paid-media-agent-autonomy.md) | Autonomia do agente de mídia paga | Aceito | 2027-01-02 |
 
 ---
 

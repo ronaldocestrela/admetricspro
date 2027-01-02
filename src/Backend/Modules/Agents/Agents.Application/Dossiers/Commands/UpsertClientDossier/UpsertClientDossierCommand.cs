@@ -20,6 +20,7 @@ namespace Agents.Application.Dossiers.Commands.UpsertClientDossier;
 /// <param name="ForbiddenTerms">Termos proibidos extras. Nulo vira lista vazia.</param>
 /// <param name="Competitors">Concorrentes. Nulo vira lista vazia.</param>
 /// <param name="DisallowedClaims">Promessas que não podem ser feitas. Nulo vira lista vazia.</param>
+/// <param name="DestinationHostAllowlist">Hosts extras de URL de destino. Nulo vira lista vazia.</param>
 [RequireTenantPermission(TenantPermission.AgentsDossierWrite, WorkspaceIdProperty = nameof(WorkspaceId))]
 public sealed record UpsertClientDossierCommand(
     Guid WorkspaceId,
@@ -32,4 +33,5 @@ public sealed record UpsertClientDossierCommand(
     string? City,
     IReadOnlyList<string>? ForbiddenTerms,
     IReadOnlyList<string>? Competitors,
-    IReadOnlyList<string>? DisallowedClaims) : ICommand<ClientDossierDto>;
+    IReadOnlyList<string>? DisallowedClaims,
+    IReadOnlyList<string>? DestinationHostAllowlist = null) : ICommand<ClientDossierDto>;

@@ -1,9 +1,11 @@
 using Agents.Application.Abstractions;
+using Agents.Application.Paid;
 using Agents.Application.Proposals.Commands.DecideAgentProposal;
 using Agents.Application.Proposals.DTOs;
 using Agents.Domain;
 using Agents.Domain.Dossiers;
 using Agents.Domain.Handoffs;
+using Agents.Domain.Paid;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
 using BuildingBlocks.Application.Security;
@@ -452,7 +454,33 @@ public sealed class DecideAgentProposalCommandTests
     }
 
     private DecideAgentProposalCommandHandler CreateHandler() =>
-        new(_proposals, _dossiers, _handoffs, _unitOfWork, _currentUser);
+        new(
+            _proposals,
+            _dossiers,
+            _handoffs,
+            _unitOfWork,
+            _currentUser,
+            new NoOpPaidCreativeResolver(),
+            new FixedPaidPlanWorkspaceContext(),
+            TimeProvider.System);
+
+    private sealed class NoOpPaidCreativeResolver : IPaidCreativeResolver
+    {
+        public Task<Result> ResolveAsync(
+            Guid workspaceId,
+            PaidCreativeReference creative,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Success());
+    }
+
+    private sealed class FixedPaidPlanWorkspaceContext : IPaidPlanWorkspaceContext
+    {
+        public Task<PaidPlanWorkspaceSlice> GetAsync(
+            Guid workspaceId,
+            AcquisitionChannel network,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new PaidPlanWorkspaceSlice(true, "BRL", null));
+    }
 
     private async Task SeedDossierAsync(params AcquisitionChannel[] channels)
     {

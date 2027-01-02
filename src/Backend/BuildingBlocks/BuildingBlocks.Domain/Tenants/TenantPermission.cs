@@ -104,5 +104,10 @@ public enum TenantPermission
     /// <summary>
     /// Decidir um pacote de ideias quando o contrato do workspace dispensa o portal (alias: social.approval.decide).
     /// </summary>
-    SocialApprovalDecide = 20
+    SocialApprovalDecide = 20,
+
+    /// <summary>
+    /// Gravar a política de autonomia de mídia paga do workspace (alias: agents.paid.policy.write).
+    /// </summary>
+    AgentsPaidPolicyWrite = 21
 }

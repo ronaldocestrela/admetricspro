@@ -34,4 +34,14 @@ public static class DossierLimits
     /// Tamanho máximo de cada item de restrição, já aparado.
     /// </summary>
     public const int MaxRestrictionItemLength = 120;
+
+    /// <summary>
+    /// Quantidade máxima de hosts na allowlist de URL de destino.
+    /// </summary>
+    public const int MaxDestinationHostAllowlistItems = 5;
+
+    /// <summary>
+    /// Tamanho máximo de um host da allowlist, já aparado.
+    /// </summary>
+    public const int MaxDestinationHostLength = 253;
 }

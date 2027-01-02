@@ -52,7 +52,8 @@ public sealed class UpsertClientDossierCommandHandler : ICommandHandler<UpsertCl
                 request.City,
                 request.ForbiddenTerms,
                 request.Competitors,
-                request.DisallowedClaims);
+                request.DisallowedClaims,
+                request.DestinationHostAllowlist);
             if (created.IsFailure)
             {
                 return Result<ClientDossierDto>.Failure(created.Error);
@@ -73,7 +74,8 @@ public sealed class UpsertClientDossierCommandHandler : ICommandHandler<UpsertCl
             request.City,
             request.ForbiddenTerms,
             request.Competitors,
-            request.DisallowedClaims);
+            request.DisallowedClaims,
+            request.DestinationHostAllowlist);
         if (replaced.IsFailure)
         {
             return Result<ClientDossierDto>.Failure(replaced.Error);

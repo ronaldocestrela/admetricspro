@@ -339,7 +339,8 @@ public sealed class AgentStudioPageTests : BunitTestBase
             5000m,
             [AcquisitionChannel.MetaAds],
             new DossierMarketDto("Brasil", "São Paulo"),
-            new DossierRestrictionsDto([], [], []));
+            new DossierRestrictionsDto([], [], []),
+            []);
 
     private static AgentRunDto SampleRun(Guid workspaceId, AgentRunStatus status, string? failureCode) =>
         new(

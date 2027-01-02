@@ -501,7 +501,8 @@ public sealed class GeoReportPageTests : BunitTestBase
             5000m,
             [AcquisitionChannel.MetaAds],
             new DossierMarketDto("Brasil", "São Paulo"),
-            new DossierRestrictionsDto([], [], []));
+            new DossierRestrictionsDto([], [], []),
+            []);
 
     private static AgentRunDto SampleRun(Guid workspaceId, Guid runId, AgentRunStatus status, string? failureCode) =>
         new(

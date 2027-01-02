@@ -850,4 +850,79 @@ public sealed class TenantPermissionEvaluatorTests
         result.IsSuccess.Should().BeTrue();
         result.Value.AllPermissions.Should().Contain("AgentsProposalDecide");
     }
+
+    /// <summary>
+    /// Valida que a permissão AgentsPaidPolicyWrite (alias agents.paid.policy.write) está no catálogo, com valor estável.
+    /// </summary>
+    [Fact]
+    public void AgentsPaidPolicyWrite_DeveExistirNoEnumTenantPermission()
+    {
+        Enum.IsDefined(typeof(TenantPermission), TenantPermission.AgentsPaidPolicyWrite).Should().BeTrue();
+        ((int)TenantPermission.AgentsPaidPolicyWrite).Should().Be(21);
+    }
+
+    /// <summary>
+    /// Owner, Admin e SquadLeader escrevem a política paga.
+    /// </summary>
+    [Theory]
+    [InlineData(TenantRole.Owner)]
+    [InlineData(TenantRole.Admin)]
+    [InlineData(TenantRole.SquadLeader)]
+    public void GetPermissionsForRole_DeveIncluirAgentsPaidPolicyWrite(TenantRole role)
+    {
+        var permissions = _evaluator.GetPermissionsForRole(role);
+        permissions.Should().Contain(TenantPermission.AgentsPaidPolicyWrite);
+    }
+
+    /// <summary>
+    /// MediaManager decide proposta e não altera a política. Analyst e Guest só leem.
+    /// </summary>
+    [Theory]
+    [InlineData(TenantRole.MediaManager)]
+    [InlineData(TenantRole.Analyst)]
+    [InlineData(TenantRole.Guest)]
+    public void GetPermissionsForRole_NaoDeveIncluirAgentsPaidPolicyWrite(TenantRole role)
+    {
+        var permissions = _evaluator.GetPermissionsForRole(role);
+        permissions.Should().NotContain(TenantPermission.AgentsPaidPolicyWrite);
+    }
+
+    /// <summary>
+    /// MediaManager com agents.proposal.decide continua sem agents.paid.policy.write.
+    /// </summary>
+    [Fact]
+    public async Task HasPermission_AgentsPaidPolicyWrite_QuandoMediaManager_DeveNegar()
+    {
+        var userId = Guid.NewGuid();
+        var workspaceId = Guid.NewGuid();
+        var user = TenantUser.Create(userId, "Gestor", "m@test.com", null, "hash", TenantRole.MediaManager).Value;
+        _userRepository.GetByIdAsync(userId, Arg.Any<CancellationToken>()).Returns(user);
+        _portfolioService.HasAccessToWorkspaceAsync(userId, workspaceId, Arg.Any<CancellationToken>())
+            .Returns(Result<bool>.Success(true));
+
+        var decide = await _evaluator.HasPermissionAsync(
+            userId,
+            TenantPermission.AgentsProposalDecide,
+            new PermissionContext(WorkspaceId: workspaceId));
+        var policy = await _evaluator.HasPermissionAsync(
+            userId,
+            TenantPermission.AgentsPaidPolicyWrite,
+            new PermissionContext(WorkspaceId: workspaceId));
+
+        decide.Value.Should().BeTrue();
+        policy.Value.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A matriz RBAC exposta pela API inclui AgentsPaidPolicyWrite em allPermissions.
+    /// </summary>
+    [Fact]
+    public async Task GetTenantRbacMatrix_DeveIncluirAgentsPaidPolicyWriteEmAllPermissions()
+    {
+        var handler = new GetTenantRbacMatrixQueryHandler(_evaluator);
+        var result = await handler.Handle(new GetTenantRbacMatrixQuery(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AllPermissions.Should().Contain("AgentsPaidPolicyWrite");
+    }
 }

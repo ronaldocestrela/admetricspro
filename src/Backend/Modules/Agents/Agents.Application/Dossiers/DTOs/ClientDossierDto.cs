@@ -18,6 +18,7 @@ namespace Agents.Application.Dossiers.DTOs;
 /// <param name="Channels">Canais autorizados, na ordem informada.</param>
 /// <param name="Market">Praça do cliente.</param>
 /// <param name="Restrictions">Restrições extras do briefing.</param>
+/// <param name="DestinationHostAllowlist">Hosts extras aceitos na URL de destino do plano pago.</param>
 public sealed record ClientDossierDto(
     Guid Id,
     Guid WorkspaceId,
@@ -31,7 +32,8 @@ public sealed record ClientDossierDto(
     [property: JsonConverter(typeof(ClientDossierDto.ChannelListJsonConverter))]
     IReadOnlyList<AcquisitionChannel> Channels,
     DossierMarketDto Market,
-    DossierRestrictionsDto Restrictions)
+    DossierRestrictionsDto Restrictions,
+    IReadOnlyList<string> DestinationHostAllowlist)
 {
     /// <summary>
     /// Projeta o agregado de domínio para o contrato da API.
@@ -56,7 +58,8 @@ public sealed record ClientDossierDto(
             new DossierRestrictionsDto(
                 dossier.Restrictions.ForbiddenTerms.ToArray(),
                 dossier.Restrictions.Competitors.ToArray(),
-                dossier.Restrictions.DisallowedClaims.ToArray()));
+                dossier.Restrictions.DisallowedClaims.ToArray()),
+            dossier.DestinationHostAllowlist.ToArray());
     }
 
     /// <summary>

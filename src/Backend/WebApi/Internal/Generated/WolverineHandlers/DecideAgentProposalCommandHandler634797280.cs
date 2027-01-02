@@ -20,6 +20,9 @@ namespace Internal.Generated.WolverineHandlers
             await using var serviceScope = _serviceScopeFactory.CreateAsyncScope();
             Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Wolverine.Runtime.ScopedMessageContextHolder>(serviceScope.ServiceProvider).Context = context;
             var currentUserContext = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<BuildingBlocks.Application.Security.ICurrentUserContext>(serviceScope.ServiceProvider);
+            var paidCreativeResolver = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Agents.Application.Paid.IPaidCreativeResolver>(serviceScope.ServiceProvider);
+            var paidPlanWorkspaceContext = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Agents.Application.Paid.IPaidPlanWorkspaceContext>(serviceScope.ServiceProvider);
+            var timeProvider = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<System.TimeProvider>(serviceScope.ServiceProvider);
             
             /*
             * Dependency: Descriptor: ServiceType: Agents.Infrastructure.Persistence.AgentsDbContextAccessor Lifetime: Scoped ImplementationType: Agents.Infrastructure.Persistence.AgentsDbContextAccessor
@@ -89,7 +92,7 @@ namespace Internal.Generated.WolverineHandlers
 
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("message.handler", "Agents.Application.Proposals.Commands.DecideAgentProposal.DecideAgentProposalCommandHandler");
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Agents.Application.Proposals.Commands.DecideAgentProposal.DecideAgentProposalCommandHandler");
-            var decideAgentProposalCommandHandler = new Agents.Application.Proposals.Commands.DecideAgentProposal.DecideAgentProposalCommandHandler(agentProposalRepository, clientDossierRepository, agentHandoffRepository, agentsUnitOfWork, currentUserContext);
+            var decideAgentProposalCommandHandler = new Agents.Application.Proposals.Commands.DecideAgentProposal.DecideAgentProposalCommandHandler(agentProposalRepository, clientDossierRepository, agentHandoffRepository, agentsUnitOfWork, currentUserContext, paidCreativeResolver, paidPlanWorkspaceContext, timeProvider);
             
             // The actual message execution
             var outgoing1 = await decideAgentProposalCommandHandler.Handle(decideAgentProposalCommand, cancellation).ConfigureAwait(false);

@@ -42,7 +42,8 @@ public sealed class TenantPermissionEvaluator : IPermissionEvaluator
             TenantPermission.AgentsDossierWrite,
             TenantPermission.AgentsRunsWrite,
             TenantPermission.AgentsProposalDecide,
-            TenantPermission.SocialApprovalDecide
+            TenantPermission.SocialApprovalDecide,
+            TenantPermission.AgentsPaidPolicyWrite
         ],
         [TenantRole.Admin] =
         [
@@ -64,7 +65,8 @@ public sealed class TenantPermissionEvaluator : IPermissionEvaluator
             TenantPermission.AgentsDossierWrite,
             TenantPermission.AgentsRunsWrite,
             TenantPermission.AgentsProposalDecide,
-            TenantPermission.SocialApprovalDecide
+            TenantPermission.SocialApprovalDecide,
+            TenantPermission.AgentsPaidPolicyWrite
         ],
         [TenantRole.SquadLeader] =
         [
@@ -84,7 +86,8 @@ public sealed class TenantPermissionEvaluator : IPermissionEvaluator
             TenantPermission.AgentsDossierWrite,
             TenantPermission.AgentsRunsWrite,
             TenantPermission.AgentsProposalDecide,
-            TenantPermission.SocialApprovalDecide
+            TenantPermission.SocialApprovalDecide,
+            TenantPermission.AgentsPaidPolicyWrite
         ],
         [TenantRole.MediaManager] =
         [

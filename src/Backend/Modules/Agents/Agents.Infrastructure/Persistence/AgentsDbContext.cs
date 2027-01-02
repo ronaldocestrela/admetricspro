@@ -1,5 +1,6 @@
 using Agents.Domain.Dossiers;
 using Agents.Domain.Handoffs;
+using Agents.Domain.Paid;
 using Agents.Domain.Proposals;
 using Agents.Domain.Runs;
 using Agents.Domain.Usage;
@@ -57,6 +58,11 @@ public sealed class AgentsDbContext : DbContext
     /// Obtém as reservas de cota ligadas às corridas.
     /// </summary>
     public DbSet<AgentUsageReservation> AgentUsageReservations => Set<AgentUsageReservation>();
+
+    /// <summary>
+    /// Obtém as políticas de autonomia paga por workspace.
+    /// </summary>
+    public DbSet<PaidAutonomyPolicy> PaidAutonomyPolicies => Set<PaidAutonomyPolicy>();
 
     /// <summary>
     /// Obtém a outbox compartilhada do schema <c>messaging</c>, gravada na mesma transação da corrida.

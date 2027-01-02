@@ -144,6 +144,10 @@ builder.Services.RemoveAll<Agents.Application.Abstractions.IAgentsFeaturePolicy>
 builder.Services.AddScoped<Agents.Application.Abstractions.IAgentsFeaturePolicy, WebApi.AgentsFlags.AgentsFeatureFlagPolicy>();
 builder.Services.AddScoped<Agents.Application.Runs.FakeAgentRunExecutor>();
 builder.Services.AddScoped<Agents.Application.Strategy.IStrategyInputAssembler, WebApi.AgentsRuns.StrategyInputAssembler>();
+builder.Services.RemoveAll<Agents.Application.Paid.IPaidCreativeResolver>();
+builder.Services.AddScoped<Agents.Application.Paid.IPaidCreativeResolver, WebApi.AgentsRuns.HostPaidCreativeResolver>();
+builder.Services.RemoveAll<Agents.Application.Paid.IPaidPlanWorkspaceContext>();
+builder.Services.AddScoped<Agents.Application.Paid.IPaidPlanWorkspaceContext, WebApi.AgentsRuns.HostPaidPlanWorkspaceContext>();
 builder.Services.AddScoped<WebApi.Social.ISocialIdeationInputAssembler, WebApi.Social.SocialIdeationInputAssembler>();
 builder.Services.AddScoped<WebApi.Social.SocialIdeationGenerationCoordinator>();
 builder.Services.AddScoped<WebApi.Social.PostImageGenerationCoordinator>();

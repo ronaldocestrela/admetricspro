@@ -76,6 +76,7 @@ public sealed class UpsertClientDossierCommandTests
         result.Value.Restrictions.ForbiddenTerms.Should().Equal("garantido");
         result.Value.Restrictions.Competitors.Should().Equal("Concorrente A");
         result.Value.Restrictions.DisallowedClaims.Should().Equal("resultado em 7 dias");
+        result.Value.DestinationHostAllowlist.Should().BeEmpty();
 
         _repository.GetCalls.Should().Be(1);
         _repository.AddCalls.Should().Be(1);
@@ -156,6 +157,40 @@ public sealed class UpsertClientDossierCommandTests
         _repository.All[0].Offer.Should().Be("Consultoria de tráfego pago");
         _repository.AddCalls.Should().Be(1);
         _repository.UpdateCalls.Should().Be(0);
+        await _unitOfWork.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Allowlist curta persiste hosts normalizados na revisão vigente.
+    /// </summary>
+    [Fact]
+    public async Task Handle_ComAllowlist_DevePersistirHostsNormalizados()
+    {
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            ValidCommand() with { DestinationHostAllowlist = ["  LP.Cliente.Example  "] },
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.DestinationHostAllowlist.Should().Equal("lp.cliente.example");
+        await _unitOfWork.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Host com esquema ou caminho falha o contrato e não commita.
+    /// </summary>
+    [Fact]
+    public async Task Handle_QuandoAllowlistInvalida_DeveFalharSemCommit()
+    {
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            ValidCommand() with { DestinationHostAllowlist = ["https://lp.cliente.example"] },
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(AgentsErrors.DossierInvalid.Code);
         await _unitOfWork.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
     }
 

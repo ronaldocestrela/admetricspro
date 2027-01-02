@@ -260,7 +260,8 @@ public sealed class DigitalStrategyPageTests : BunitTestBase
             5000m,
             [AcquisitionChannel.OrganicInstagram, AcquisitionChannel.MetaAds],
             new DossierMarketDto("Brasil", "São Paulo"),
-            new DossierRestrictionsDto([], [], []));
+            new DossierRestrictionsDto([], [], []),
+            []);
 
     private static PendingAgentProposalDto SamplePending(Guid workspaceId) =>
         new(
