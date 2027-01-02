@@ -31,11 +31,13 @@ public sealed class OrganicPostRepository : IOrganicPostRepository
             return null;
         }
 
-        return await contextResult.Value.OrganicPosts
+        var post = await contextResult.Value.OrganicPosts
             .AsNoTracking()
             .Include("_media")
             .Include("_scheduleRevisions")
             .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+        post?.RestoreMediaOrder();
+        return post;
     }
 
     /// <inheritdoc />
@@ -48,12 +50,14 @@ public sealed class OrganicPostRepository : IOrganicPostRepository
             return Array.Empty<OrganicPost>();
         }
 
-        return await contextResult.Value.OrganicPosts
+        var posts = await contextResult.Value.OrganicPosts
             .AsNoTracking()
             .Include("_media")
             .Where(p => p.WorkspaceId == workspaceId)
             .OrderBy(p => p.ScheduledAtUtc)
             .ToListAsync(cancellationToken);
+        RestoreMediaOrder(posts);
+        return posts;
     }
 
     /// <inheritdoc />
@@ -70,7 +74,7 @@ public sealed class OrganicPostRepository : IOrganicPostRepository
             return Array.Empty<OrganicPost>();
         }
 
-        return await contextResult.Value.OrganicPosts
+        var posts = await contextResult.Value.OrganicPosts
             .AsNoTracking()
             .Include("_media")
             .Where(p => p.WorkspaceId == workspaceId &&
@@ -78,6 +82,8 @@ public sealed class OrganicPostRepository : IOrganicPostRepository
                         p.ScheduledAtUtc <= toUtc)
             .OrderBy(p => p.ScheduledAtUtc)
             .ToListAsync(cancellationToken);
+        RestoreMediaOrder(posts);
+        return posts;
     }
 
     /// <inheritdoc />
@@ -261,6 +267,7 @@ public sealed class OrganicPostRepository : IOrganicPostRepository
                 p.PublishedExternalId != null &&
                 p.PublishedExternalId != string.Empty)
             .ToListAsync(cancellationToken);
+        RestoreMediaOrder(posts);
 
         return posts
             .Select(p =>
@@ -276,5 +283,32 @@ public sealed class OrganicPostRepository : IOrganicPostRepository
                     primaryMedia?.ObjectKey);
             })
             .ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<OrganicPost?> GetByIdeaIdAsync(Guid ideaId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var contextResult = await _contextAccessor.GetDbContextAsync(cancellationToken);
+        if (contextResult.IsFailure)
+        {
+            return null;
+        }
+
+        return await contextResult.Value.OrganicPosts
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.IdeaId == ideaId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Reordena a mídia materializada de cada post pelo <c>SortOrder</c> persistido.
+    /// </summary>
+    /// <param name="posts">Posts recém-carregados com a coleção <c>_media</c>.</param>
+    private static void RestoreMediaOrder(IEnumerable<OrganicPost> posts)
+    {
+        foreach (var post in posts)
+        {
+            post.RestoreMediaOrder();
+        }
     }
 }

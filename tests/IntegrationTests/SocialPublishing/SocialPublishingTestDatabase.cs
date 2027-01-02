@@ -28,17 +28,6 @@ internal static class SocialPublishingTestDatabase
     /// </summary>
     /// <param name="connectionString">Connection string alvo.</param>
     /// <returns>Tarefa de conclusão.</returns>
-    public static async Task EnsureDatabaseCreatedAsync(string connectionString)
-    {
-        await using var connection = new SqlConnection(new SqlConnectionStringBuilder(connectionString)
-        {
-            InitialCatalog = "master"
-        }.ConnectionString);
-
-        await connection.OpenAsync();
-        var databaseName = new SqlConnectionStringBuilder(connectionString).InitialCatalog;
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"IF DB_ID('{databaseName}') IS NULL CREATE DATABASE [{databaseName}]";
-        await command.ExecuteNonQueryAsync();
-    }
+    public static Task EnsureDatabaseCreatedAsync(string connectionString) =>
+        IntegrationTests.Infrastructure.SqlServerTestDatabase.EnsureDatabaseCreatedAsync(connectionString);
 }

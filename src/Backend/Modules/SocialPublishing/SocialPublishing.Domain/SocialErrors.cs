@@ -20,6 +20,14 @@ public static class SocialErrors
         Error.Validation("Social.PlatformUnsupported", "A plataforma orgânica informada não é suportada.");
 
     /// <summary>
+    /// Erro quando o formato não é permitido na rede informada.
+    /// </summary>
+    public static Error FormatNotAllowedOnPlatform { get; } =
+        Error.Validation(
+            "Social.FormatNotAllowedOnPlatform",
+            "O formato informado não é permitido nesta rede orgânica.");
+
+    /// <summary>
     /// Erro quando a conexão foi revogada ou o token não pode ser rotacionado.
     /// </summary>
     public static Error TokenRevoked { get; } =
@@ -257,7 +265,56 @@ public static class SocialErrors
     /// Erro quando a geração de imagem não é suportada para o formato do post.
     /// </summary>
     public static Error ImageGenerationFormatUnsupported { get; } =
-        Error.Validation("Social.ImageGenerationFormatUnsupported", "A geração de imagem por IA está disponível apenas para posts de imagem única no feed.");
+        Error.Validation("Social.ImageGenerationFormatUnsupported", "A geração de imagem por IA está disponível apenas para FeedImage, FeedCarousel e StoryImage.");
+
+    /// <summary>
+    /// Erro quando a geração de mídia aponta para ideia ou post que ainda não está aprovado.
+    /// </summary>
+    public static Error IdeaNotApproved { get; } =
+        Error.Conflict("Social.IdeaNotApproved", "A geração de mídia exige ideia e post aprovados.");
+
+    /// <summary>
+    /// Erro quando o carrossel gerado não tem entre 2 e 10 slides.
+    /// </summary>
+    public static Error CarouselSlideCountInvalid { get; } =
+        Error.Validation("Social.CarouselSlideCountInvalid", "O carrossel gerado deve conter entre 2 e 10 slides.");
+
+    /// <summary>
+    /// Erro quando o provedor de vídeo falha ou retorna resposta inválida.
+    /// </summary>
+    public static Error VideoGenerationFailed { get; } =
+        Error.Failure("Social.VideoGenerationFailed", "Não foi possível gerar o vídeo com o provedor de IA. Tente novamente.");
+
+    /// <summary>
+    /// Erro quando a configuração do provedor de vídeos sociais está incompleta.
+    /// </summary>
+    public static Error VideoAiConfigurationMissing { get; } =
+        Error.Validation("Social.VideoAiConfigurationMissing", "A configuração SocialVideoAi (BaseUrl, Model ou ApiKey) está incompleta.");
+
+    /// <summary>
+    /// Erro quando a duração do vídeo gerado está fora do teto do formato.
+    /// </summary>
+    public static Error VideoDurationInvalid { get; } =
+        Error.Validation("Social.VideoDurationInvalid", "A duração do vídeo gerado deve estar entre 1 e 15 segundos.");
+
+    /// <summary>
+    /// Erro quando a geração de vídeo não é suportada para o formato do post.
+    /// </summary>
+    public static Error VideoGenerationFormatUnsupported { get; } =
+        Error.Validation("Social.VideoGenerationFormatUnsupported", "A geração de vídeo por IA está disponível apenas para Reel, TikTokVideo e StoryVideo.");
+
+    /// <summary>
+    /// Falha transitória do provedor de vídeo (429 ou 5xx). A corrida permanece para nova tentativa.
+    /// </summary>
+    public static Error VideoProviderTransient { get; } = new VideoProviderTransientFailure();
+
+    private sealed record VideoProviderTransientFailure()
+        : Error("Social.VideoProviderTransient", "O provedor de vídeo falhou de forma transitória.", ErrorType.Failure),
+            ITransientIntegrationFailure
+    {
+        /// <inheritdoc />
+        public DateTimeOffset? NextAttemptAtUtc => null;
+    }
 
     /// <summary>
     /// Erro quando o direcionamento visual opcional excede o tamanho permitido.
@@ -362,7 +419,7 @@ public static class SocialErrors
         Error.Failure("Social.PublishFailed", "Não foi possível publicar o conteúdo na rede.");
 
     /// <summary>
-    /// Erro quando o formato não é suportado por este adaptador de plataforma.
+    /// Erro quando o formato não é suportado para publicação automática nesta versão.
     /// </summary>
     public static Error PublishFormatUnsupported { get; } =
         Error.Validation("Social.PublishFormatUnsupported", "O formato de post não é suportado por este adaptador de publicação.");
@@ -428,4 +485,28 @@ public static class SocialErrors
         Error.Failure(
             "Social.InsightsReadFailed",
             "Não foi possível obter métricas orgânicas da rede para este post.");
+
+    /// <summary>
+    /// Erro quando a ideação exige estratégia vigente e o workspace não possui uma.
+    /// </summary>
+    public static Error StrategyRequired { get; } =
+        Error.Validation(
+            "Social.StrategyRequired",
+            "A ideação de conteúdo exige uma estratégia vigente neste workspace.");
+
+    /// <summary>
+    /// Erro quando o pacote de ideias viola o gate (pilar, formato, rede, termo proibido ou roteiro).
+    /// </summary>
+    public static Error IdeaPackInvalid { get; } =
+        Error.Validation(
+            "Social.IdeaPackInvalid",
+            "O pacote de ideias não atende às regras editoriais ou à estratégia vigente.");
+
+    /// <summary>
+    /// Erro quando o pacote de ideias não existe no workspace informado.
+    /// </summary>
+    public static Error IdeaPackNotFound { get; } =
+        Error.NotFound(
+            "Social.IdeaPackNotFound",
+            "Pacote de ideias não encontrado para este workspace.");
 }

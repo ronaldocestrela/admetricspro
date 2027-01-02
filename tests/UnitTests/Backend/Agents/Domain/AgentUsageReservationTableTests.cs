@@ -54,6 +54,16 @@ public sealed class AgentUsageReservationTableTests
     }
 
     /// <summary>
+    /// Carrossel reserva uma imagem por slide.
+    /// </summary>
+    [Fact]
+    public void For_ImageGenerationComCincoSlides_DeveReservarCincoImagens()
+    {
+        AgentUsageReservationTable.For(AgentKind.ImageGeneration, reservedImages: 5).Should().Equal(
+            new AgentUsageReservationLine(AgentUsageClass.Image, 5));
+    }
+
+    /// <summary>
     /// Vídeo reserva 15 segundos.
     /// </summary>
     [Fact]

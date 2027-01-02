@@ -31,6 +31,38 @@ namespace Internal.Generated.WolverineHandlers
         {
             await using var serviceScope = _serviceScopeFactory.CreateAsyncScope();
             Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Wolverine.Runtime.ScopedMessageContextHolder>(serviceScope.ServiceProvider).Context = context;
+            
+            /*
+            * Dependency: Descriptor: ServiceType: SocialPublishing.Infrastructure.Persistence.SocialPublishingDbContextAccessor Lifetime: Scoped ImplementationType: SocialPublishing.Infrastructure.Persistence.SocialPublishingDbContextAccessor
+            * 
+            * Dependency: Descriptor: ServiceType: SocialPublishing.Infrastructure.Persistence.SocialPublishingDbContextFactory Lifetime: Scoped ImplementationType: SocialPublishing.Infrastructure.Persistence.SocialPublishingDbContextFactory
+            * 
+            * Dependency: Descriptor: ServiceType: BuildingBlocks.Application.MultiTenancy.ITenantConnectionResolver Lifetime: Scoped ImplementationType: Master.Infrastructure.Services.CachedTenantConnectionResolver
+            * 
+            * Dependency: Descriptor: ServiceType: Master.Application.Repositories.ITenantRepository Lifetime: Scoped ImplementationType: Master.Infrastructure.Repositories.TenantRepository
+            * 
+            * Dependency: Descriptor: ServiceType: Master.Infrastructure.Persistence.MasterDbContext Lifetime: Scoped ImplementationType: Master.Infrastructure.Persistence.MasterDbContext
+            * 
+            * Dependency: Descriptor: ServiceType: Microsoft.EntityFrameworkCore.DbContextOptions"1[Master.Infrastructure.Persistence.MasterDbContext] Lifetime: Scoped ImplementationFactory: Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.CreateDbContextOptions
+            * The service registration for Microsoft.EntityFrameworkCore.DbContextOptions<Master.Infrastructure.Persistence.MasterDbContext> is an 'opaque' lambda factory with the Scoped lifetime and requires service location
+            */
+            var generatedCarouselSlideCheckpointRepository = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<SocialPublishing.Application.Abstractions.IGeneratedCarouselSlideCheckpointRepository>(serviceScope.ServiceProvider);
+            
+            /*
+            * Dependency: Descriptor: ServiceType: SocialPublishing.Infrastructure.Persistence.SocialPublishingDbContextAccessor Lifetime: Scoped ImplementationType: SocialPublishing.Infrastructure.Persistence.SocialPublishingDbContextAccessor
+            * 
+            * Dependency: Descriptor: ServiceType: SocialPublishing.Infrastructure.Persistence.SocialPublishingDbContextFactory Lifetime: Scoped ImplementationType: SocialPublishing.Infrastructure.Persistence.SocialPublishingDbContextFactory
+            * 
+            * Dependency: Descriptor: ServiceType: BuildingBlocks.Application.MultiTenancy.ITenantConnectionResolver Lifetime: Scoped ImplementationType: Master.Infrastructure.Services.CachedTenantConnectionResolver
+            * 
+            * Dependency: Descriptor: ServiceType: Master.Application.Repositories.ITenantRepository Lifetime: Scoped ImplementationType: Master.Infrastructure.Repositories.TenantRepository
+            * 
+            * Dependency: Descriptor: ServiceType: Master.Infrastructure.Persistence.MasterDbContext Lifetime: Scoped ImplementationType: Master.Infrastructure.Persistence.MasterDbContext
+            * 
+            * Dependency: Descriptor: ServiceType: Microsoft.EntityFrameworkCore.DbContextOptions"1[Master.Infrastructure.Persistence.MasterDbContext] Lifetime: Scoped ImplementationFactory: Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.CreateDbContextOptions
+            * The service registration for Microsoft.EntityFrameworkCore.DbContextOptions<Master.Infrastructure.Persistence.MasterDbContext> is an 'opaque' lambda factory with the Scoped lifetime and requires service location
+            */
+            var contentIdeaPackRepository = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<SocialPublishing.Application.Abstractions.IContentIdeaPackRepository>(serviceScope.ServiceProvider);
             var currentUserContext = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<BuildingBlocks.Application.Security.ICurrentUserContext>(serviceScope.ServiceProvider);
             var tenantContextAccessor = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<BuildingBlocks.Application.MultiTenancy.ITenantContextAccessor>(serviceScope.ServiceProvider);
             
@@ -91,7 +123,7 @@ namespace Internal.Generated.WolverineHandlers
 
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("message.handler", "SocialPublishing.Application.Posts.Commands.GeneratePostImage.GeneratePostImageCommandHandler");
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "SocialPublishing.Application.Posts.Commands.GeneratePostImage.GeneratePostImageCommandHandler");
-            var generatePostImageCommandHandler = new SocialPublishing.Application.Posts.Commands.GeneratePostImage.GeneratePostImageCommandHandler(organicPostRepository, brandVoiceRepository, socialImageGenerator, _generatedFeedImageNormalizer, _brandLogoStore, _organicMediaStore, _organicMediaPublicUrlResolver, socialPublishingUnitOfWork, tenantContextAccessor, currentUserContext, _optionsOfSocialImageAiOptions);
+            var generatePostImageCommandHandler = new SocialPublishing.Application.Posts.Commands.GeneratePostImage.GeneratePostImageCommandHandler(organicPostRepository, brandVoiceRepository, socialImageGenerator, _generatedFeedImageNormalizer, _brandLogoStore, _organicMediaStore, _organicMediaPublicUrlResolver, socialPublishingUnitOfWork, tenantContextAccessor, currentUserContext, _optionsOfSocialImageAiOptions, contentIdeaPackRepository, generatedCarouselSlideCheckpointRepository);
             
             // The actual message execution
             var outgoing1 = await generatePostImageCommandHandler.Handle(generatePostImageCommand, cancellation).ConfigureAwait(false);

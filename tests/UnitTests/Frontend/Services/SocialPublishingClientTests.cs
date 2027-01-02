@@ -19,6 +19,9 @@ using UnitTests.Frontend.Common;
 using WebApp.Services.Social;
 using WebApp.State;
 using Xunit;
+using AgentRunDto = Agents.Application.Runs.DTOs.AgentRunDto;
+using AgentKind = Agents.Domain.Runs.AgentKind;
+using AgentRunStatus = Agents.Domain.Runs.AgentRunStatus;
 
 namespace UnitTests.Frontend.Services;
 
@@ -596,5 +599,219 @@ public sealed class SocialPublishingClientTests
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be(SocialPublishing.Domain.SocialErrors.WorkspaceRequired.Code);
+    }
+
+    /// <summary>
+    /// ListIdeaPacksAsync usa a listagem autenticada por workspace e intervalo.
+    /// </summary>
+    [Fact]
+    public async Task ListIdeaPacksAsync_ShouldCallRangeRoute()
+    {
+        var workspaceId = Guid.NewGuid();
+        var from = new DateOnly(2026, 11, 1);
+        var to = new DateOnly(2026, 11, 30);
+        var handler = new TestHttpMessageHandler((request, _) =>
+        {
+            request.Method.Should().Be(HttpMethod.Get);
+            request.RequestUri!.PathAndQuery.Should().Be(
+                $"/api/v1/social/idea-packs?workspaceId={workspaceId}&from=2026-11-01&to=2026-11-30");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(
+                    Result<IReadOnlyList<SocialPublishing.Application.Ideation.DTOs.ContentIdeaPackDto>>.Success(
+                        Array.Empty<SocialPublishing.Application.Ideation.DTOs.ContentIdeaPackDto>()),
+                    JsonOptions)),
+            };
+        });
+
+        var client = new SocialPublishingClient(
+            new HttpClient(handler) { BaseAddress = new Uri("https://api.test") },
+            _tenantStateProvider,
+            _sessionStateProvider,
+            NSubstitute.Substitute.For<WebApp.Services.Jobs.IUserInitiatedJobClient>());
+        var result = await client.ListIdeaPacksAsync(workspaceId, from, to);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// GenerateIdeaPackAsync propaga Social.StrategyRequired.
+    /// </summary>
+    [Fact]
+    public async Task GenerateIdeaPackAsync_WhenStrategyMissing_ShouldReturnStrategyRequired()
+    {
+        var workspaceId = Guid.NewGuid();
+        var handler = new TestHttpMessageHandler((request, _) =>
+        {
+            request.Method.Should().Be(HttpMethod.Post);
+            request.RequestUri!.PathAndQuery.Should().Be("/api/v1/social/idea-packs:generate");
+            return new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(
+                    Result<SocialPublishing.Application.Ideation.DTOs.IdeaPackGenerationAcceptedDto>.Failure(
+                        SocialPublishing.Domain.SocialErrors.StrategyRequired),
+                    JsonOptions)),
+            };
+        });
+
+        var client = new SocialPublishingClient(
+            new HttpClient(handler) { BaseAddress = new Uri("https://api.test") },
+            _tenantStateProvider,
+            _sessionStateProvider,
+            NSubstitute.Substitute.For<WebApp.Services.Jobs.IUserInitiatedJobClient>());
+        var result = await client.GenerateIdeaPackAsync(
+            workspaceId,
+            new DateOnly(2026, 11, 2),
+            new DateOnly(2026, 11, 6),
+            "America/Sao_Paulo",
+            3);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Social.StrategyRequired");
+    }
+
+    /// <summary>
+    /// GeneratePostImageAsync acompanha envelope com runId e recarrega o post.
+    /// </summary>
+    [Fact]
+    public async Task GeneratePostImageAsync_WhenRunAccepted_ShouldPollRunAndReloadPost()
+    {
+        var workspaceId = Guid.NewGuid();
+        var postId = Guid.NewGuid();
+        var runId = Guid.NewGuid();
+        var post = new OrganicPostDto(
+            postId,
+            workspaceId,
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedCarousel,
+            ContentPillar.Authority,
+            "Carrossel",
+            DateTime.UtcNow,
+            OrganicPostStatus.Approved);
+
+        var handler = new TestHttpMessageHandler((request, _) =>
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                request.RequestUri!.PathAndQuery.Should().Be($"/api/v1/social/posts/{postId}:generate-image?workspaceId={workspaceId}");
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(
+                        Result<PostImageGenerationAcceptedDto>.Success(
+                            new PostImageGenerationAcceptedDto(runId, "Queued", 1, postId)),
+                        JsonOptions)),
+                };
+            }
+
+            request.RequestUri!.AbsolutePath.Should().Be("/api/v1/social/posts");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(
+                    Result<IReadOnlyList<OrganicPostDto>>.Success(new[] { post }),
+                    JsonOptions)),
+            };
+        });
+
+        var agents = Substitute.For<WebApp.Services.Agents.IAgentsClient>();
+        agents.GetAgentRunAsync(runId, workspaceId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result<AgentRunDto>.Success(
+                new AgentRunDto(
+                    runId,
+                    workspaceId,
+                    AgentKind.ImageGeneration,
+                    AgentRunStatus.Succeeded,
+                    1,
+                    null,
+                    null,
+                    "hash",
+                    "idem",
+                    Guid.NewGuid(),
+                    DateTime.UtcNow,
+                    null))));
+
+        var client = new SocialPublishingClient(
+            new HttpClient(handler) { BaseAddress = new Uri("https://api.test") },
+            _tenantStateProvider,
+            _sessionStateProvider,
+            NSubstitute.Substitute.For<WebApp.Services.Jobs.IUserInitiatedJobClient>(),
+            agents);
+        var result = await client.GeneratePostImageAsync(workspaceId, postId);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.Id.Should().Be(postId);
+        await agents.Received(1).GetAgentRunAsync(runId, workspaceId, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// GeneratePostVideoAsync chama :generate-video e acompanha a corrida.
+    /// </summary>
+    [Fact]
+    public async Task GeneratePostVideoAsync_ShouldPollRunAndReloadPost()
+    {
+        var workspaceId = Guid.NewGuid();
+        var postId = Guid.NewGuid();
+        var runId = Guid.NewGuid();
+        var post = new OrganicPostDto(
+            postId,
+            workspaceId,
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.Reel,
+            ContentPillar.Authority,
+            "Reel",
+            DateTime.UtcNow,
+            OrganicPostStatus.Approved);
+
+        var handler = new TestHttpMessageHandler((request, _) =>
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                request.RequestUri!.PathAndQuery.Should().Be($"/api/v1/social/posts/{postId}:generate-video?workspaceId={workspaceId}");
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(
+                        Result<PostVideoGenerationAcceptedDto>.Success(
+                            new PostVideoGenerationAcceptedDto(runId, "Queued", 1, postId)),
+                        JsonOptions)),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(
+                    Result<IReadOnlyList<OrganicPostDto>>.Success(new[] { post }),
+                    JsonOptions)),
+            };
+        });
+
+        var agents = Substitute.For<WebApp.Services.Agents.IAgentsClient>();
+        agents.GetAgentRunAsync(runId, workspaceId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result<AgentRunDto>.Success(
+                new AgentRunDto(
+                    runId,
+                    workspaceId,
+                    AgentKind.VideoGeneration,
+                    AgentRunStatus.Succeeded,
+                    1,
+                    null,
+                    null,
+                    "hash",
+                    "idem",
+                    Guid.NewGuid(),
+                    DateTime.UtcNow,
+                    null))));
+
+        var client = new SocialPublishingClient(
+            new HttpClient(handler) { BaseAddress = new Uri("https://api.test") },
+            _tenantStateProvider,
+            _sessionStateProvider,
+            NSubstitute.Substitute.For<WebApp.Services.Jobs.IUserInitiatedJobClient>(),
+            agents);
+        var result = await client.GeneratePostVideoAsync(workspaceId, postId);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.Format.Should().Be(OrganicPostFormat.Reel);
     }
 }

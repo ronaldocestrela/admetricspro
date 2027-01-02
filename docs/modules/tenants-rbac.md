@@ -37,6 +37,7 @@ O controle de acesso baseado em funções (**Role-Based Access Control - RBAC**)
 | `SocialConnectionsManage` (`social.connections.manage`) | Sim | Sim | Na Carteira | Na Carteira | Não | **BLOCKED** |
 | `SocialMediaManage` (`social.media.manage`) | Sim | Sim | Na Carteira | Na Carteira | Não | **BLOCKED** |
 | `SocialCopilotGenerate` (`social.copilot.generate`) | Sim | Sim | Na Carteira | Na Carteira | Não | **BLOCKED** |
+| `SocialApprovalDecide` (`social.approval.decide`) | Sim | Sim | Na Carteira | Na Carteira | Não | **BLOCKED** |
 | `AgentsRead` (`agents.read`) | Sim | Sim | Na Carteira | Na Carteira | Na Carteira | Apenas Próprio |
 | `AgentsDossierWrite` (`agents.dossier.write`) | Sim | Sim | Na Carteira | Na Carteira | Não | **BLOCKED** |
 | `AgentsRunsWrite` (`agents.runs.write`) | Sim | Sim | Na Carteira | Na Carteira | Não | **BLOCKED** |
@@ -89,14 +90,14 @@ Todas as operações críticas de governança, incluindo alterações de papéis
   "error": { "code": "", "description": "", "type": 0 },
   "value": {
     "roles": {
-      "Owner": ["ManageBilling", "ManageSettings", "ViewAuditLogs", "ManageTeamMembers", "ManageSquads", "ManageWorkspaces", "ViewCampaigns", "EditCampaigns", "ManageAutomations", "ViewFinancialMargins", "ExportReports", "SocialRead", "SocialConnectionsManage", "SocialMediaManage", "SocialCopilotGenerate", "AgentsRead", "AgentsDossierWrite", "AgentsRunsWrite", "AgentsProposalDecide"],
-      "Admin": ["ManageSettings", "ViewAuditLogs", "ManageTeamMembers", "ManageSquads", "ManageWorkspaces", "ViewCampaigns", "EditCampaigns", "ManageAutomations", "ViewFinancialMargins", "ExportReports", "SocialRead", "SocialConnectionsManage", "SocialMediaManage", "SocialCopilotGenerate", "AgentsRead", "AgentsDossierWrite", "AgentsRunsWrite", "AgentsProposalDecide"],
-      "SquadLeader": ["ManageTeamMembers", "ManageSquads", "ManageWorkspaces", "ViewCampaigns", "EditCampaigns", "ManageAutomations", "ViewFinancialMargins", "ExportReports", "SocialRead", "SocialConnectionsManage", "SocialMediaManage", "SocialCopilotGenerate", "AgentsRead", "AgentsDossierWrite", "AgentsRunsWrite", "AgentsProposalDecide"],
-      "MediaManager": ["ViewCampaigns", "EditCampaigns", "ManageAutomations", "ExportReports", "SocialRead", "SocialConnectionsManage", "SocialMediaManage", "SocialCopilotGenerate", "AgentsRead", "AgentsDossierWrite", "AgentsRunsWrite", "AgentsProposalDecide"],
+      "Owner": ["ManageBilling", "ManageSettings", "ViewAuditLogs", "ManageTeamMembers", "ManageSquads", "ManageWorkspaces", "ViewCampaigns", "EditCampaigns", "ManageAutomations", "ViewFinancialMargins", "ExportReports", "SocialRead", "SocialConnectionsManage", "SocialMediaManage", "SocialCopilotGenerate", "SocialApprovalDecide", "AgentsRead", "AgentsDossierWrite", "AgentsRunsWrite", "AgentsProposalDecide"],
+      "Admin": ["ManageSettings", "ViewAuditLogs", "ManageTeamMembers", "ManageSquads", "ManageWorkspaces", "ViewCampaigns", "EditCampaigns", "ManageAutomations", "ViewFinancialMargins", "ExportReports", "SocialRead", "SocialConnectionsManage", "SocialMediaManage", "SocialCopilotGenerate", "SocialApprovalDecide", "AgentsRead", "AgentsDossierWrite", "AgentsRunsWrite", "AgentsProposalDecide"],
+      "SquadLeader": ["ManageTeamMembers", "ManageSquads", "ManageWorkspaces", "ViewCampaigns", "EditCampaigns", "ManageAutomations", "ViewFinancialMargins", "ExportReports", "SocialRead", "SocialConnectionsManage", "SocialMediaManage", "SocialCopilotGenerate", "SocialApprovalDecide", "AgentsRead", "AgentsDossierWrite", "AgentsRunsWrite", "AgentsProposalDecide"],
+      "MediaManager": ["ViewCampaigns", "EditCampaigns", "ManageAutomations", "ExportReports", "SocialRead", "SocialConnectionsManage", "SocialMediaManage", "SocialCopilotGenerate", "SocialApprovalDecide", "AgentsRead", "AgentsDossierWrite", "AgentsRunsWrite", "AgentsProposalDecide"],
       "Analyst": ["ViewCampaigns", "ExportReports", "SocialRead", "AgentsRead"],
       "Guest": ["ViewCampaigns", "ExportReports", "SocialRead", "AgentsRead"]
     },
-    "allPermissions": ["ManageBilling", "ManageSettings", "ViewAuditLogs", "ManageTeamMembers", "ManageSquads", "ManageWorkspaces", "ViewCampaigns", "EditCampaigns", "ManageAutomations", "ViewFinancialMargins", "ExportReports", "SocialRead", "SocialConnectionsManage", "SocialMediaManage", "SocialCopilotGenerate", "AgentsRead", "AgentsDossierWrite", "AgentsRunsWrite", "AgentsProposalDecide"]
+    "allPermissions": ["ManageBilling", "ManageSettings", "ViewAuditLogs", "ManageTeamMembers", "ManageSquads", "ManageWorkspaces", "ViewCampaigns", "EditCampaigns", "ManageAutomations", "ViewFinancialMargins", "ExportReports", "SocialRead", "SocialConnectionsManage", "SocialMediaManage", "SocialCopilotGenerate", "SocialApprovalDecide", "AgentsRead", "AgentsDossierWrite", "AgentsRunsWrite", "AgentsProposalDecide"]
   }
 }
 ```

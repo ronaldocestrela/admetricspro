@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using SocialPublishing.Domain.Approvals;
 using SocialPublishing.Domain.Brand;
 using SocialPublishing.Domain.Connections;
+using SocialPublishing.Domain.Ideation;
 using SocialPublishing.Domain.Planning;
 using SocialPublishing.Domain.Posts;
 using SocialPublishing.Domain.Publications;
@@ -64,6 +65,31 @@ public sealed class SocialPublishingDbContext : DbContext
     /// Obtém o conjunto de sugestões de impulsionamento por tração orgânica.
     /// </summary>
     public DbSet<PaidBoostSuggestion> PaidBoostSuggestions => Set<PaidBoostSuggestion>();
+
+    /// <summary>
+    /// Obtém os pedidos de geração de pacotes de ideias.
+    /// </summary>
+    public DbSet<ContentIdeaPackGeneration> ContentIdeaPackGenerations => Set<ContentIdeaPackGeneration>();
+
+    /// <summary>
+    /// Obtém os pacotes de ideias.
+    /// </summary>
+    public DbSet<ContentIdeaPack> ContentIdeaPacks => Set<ContentIdeaPack>();
+
+    /// <summary>
+    /// Obtém as ideias dos pacotes.
+    /// </summary>
+    public DbSet<ContentIdea> ContentIdeas => Set<ContentIdea>();
+
+    /// <summary>
+    /// Obtém os snapshots de materialização de pacotes de ideias.
+    /// </summary>
+    public DbSet<ContentIdeaPackMaterialization> ContentIdeaPackMaterializations => Set<ContentIdeaPackMaterialization>();
+
+    /// <summary>
+    /// Obtém os checkpoints de slides de carrossel gerados.
+    /// </summary>
+    public DbSet<GeneratedCarouselSlideCheckpoint> GeneratedCarouselSlideCheckpoints => Set<GeneratedCarouselSlideCheckpoint>();
 
     /// <summary>
     /// Obtém linhas de outbox compartilhadas gravadas na mesma transação do claim do job orgânico.

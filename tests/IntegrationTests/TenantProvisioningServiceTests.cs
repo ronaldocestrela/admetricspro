@@ -176,19 +176,8 @@ public sealed class TenantProvisioningServiceTests
         passwordHasher.VerifyPassword(adminUser.PasswordHash, "Integracao#2026!").Should().BeTrue();
     }
 
-    private static async Task EnsureDatabaseCreatedAsync(string connectionString)
-    {
-        await using var connection = new SqlConnection(new SqlConnectionStringBuilder(connectionString)
-        {
-            InitialCatalog = "master"
-        }.ConnectionString);
-
-        await connection.OpenAsync();
-        var databaseName = new SqlConnectionStringBuilder(connectionString).InitialCatalog;
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"IF DB_ID('{databaseName}') IS NULL CREATE DATABASE [{databaseName}]";
-        await command.ExecuteNonQueryAsync();
-    }
+    private static Task EnsureDatabaseCreatedAsync(string connectionString) =>
+        SqlServerTestDatabase.EnsureDatabaseCreatedAsync(connectionString);
 
     private static string WithDatabase(string connectionString, string databaseName)
     {

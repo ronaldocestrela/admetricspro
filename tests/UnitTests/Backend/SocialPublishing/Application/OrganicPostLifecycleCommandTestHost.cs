@@ -227,6 +227,10 @@ internal sealed class InMemoryOrganicPostRepository : IOrganicPostRepository
         return Task.FromResult<IReadOnlyList<OrganicPostTractionCandidate>>(fromPosts);
     }
 
+    /// <inheritdoc />
+    public Task<OrganicPost?> GetByIdeaIdAsync(Guid ideaId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(AllPosts.FirstOrDefault(post => post.IdeaId == ideaId));
+
     /// <summary>
     /// Candidatos explícitos para testes de scan de tração.
     /// </summary>
@@ -272,6 +276,13 @@ internal sealed class InMemoryApprovalLinkRepository : IApprovalLinkRepository
 
         return Task.FromResult(count);
     }
+
+    /// <inheritdoc />
+    public Task<ApprovalLink?> GetActiveByWorkspaceAsync(
+        Guid workspaceId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(AllLinks.FirstOrDefault(link => link.WorkspaceId == workspaceId && link.IsActiveAt(utcNow)));
 }
 
 /// <summary>

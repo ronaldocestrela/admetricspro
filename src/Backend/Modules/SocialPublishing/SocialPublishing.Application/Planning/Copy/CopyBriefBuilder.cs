@@ -20,7 +20,7 @@ public static class CopyBriefBuilder
         ArgumentNullException.ThrowIfNull(slot);
 
         var formatInstruction = CopyFormatInstructions.Get(slot.Platform, slot.Format);
-        var maxCaption = CaptionLimits.GetMaxLength(slot.Platform);
+        var maxCaption = CaptionLimits.GetMaxLength(slot.Platform, slot.Format);
 
         return new CopyBrief(
             brandVoice.Persona,
@@ -42,6 +42,10 @@ public static class CopyBriefBuilder
             brandVoice.BusinessProfile?.Differentiators,
             brandVoice.VisualIdentity?.PrimaryColor,
             brandVoice.VisualIdentity?.SecondaryColor,
-            brandVoice.VisualIdentity?.AccentColor);
+            brandVoice.VisualIdentity?.AccentColor,
+            slot.IdeaHook,
+            slot.IdeaCta,
+            slot.IdeaScript,
+            slot.IdeaVisualDirection);
     }
 }

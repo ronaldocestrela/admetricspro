@@ -1,0 +1,128 @@
+@namespace WebApp.Components.Social
+@using Microsoft.AspNetCore.Components.Forms
+@using BuildingBlocks.Domain.Primitives
+@using SocialPublishing.Application.Ideation.DTOs
+@using WebApp.Services.Social
+@inject ISocialPublishingClient SocialClient
+
+@if (IsOpen)
+{
+    <div class="modal-backdrop" data-testid="generate-idea-pack-dialog-backdrop" @onclick="RequestClose">
+        <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="generate-idea-pack-title" data-testid="generate-idea-pack-dialog" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2 class="h5 mb-0" id="generate-idea-pack-title">Gerar ideias</h2>
+                <button type="button" class="btn-close" aria-label="Fechar" data-testid="generate-idea-pack-close" @onclick="RequestClose"></button>
+            </div>
+            <div class="modal-body">
+                @if (!string.IsNullOrEmpty(_formError))
+                {
+                    <div class="alert alert-danger" data-testid="generate-idea-pack-form-error">@_formError</div>
+                }
+                <div class="mb-3">
+                    <label class="form-label" for="generate-idea-pack-range-start">Início</label>
+                    <InputDate TValue="DateOnly" id="generate-idea-pack-range-start" class="form-control" data-testid="generate-idea-pack-range-start" @bind-Value="_rangeStart" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="generate-idea-pack-range-end">Fim</label>
+                    <InputDate TValue="DateOnly" id="generate-idea-pack-range-end" class="form-control" data-testid="generate-idea-pack-range-end" @bind-Value="_rangeEnd" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="generate-idea-pack-posts-per-week">Ideias por semana (1–7)</label>
+                    <input id="generate-idea-pack-posts-per-week" type="number" class="form-control" data-testid="generate-idea-pack-posts-per-week" @bind="_postsPerWeek" min="1" max="7" />
+                </div>
+                <p class="text-muted small">Fuso: @TimeZoneId</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-testid="generate-idea-pack-cancel" @onclick="RequestClose">Cancelar</button>
+                <button type="button" class="btn btn-primary" data-testid="generate-idea-pack-confirm" disabled="@_isGenerating" @onclick="ConfirmAsync">
+                    @(_isGenerating ? "Gerando…" : "Gerar")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>
+    /// Indica se o diálogo está visível.
+    /// </summary>
+    [Parameter]
+    public bool IsOpen { get; set; }
+
+    /// <summary>
+    /// Workspace que receberá o pacote.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public Guid WorkspaceId { get; set; }
+
+    /// <summary>
+    /// Fuso IANA usado na ideação.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public string TimeZoneId { get; set; } = "America/Sao_Paulo";
+
+    /// <summary>
+    /// Fecha o diálogo.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <summary>
+    /// Notifica o início da geração para o painel exibir Running.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnGenerationStarted { get; set; }
+
+    /// <summary>
+    /// Entrega o pacote gerado ou a falha estável.
+    /// </summary>
+    [Parameter]
+    public EventCallback<Result<ContentIdeaPackDto>> OnGenerationCompleted { get; set; }
+
+    private bool _isGenerating;
+    private string? _formError;
+    private DateOnly _rangeStart = DateOnly.FromDateTime(DateTime.UtcNow);
+    private DateOnly _rangeEnd = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(13);
+    private int _postsPerWeek = 5;
+
+    private async Task ConfirmAsync()
+    {
+        if (WorkspaceId == Guid.Empty)
+        {
+            _formError = "Selecione um workspace.";
+            return;
+        }
+
+        if (_rangeEnd < _rangeStart)
+        {
+            _formError = "A data final deve ser igual ou posterior à inicial.";
+            return;
+        }
+
+        _isGenerating = true;
+        _formError = null;
+        await OnGenerationStarted.InvokeAsync();
+        StateHasChanged();
+
+        var result = await SocialClient.GenerateIdeaPackAsync(
+            WorkspaceId,
+            _rangeStart,
+            _rangeEnd,
+            TimeZoneId,
+            _postsPerWeek);
+
+        _isGenerating = false;
+        await OnGenerationCompleted.InvokeAsync(result);
+        if (result.IsSuccess)
+        {
+            await RequestClose();
+        }
+    }
+
+    private async Task RequestClose()
+    {
+        _isGenerating = false;
+        _formError = null;
+        await OnClose.InvokeAsync();
+    }
+}

@@ -4,6 +4,8 @@ using BuildingBlocks.Application.Security;
 using BuildingBlocks.Domain.Primitives;
 using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Posts.DTOs;
+using SocialPublishing.Domain;
+using SocialPublishing.Domain.Posts;
 using SocialPublishing.Domain.Publications;
 
 namespace SocialPublishing.Application.Posts.Commands.SchedulePost;
@@ -61,6 +63,11 @@ public sealed class SchedulePostCommandHandler : ICommandHandler<SchedulePostCom
         }
 
         var post = loadResult.Value;
+        if (!OrganicPublicationSupport.CanCreatePublicationJob(post.Format))
+        {
+            return Result<OrganicPostDto>.Failure(SocialErrors.PublishFormatUnsupported);
+        }
+
         var transition = post.Schedule();
         if (transition.IsFailure)
         {

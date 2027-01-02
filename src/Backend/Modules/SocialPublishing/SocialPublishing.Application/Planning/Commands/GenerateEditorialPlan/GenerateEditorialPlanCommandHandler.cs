@@ -250,6 +250,7 @@ public sealed class GenerateEditorialPlanCommandHandler : ICommandHandler<Genera
 
         var composed = EditorialCaptionComposer.Compose(
             slot.Platform,
+            slot.Format,
             copyResult.Value.Caption,
             copyResult.Value.HashtagGroups);
 

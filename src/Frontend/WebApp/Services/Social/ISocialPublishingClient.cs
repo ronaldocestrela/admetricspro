@@ -4,9 +4,12 @@ using SocialPublishing.Application.Connections.Commands.CompleteOrganicAuthoriza
 using SocialPublishing.Application.Connections.DTOs;
 using SocialPublishing.Application.Approvals.DTOs;
 using SocialPublishing.Application.Connections.Queries.StartOrganicAuthorization;
+using SocialPublishing.Application.Ideation;
+using SocialPublishing.Application.Ideation.DTOs;
 using SocialPublishing.Application.Planning.DTOs;
 using SocialPublishing.Application.Posts.DTOs;
 using SocialPublishing.Application.Traction.DTOs;
+using SocialPublishing.Domain.Ideation;
 using SocialPublishing.Domain.Brand;
 using SocialPublishing.Domain.Connections;
 using SocialPublishing.Domain.Posts;
@@ -333,5 +336,153 @@ public interface ISocialPublishingClient
     Task<Result<PaidBoostSuggestionDto>> DismissBoostSuggestionAsync(
         Guid workspaceId,
         Guid suggestionId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Enfileira a ideação e acompanha a corrida até o pacote ficar disponível.
+    /// </summary>
+    /// <param name="workspaceId">Workspace proprietário.</param>
+    /// <param name="rangeStart">Início inclusivo.</param>
+    /// <param name="rangeEnd">Fim inclusivo.</param>
+    /// <param name="timeZoneId">Fuso IANA.</param>
+    /// <param name="postsPerWeek">Teto semanal.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Pacote proposto ou falha estável, inclusive <c>Social.StrategyRequired</c>.</returns>
+    Task<Result<ContentIdeaPackDto>> GenerateIdeaPackAsync(
+        Guid workspaceId,
+        DateOnly rangeStart,
+        DateOnly rangeEnd,
+        string timeZoneId,
+        int postsPerWeek,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lista pacotes do workspace cujo intervalo cruza a janela civil.
+    /// </summary>
+    /// <param name="workspaceId">Workspace proprietário.</param>
+    /// <param name="from">Início inclusivo.</param>
+    /// <param name="to">Fim inclusivo.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Pacotes no intervalo ou falha semântica.</returns>
+    Task<Result<IReadOnlyList<ContentIdeaPackDto>>> ListIdeaPacksAsync(
+        Guid workspaceId,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lê um pacote pelo identificador.
+    /// </summary>
+    /// <param name="workspaceId">Workspace proprietário.</param>
+    /// <param name="packId">Identificador do pacote.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Pacote e ideias ou falha semântica.</returns>
+    Task<Result<ContentIdeaPackDto>> GetIdeaPackAsync(
+        Guid workspaceId,
+        Guid packId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lê o pacote originado por uma corrida.
+    /// </summary>
+    /// <param name="workspaceId">Workspace proprietário.</param>
+    /// <param name="runId">Corrida de origem.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Pacote ou falha semântica.</returns>
+    Task<Result<ContentIdeaPackDto>> GetIdeaPackByRunAsync(
+        Guid workspaceId,
+        Guid runId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Revisa gancho, ângulo, CTA, roteiro e direção visual de uma ideia.
+    /// </summary>
+    /// <param name="workspaceId">Workspace proprietário.</param>
+    /// <param name="packId">Pacote alvo.</param>
+    /// <param name="ideaId">Ideia alvo.</param>
+    /// <param name="hook">Novo gancho.</param>
+    /// <param name="angle">Novo ângulo.</param>
+    /// <param name="cta">Novo CTA.</param>
+    /// <param name="visualDirection">Nova direção visual.</param>
+    /// <param name="scenes">Novo roteiro.</param>
+    /// <param name="slides">Novos slides.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Status do pacote após a revisão.</returns>
+    Task<Result<IdeaPackMutationDto>> ReviseIdeaAsync(
+        Guid workspaceId,
+        Guid packId,
+        Guid ideaId,
+        string hook,
+        string angle,
+        string cta,
+        string? visualDirection,
+        IReadOnlyList<ContentIdeaScene> scenes,
+        IReadOnlyList<ContentIdeaSlide> slides,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Dropa uma ideia e revalida as quotas do pacote.
+    /// </summary>
+    /// <param name="workspaceId">Workspace proprietário.</param>
+    /// <param name="packId">Pacote alvo.</param>
+    /// <param name="ideaId">Ideia a dropar.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Status do pacote após o drop.</returns>
+    Task<Result<IdeaPackMutationDto>> DropIdeaAsync(
+        Guid workspaceId,
+        Guid packId,
+        Guid ideaId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Envia o pacote ao portal do cliente.
+    /// </summary>
+    /// <param name="workspaceId">Workspace proprietário.</param>
+    /// <param name="packId">Pacote alvo.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Status e token em claro quando um link novo foi emitido.</returns>
+    Task<Result<IdeaPackSubmittedDto>> SubmitIdeaPackAsync(
+        Guid workspaceId,
+        Guid packId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Decide o pacote pela agência quando o portal está dispensado.
+    /// </summary>
+    /// <param name="workspaceId">Workspace proprietário.</param>
+    /// <param name="packId">Pacote alvo.</param>
+    /// <param name="decision">Aprovar, recusar ou pedir ajuste.</param>
+    /// <param name="comment">Comentário obrigatório em recusa e ajuste.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Status do pacote após a decisão.</returns>
+    Task<Result<IdeaPackMutationDto>> DecideIdeaPackAsync(
+        Guid workspaceId,
+        Guid packId,
+        IdeaPackDecision decision,
+        string? comment,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retenta a materialização de um pacote aprovado.
+    /// </summary>
+    /// <param name="workspaceId">Workspace proprietário.</param>
+    /// <param name="packId">Pacote aprovado.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Posts criados e falhas restantes.</returns>
+    Task<Result<MaterializedIdeaPackDto>> MaterializeIdeaPackAsync(
+        Guid workspaceId,
+        Guid packId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gera vídeo para post aprovado de Reel, TikTok ou Story em vídeo.
+    /// </summary>
+    /// <param name="workspaceId">Workspace proprietário.</param>
+    /// <param name="postId">Identificador do post.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Post com mídia anexada ou falha de negócio.</returns>
+    Task<Result<OrganicPostDto>> GeneratePostVideoAsync(
+        Guid workspaceId,
+        Guid postId,
         CancellationToken cancellationToken = default);
 }

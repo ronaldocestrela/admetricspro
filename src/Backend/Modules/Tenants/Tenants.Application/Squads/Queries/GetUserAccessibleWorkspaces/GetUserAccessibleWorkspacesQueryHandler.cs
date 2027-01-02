@@ -53,7 +53,8 @@ public sealed class GetUserAccessibleWorkspacesQueryHandler : IQueryHandler<GetU
                 w.Segment,
                 w.IsActive,
                 w.CreatedAtUtc,
-                w.UpdatedAtUtc))
+                w.UpdatedAtUtc,
+                w.ClientOrganicApprovalRequired))
             .ToList();
 
         return Result<IReadOnlyList<WorkspaceDto>>.Success(filteredDtos);

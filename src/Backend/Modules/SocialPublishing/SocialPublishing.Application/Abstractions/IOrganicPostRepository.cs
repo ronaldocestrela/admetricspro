@@ -87,4 +87,13 @@ public interface IOrganicPostRepository
     Task<IReadOnlyList<OrganicPostTractionCandidate>> ListPublishedForTractionAsync(
         DateTime publishedSinceUtc,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Obtém o post materializado a partir da ideia, se existir.
+    /// </summary>
+    /// <param name="ideaId">Identificador da ideia de origem.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>O post ou <c>null</c>.</returns>
+    Task<OrganicPost?> GetByIdeaIdAsync(Guid ideaId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<OrganicPost?>(null);
 }

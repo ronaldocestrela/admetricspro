@@ -2,6 +2,7 @@ using BuildingBlocks.Domain.Primitives;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Tenants.Application.Workspaces.Commands.CreateWorkspace;
+using Tenants.Application.Workspaces.Commands.SetWorkspaceClientOrganicApproval;
 using Tenants.Application.Workspaces.Commands.ToggleWorkspaceStatus;
 using Tenants.Application.Workspaces.Commands.UpdateWorkspace;
 using Tenants.Application.Workspaces.DTOs;
@@ -195,4 +196,52 @@ public sealed class WorkspacesController : ControllerBase
 
         return Ok(result);
     }
+
+    /// <summary>
+    /// Define se o workspace exige o portal do cliente para decidir pacotes de ideias.
+    /// </summary>
+    /// <param name="id">Identificador do workspace.</param>
+    /// <param name="request">Flag do contrato.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Resultado da operação.</returns>
+    [HttpPatch("{id:guid}/client-organic-approval")]
+    [EndpointSummary("Define se o workspace exige o portal do cliente para decidir pacotes de ideias")]
+    [ProducesResponseType(typeof(Result), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Result), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(Result), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Result), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Result>> SetClientOrganicApproval(
+        [FromRoute] Guid id,
+        [FromBody] SetWorkspaceClientOrganicApprovalRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null)
+        {
+            return BadRequest(Result.Failure(
+                Error.Validation("Request.Null", "O corpo da requisição não pode ser nulo.")));
+        }
+
+        var result = await _sender.SendAsync(
+            new SetWorkspaceClientOrganicApprovalCommand(id, request.Required),
+            cancellationToken);
+        if (result.IsFailure)
+        {
+            return result.Error.Type switch
+            {
+                ErrorType.Unauthorized => Unauthorized(result),
+                ErrorType.Forbidden => StatusCode(StatusCodes.Status403Forbidden, result),
+                ErrorType.NotFound => NotFound(result),
+                _ => BadRequest(result)
+            };
+        }
+
+        return Ok(result);
+    }
 }
+
+/// <summary>
+/// Corpo para alterar a obrigatoriedade do portal de aprovação orgânica.
+/// </summary>
+/// <param name="Required"><c>true</c> para exigir o portal do cliente.</param>
+public sealed record SetWorkspaceClientOrganicApprovalRequest(bool Required);

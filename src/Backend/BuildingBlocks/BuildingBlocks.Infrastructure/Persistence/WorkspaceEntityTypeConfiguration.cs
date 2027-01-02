@@ -44,5 +44,9 @@ public sealed class WorkspaceEntityTypeConfiguration : IEntityTypeConfiguration<
 
         builder.Property(workspace => workspace.UpdatedAtUtc)
             .IsRequired(false);
+
+        builder.Property(workspace => workspace.ClientOrganicApprovalRequired)
+            .IsRequired()
+            .HasDefaultValue(true);
     }
 }

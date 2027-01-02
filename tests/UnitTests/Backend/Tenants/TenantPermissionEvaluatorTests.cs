@@ -467,6 +467,32 @@ public sealed class TenantPermissionEvaluatorTests
     }
 
     /// <summary>
+    /// Valida que papéis operacionais de gestão incluem SocialApprovalDecide.
+    /// </summary>
+    [Theory]
+    [InlineData(TenantRole.Owner)]
+    [InlineData(TenantRole.Admin)]
+    [InlineData(TenantRole.SquadLeader)]
+    [InlineData(TenantRole.MediaManager)]
+    public void GetPermissionsForRole_DeveIncluirSocialApprovalDecide(TenantRole role)
+    {
+        var permissions = _evaluator.GetPermissionsForRole(role);
+        permissions.Should().Contain(TenantPermission.SocialApprovalDecide);
+    }
+
+    /// <summary>
+    /// Valida que Analyst e Guest não possuem SocialApprovalDecide.
+    /// </summary>
+    [Theory]
+    [InlineData(TenantRole.Analyst)]
+    [InlineData(TenantRole.Guest)]
+    public void GetPermissionsForRole_NaoDeveIncluirSocialApprovalDecideParaLeitura(TenantRole role)
+    {
+        var permissions = _evaluator.GetPermissionsForRole(role);
+        permissions.Should().NotContain(TenantPermission.SocialApprovalDecide);
+    }
+
+    /// <summary>
     /// Valida isolamento de carteira para SocialCopilotGenerate.
     /// </summary>
     [Fact]

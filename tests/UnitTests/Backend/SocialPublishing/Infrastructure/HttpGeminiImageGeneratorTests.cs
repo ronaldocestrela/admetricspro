@@ -44,6 +44,31 @@ public sealed class HttpGeminiImageGeneratorTests
     }
 
     /// <summary>
+    /// Story estático envia aspect_ratio 9:16 ao provedor.
+    /// </summary>
+    [Fact]
+    public async Task GenerateAsync_StoryImage_DeveEnviarAspectRatio916()
+    {
+        string? body = null;
+        var handler = new TestHttpMessageHandler(async (request, _) =>
+        {
+            body = request.Content is null ? null : await request.Content.ReadAsStringAsync();
+            return SuccessInteractionResponse(MinimalPng);
+        });
+        var generator = CreateGenerator(handler);
+        var brief = SampleBrief() with
+        {
+            AspectRatio = ImageBriefBuilder.StoryAspectRatio,
+            Format = OrganicPostFormat.StoryImage,
+        };
+
+        var result = await generator.GenerateAsync(brief, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        body.Should().Contain("9:16");
+    }
+
+    /// <summary>
     /// HTTP 500 retorna ImageGenerationFailed.
     /// </summary>
     [Fact]

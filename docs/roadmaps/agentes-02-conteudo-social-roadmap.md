@@ -80,6 +80,8 @@ Objetivo: o enum e as regras existem. Nenhum worker chama a rede para Story.
 
 ## 3. Fase 2 — Agente de social media
 
+**Status:** implementada em 2026-12-29. Spec em [social-publishing.md](../modules/social-publishing.md) seção 7.5. Decisão em [ADR 0059](../adr/0059-content-ideation-from-strategy.md).
+
 Objetivo: dado um intervalo e a estratégia vigente, devolver ideias. Não criar `OrganicPost` ainda.
 
 ### Subfase 2.1 — Ideia
@@ -105,6 +107,8 @@ Objetivo: dado um intervalo e a estratégia vigente, devolver ideias. Não criar
 ---
 
 ## 4. Fase 3 — Aprovação e materialização
+
+**Status:** implementada em 2026-12-30. Spec em [social-publishing.md](../modules/social-publishing.md) seção 7.6. Decisão em [ADR 0065](../adr/0065-idea-pack-approval-and-materialization.md). A UI Blazor foi entregue na Fase 6.
 
 Objetivo: o cliente aprova o pacote. Os posts nascem em `Draft` com legenda. Mídia continua vazia.
 
@@ -136,6 +140,8 @@ Objetivo: o cliente aprova o pacote. Os posts nascem em `Draft` com legenda. Mí
 
 ## 5. Fase 4 — Gerador de imagens
 
+**Status:** implementada em 2026-12-31. Spec em [social-publishing.md](../modules/social-publishing.md) (POST `:generate-image`) e [agents.md](../modules/agents.md). Decisão em [ADR 0066](../adr/0066-organic-carousel-and-story-image-generation.md). A UI Blazor foi entregue na Fase 6. Vídeo permanece na Fase 5.
+
 Objetivo: estender o ADR 0051 para carrossel e Story estático. `FeedImage` permanece como está.
 
 ### Subfase 4.1 — Brief
@@ -157,12 +163,14 @@ Objetivo: estender o ADR 0051 para carrossel e Story estático. `FeedImage` perm
 
 ### Subfase 4.4 — API
 
-* **4.4.1 (TDD - Red / Green):** `POST /api/v1/social/posts/{id}:generate-image` aceita carrossel e Story quando as regras passam. Resposta `Result<UserInitiatedJobDto>` com messaging ligado, como no adendo do ADR 0051. `GET` do job até `Succeeded`.
+* **4.4.1 (TDD - Red / Green):** `POST /api/v1/social/posts/{id}:generate-image` aceita carrossel e Story quando as regras passam. `FeedImage` legado mantém `OrganicPostDto` síncrono ou `UserInitiatedJobDto`. Carrossel e Story devolvem aceite com `runId`; o `GET` da corrida vai até estado terminal.
 * **4.4.2 (Docs):** Exemplos por formato.
 
 ---
 
 ## 6. Fase 5 — Gerador de vídeos
+
+**Status:** implementada em 2027-01-01. Spec em [social-publishing.md](../modules/social-publishing.md) (POST `:generate-video`) e [agents.md](../modules/agents.md). Decisão em [ADR 0060](../adr/0060-organic-video-generation.md). Fornecedor: Gemini Omni Flash. Duração gerada: teto de 15 s. Legenda queimada: não suportada pelo adaptador. A UI Blazor foi entregue na Fase 6.
 
 Objetivo: a partir do roteiro aprovado, gravar um MP4 válido. O fornecedor é decisão de ADR na abertura da fase, não um nome fixo neste roadmap. Critério do adaptador: gera 9:16, duração configurável dentro do teto, devolve bytes, não exige prompt livre do browser, segredo em `.env`.
 
@@ -218,6 +226,8 @@ Objetivo: a agência acompanha pacote, aprovação e geração sem sair do calen
 * **6.3.2 (TDD - Green):** Reusar o acompanhamento de job que a imagem de feed já tiver. Se ainda for só recarregar a página, o teste exige o estado `Running` visível e o estado `Failed` com o código estável.
 * **6.3.3 (Docs):** Estados do card.
 
+**Status:** implementada em 2027-01-01. Spec em [social-publishing.md](../modules/social-publishing.md) seções 11.1, 11.3 e 11.5 e em [frontend-blazor.md](../modules/frontend-blazor.md).
+
 ---
 
 ## 8. Fora de escopo
@@ -232,7 +242,7 @@ Objetivo: a agência acompanha pacote, aprovação e geração sem sair do calen
 * [ ] Pacote recusado pelo gate não vira post.
 * [ ] Aprovação materializa rascunhos idempotentes e não anexa mídia.
 * [ ] Carrossel só substitui a coleção quando todos os slides existem.
-* [ ] Vídeo passa por object storage e por sonda de proporção e duração.
-* [ ] Story não dispara `PublicationJob`.
-* [ ] Sem estratégia vigente, o calendário atual continua funcionando.
-* [ ] Spec de social atualizada e ADRs 0059 e 0060 publicados.
+* [x] Vídeo passa por object storage e por sonda de proporção e duração.
+* [x] Story não dispara `PublicationJob`.
+* [x] Sem estratégia vigente, o calendário atual continua funcionando.
+* [x] Spec de social atualizada e ADRs 0059 e 0060 publicados.

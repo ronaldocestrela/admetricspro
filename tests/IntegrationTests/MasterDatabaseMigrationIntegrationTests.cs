@@ -83,18 +83,8 @@ public sealed class MasterDatabaseMigrationIntegrationTests
         await TableShouldExistAsync(masterConnString, "Tenants");
     }
 
-    private static async Task EnsureDatabaseCreatedAsync(string connectionString)
-    {
-        var builder = new SqlConnectionStringBuilder(connectionString);
-        var targetDb = builder.InitialCatalog;
-        builder.InitialCatalog = "master";
-
-        await using var connection = new SqlConnection(builder.ConnectionString);
-        await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"IF DB_ID('{targetDb}') IS NULL CREATE DATABASE [{targetDb}]";
-        await command.ExecuteNonQueryAsync();
-    }
+    private static Task EnsureDatabaseCreatedAsync(string connectionString) =>
+        SqlServerTestDatabase.EnsureDatabaseCreatedAsync(connectionString);
 
     private static string WithDatabase(string connectionString, string databaseName)
     {

@@ -172,6 +172,11 @@ services:
       - SocialImageAi__ApiKey=${SocialImageAi__ApiKey:-}
       - SocialImageAi__ImageSize=${SocialImageAi__ImageSize:-1K}
       - SocialImageAi__TimeoutSeconds=${SocialImageAi__TimeoutSeconds:-90}
+      - SocialVideoAi__BaseUrl=${SocialVideoAi__BaseUrl:-https://generativelanguage.googleapis.com}
+      - SocialVideoAi__Model=${SocialVideoAi__Model:-gemini-omni-1.2-flash}
+      - SocialVideoAi__ApiKey=${SocialVideoAi__ApiKey:-}
+      - SocialVideoAi__Resolution=${SocialVideoAi__Resolution:-1080p}
+      - SocialVideoAi__TimeoutSeconds=${SocialVideoAi__TimeoutSeconds:-240}
       - SocialPublishing__Media__LocalRoot=/app/data/social-media
       - ObjectStorage__Provider=${ObjectStorage__Provider:-Local}
       - ObjectStorage__ServiceUrl=http://minio:9000

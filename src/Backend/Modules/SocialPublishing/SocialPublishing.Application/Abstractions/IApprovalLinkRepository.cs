@@ -40,4 +40,16 @@ public interface IApprovalLinkRepository
         Guid workspaceId,
         DateTime revokedAtUtc,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Obtém o link ainda ativo do workspace, se existir.
+    /// </summary>
+    /// <param name="workspaceId">Workspace proprietário.</param>
+    /// <param name="utcNow">Instante UTC de referência.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>O link ativo ou <c>null</c>.</returns>
+    Task<ApprovalLink?> GetActiveByWorkspaceAsync(
+        Guid workspaceId,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default);
 }

@@ -1,5 +1,7 @@
 using Agents.Application.Abstractions;
 using Agents.Application.Runs.DTOs;
+using Agents.Domain;
+using Agents.Domain.Runs;
 using BuildingBlocks.Application.Messaging;
 using BuildingBlocks.Application.MultiTenancy;
 using BuildingBlocks.Domain.Primitives;
@@ -54,6 +56,13 @@ public sealed class EnqueueAgentRunCommandHandler : ICommandHandler<EnqueueAgent
     /// <inheritdoc />
     public Task<Result<EnqueueAgentRunDto>> Handle(
         EnqueueAgentRunCommand request,
-        CancellationToken cancellationToken) =>
-        _enqueue.EnqueueAsync(request, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        if (request.Kind is AgentKind.ImageGeneration or AgentKind.VideoGeneration)
+        {
+            return Task.FromResult(Result<EnqueueAgentRunDto>.Failure(AgentsErrors.KindRequiresSocialTrigger));
+        }
+
+        return _enqueue.EnqueueAsync(request, cancellationToken);
+    }
 }

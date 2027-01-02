@@ -52,7 +52,15 @@ public sealed class GenerateSlotCopyCommandHandler : ICommandHandler<GenerateSlo
             return Result<GeneratedCopyDto>.Failure(SocialErrors.BrandVoiceNotFound);
         }
 
-        var slotInput = new EditorialSlotCopyInput(request.LocalDate, request.Pillar, request.Platform, request.Format);
+        var slotInput = new EditorialSlotCopyInput(
+            request.LocalDate,
+            request.Pillar,
+            request.Platform,
+            request.Format,
+            request.IdeaHook,
+            request.IdeaCta,
+            request.IdeaScript,
+            request.IdeaVisualDirection);
         var brief = CopyBriefBuilder.Build(brandVoice, slotInput);
 
         var generated = await _creativeGenerator.GenerateAsync(brief, cancellationToken);
@@ -66,7 +74,7 @@ public sealed class GenerateSlotCopyCommandHandler : ICommandHandler<GenerateSlo
             brandVoice.HashtagLimit,
             generated.Value);
 
-        var accepted = CopyAcceptanceGate.Validate(brandVoice, request.Platform, sanitizedDraft);
+        var accepted = CopyAcceptanceGate.Validate(brandVoice, request.Platform, request.Format, sanitizedDraft);
         if (accepted.IsFailure)
         {
             return Result<GeneratedCopyDto>.Failure(accepted.Error);

@@ -39,7 +39,8 @@ public sealed class GetWorkspaceByIdQueryHandler : IQueryHandler<GetWorkspaceByI
             workspace.Segment,
             workspace.IsActive,
             workspace.CreatedAtUtc,
-            workspace.UpdatedAtUtc);
+            workspace.UpdatedAtUtc,
+            workspace.ClientOrganicApprovalRequired);
 
         return Result<WorkspaceDto>.Success(dto);
     }

@@ -4,6 +4,7 @@ namespace SocialPublishing.Domain.Posts;
 
 /// <summary>
 /// Regras nomeadas de proporção de mídia orgânica (tolerância relativa de 1%).
+/// Feed e carrossel aceitam 1:1 e 4:5; Reel, TikTok e Story aceitam 9:16.
 /// </summary>
 public static class AspectRatioRules
 {
@@ -72,7 +73,8 @@ public static class AspectRatioRules
         {
             OrganicPostFormat.FeedImage or OrganicPostFormat.FeedCarousel =>
                 aspectLabel is Label11 or Label45,
-            OrganicPostFormat.Reel or OrganicPostFormat.TikTokVideo =>
+            OrganicPostFormat.Reel or OrganicPostFormat.TikTokVideo
+                or OrganicPostFormat.StoryImage or OrganicPostFormat.StoryVideo =>
                 aspectLabel == Label916,
             _ => false
         };

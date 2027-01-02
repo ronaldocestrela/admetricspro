@@ -15,6 +15,7 @@ public sealed class ImageSharpFeedImageNormalizer : IGeneratedFeedImageNormalize
     private const int FeedWidth = 1080;
     private const int FeedHeight45 = 1350;
     private const int FeedHeight11 = 1080;
+    private const int StoryHeight916 = 1920;
 
     /// <inheritdoc />
     public async Task<Result<NormalizedFeedImage>> NormalizeAsync(
@@ -86,6 +87,13 @@ public sealed class ImageSharpFeedImageNormalizer : IGeneratedFeedImageNormalize
         {
             targetHeight = FeedHeight11;
             targetRatio = 1.0;
+            return true;
+        }
+
+        if (string.Equals(targetAspectLabel, AspectRatioRules.Label916, StringComparison.Ordinal))
+        {
+            targetHeight = StoryHeight916;
+            targetRatio = 9.0 / 16.0;
             return true;
         }
 

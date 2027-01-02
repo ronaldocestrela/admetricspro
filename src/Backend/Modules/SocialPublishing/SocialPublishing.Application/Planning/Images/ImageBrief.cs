@@ -25,6 +25,10 @@ namespace SocialPublishing.Application.Planning.Images;
 /// <param name="OptionalDirection">Direcionamento visual opcional da agência.</param>
 /// <param name="LogoReferenceContent">Bytes da logo do cliente para referência na IA, quando configurada.</param>
 /// <param name="LogoReferenceMimeType">MIME da logo de referência.</param>
+/// <param name="Format">Formato do post (feed, carrossel ou Story estático).</param>
+/// <param name="SlideTitle">Título do slide, quando o brief é de carrossel.</param>
+/// <param name="SlideIndex">Índice do slide, baseado em zero.</param>
+/// <param name="SlideCount">Quantidade total de slides do carrossel.</param>
 public sealed record ImageBrief(
     string CaptionBody,
     ContentPillar Pillar,
@@ -42,7 +46,11 @@ public sealed record ImageBrief(
     string ImageSize,
     string? OptionalDirection,
     byte[]? LogoReferenceContent,
-    string? LogoReferenceMimeType)
+    string? LogoReferenceMimeType,
+    OrganicPostFormat Format = OrganicPostFormat.FeedImage,
+    string? SlideTitle = null,
+    int? SlideIndex = null,
+    int? SlideCount = null)
 {
     /// <summary>
     /// Indica se há logo de referência anexada ao brief.
@@ -58,7 +66,21 @@ public sealed record ImageBrief(
     public string ToPromptText()
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Crie uma arte estática para post de feed em rede social.");
+        sb.AppendLine(Format switch
+        {
+            OrganicPostFormat.StoryImage => "Crie uma arte estática vertical para Story em rede social.",
+            OrganicPostFormat.FeedCarousel => "Crie uma arte estática para um slide de carrossel em rede social.",
+            _ => "Crie uma arte estática para post de feed em rede social.",
+        });
+        if (Format == OrganicPostFormat.FeedCarousel && SlideIndex is int index && SlideCount is int count)
+        {
+            sb.AppendLine($"Slide {index + 1} de {count}.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(SlideTitle))
+        {
+            sb.AppendLine($"Título do slide: {SlideTitle}");
+        }
         sb.AppendLine($"Persona da marca: {Persona}");
         sb.AppendLine($"Tom: {Tone}");
         if (!string.IsNullOrWhiteSpace(BusinessSummary))

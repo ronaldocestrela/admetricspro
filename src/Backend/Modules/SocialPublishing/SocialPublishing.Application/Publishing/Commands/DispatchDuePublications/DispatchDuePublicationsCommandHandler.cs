@@ -148,6 +148,11 @@ public sealed class DispatchDuePublicationsCommandHandler
                 return JobProcessOutcome.Skipped;
             }
 
+            if (!OrganicPublicationSupport.CanCreatePublicationJob(post.Format))
+            {
+                return await FinalizeDeadLetterAsync(claimed, post, cancellationToken);
+            }
+
             if (!_rateLimitPolicy.HasAttemptsRemaining(claimed.AttemptCount))
             {
                 return await FinalizeDeadLetterAsync(claimed, post, cancellationToken);

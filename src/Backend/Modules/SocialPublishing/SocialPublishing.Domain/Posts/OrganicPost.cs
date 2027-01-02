@@ -26,7 +26,8 @@ public sealed class OrganicPost : AggregateRoot<Guid>
         string caption,
         DateTime scheduledAtUtc,
         OrganicPostStatus status,
-        DateTime createdAtUtc)
+        DateTime createdAtUtc,
+        Guid? ideaId = null)
         : base(id)
     {
         WorkspaceId = workspaceId;
@@ -38,6 +39,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
         ScheduledAtUtc = scheduledAtUtc;
         Status = status;
         CreatedAtUtc = createdAtUtc;
+        IdeaId = ideaId;
     }
 
     private OrganicPost()
@@ -103,9 +105,25 @@ public sealed class OrganicPost : AggregateRoot<Guid>
     public string? ClientApprovalComment { get; private set; }
 
     /// <summary>
-    /// Obtém a coleção de mídias associadas ao post.
+    /// Obtém a ideia de origem quando o post nasceu da materialização de um pacote.
     /// </summary>
-    public IReadOnlyList<OrganicMediaAsset> Media => _media.AsReadOnly();
+    public Guid? IdeaId { get; private set; }
+
+    /// <summary>
+    /// Obtém a coleção de mídias associadas ao post, ordenada por <see cref="OrganicMediaAsset.SortOrder"/>.
+    /// </summary>
+    public IReadOnlyList<OrganicMediaAsset> Media =>
+        _media.OrderBy(asset => asset.SortOrder).ThenBy(asset => asset.Id).ToList();
+
+    /// <summary>
+    /// Reordena a coleção persistida de mídia pelo índice do carrossel após materialização.
+    /// </summary>
+    public void RestoreMediaOrder() =>
+        _media.Sort(static (left, right) =>
+        {
+            var byOrder = left.SortOrder.CompareTo(right.SortOrder);
+            return byOrder != 0 ? byOrder : left.Id.CompareTo(right.Id);
+        });
 
     /// <summary>
     /// Obtém o histórico de revisões de agendamento.
@@ -146,7 +164,13 @@ public sealed class OrganicPost : AggregateRoot<Guid>
             return Result<OrganicPost>.Failure(SocialErrors.ConnectionRequired);
         }
 
-        var captionValidation = ValidateCaption(platform, caption);
+        var formatSupport = OrganicFormatSupport.Validate(platform, format);
+        if (formatSupport.IsFailure)
+        {
+            return Result<OrganicPost>.Failure(formatSupport.Error);
+        }
+
+        var captionValidation = ValidateCaption(platform, format, caption);
         if (captionValidation.IsFailure)
         {
             return Result<OrganicPost>.Failure(captionValidation.Error);
@@ -194,7 +218,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Cria um rascunho editorial sem exigir mídia (Reel, carrossel e TikTok podem nascer vazios até anexação na UI).
+    /// Cria um rascunho editorial sem exigir mídia (Reel, carrossel, TikTok e Story podem nascer vazios até anexação na UI).
     /// </summary>
     /// <param name="workspaceId">Identificador do workspace.</param>
     /// <param name="connectionId">Conexão orgânica. <see cref="Guid.Empty"/> deixa o rascunho sem conta até a publicação.</param>
@@ -204,6 +228,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
     /// <param name="caption">Legenda composta (texto e hashtags).</param>
     /// <param name="localScheduledAt">Data/hora local desejada no fuso do workspace.</param>
     /// <param name="workspaceTimeZoneId">Identificador IANA do fuso (ex.: America/Sao_Paulo).</param>
+    /// <param name="ideaId">Ideia de origem, quando o rascunho nasce de um pacote aprovado.</param>
     /// <returns>Resultado com o post em <see cref="OrganicPostStatus.Draft"/> ou erro de validação.</returns>
     public static Result<OrganicPost> CreateEditorialDraft(
         Guid workspaceId,
@@ -213,14 +238,21 @@ public sealed class OrganicPost : AggregateRoot<Guid>
         ContentPillar pillar,
         string caption,
         DateTime localScheduledAt,
-        string workspaceTimeZoneId)
+        string workspaceTimeZoneId,
+        Guid? ideaId = null)
     {
         if (workspaceId == Guid.Empty)
         {
             return Result<OrganicPost>.Failure(SocialErrors.WorkspaceRequired);
         }
 
-        var captionValidation = ValidateCaption(platform, caption);
+        var formatSupport = OrganicFormatSupport.Validate(platform, format);
+        if (formatSupport.IsFailure)
+        {
+            return Result<OrganicPost>.Failure(formatSupport.Error);
+        }
+
+        var captionValidation = ValidateCaption(platform, format, caption);
         if (captionValidation.IsFailure)
         {
             return Result<OrganicPost>.Failure(captionValidation.Error);
@@ -242,7 +274,8 @@ public sealed class OrganicPost : AggregateRoot<Guid>
             caption,
             scheduledUtcResult.Value,
             OrganicPostStatus.Draft,
-            DateTime.UtcNow);
+            DateTime.UtcNow,
+            ideaId is Guid value && value != Guid.Empty ? value : null);
 
         return Result<OrganicPost>.Success(post);
     }
@@ -279,7 +312,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
             return Result.Failure(SocialErrors.CaptionRequired);
         }
 
-        var captionValidation = ValidateCaption(Platform, trimmed);
+        var captionValidation = ValidateCaption(Platform, Format, trimmed);
         if (captionValidation.IsFailure)
         {
             return captionValidation;
@@ -295,6 +328,37 @@ public sealed class OrganicPost : AggregateRoot<Guid>
     /// <returns>Resultado da transição.</returns>
     public Result Approve() =>
         Transition(OrganicPostStatus.PendingApproval, OrganicPostStatus.Approved);
+
+    /// <summary>
+    /// Leva o rascunho materializado de um pacote aprovado direto a <see cref="OrganicPostStatus.Approved"/>.
+    /// Não abre segundo portal. Idempotente se o post já estiver aprovado.
+    /// </summary>
+    /// <returns>Sucesso, <see cref="SocialErrors.IdeaNotApproved"/> ou <see cref="SocialErrors.InvalidTransition"/>.</returns>
+    public Result AcceptMaterializedIdea()
+    {
+        if (IdeaId is null)
+        {
+            return Result.Failure(SocialErrors.IdeaNotApproved);
+        }
+
+        if (Status == OrganicPostStatus.Approved)
+        {
+            return Result.Success();
+        }
+
+        if (Status != OrganicPostStatus.Draft)
+        {
+            return Result.Failure(SocialErrors.InvalidTransition);
+        }
+
+        if (string.IsNullOrWhiteSpace(Caption))
+        {
+            return Result.Failure(SocialErrors.CaptionRequired);
+        }
+
+        Status = OrganicPostStatus.Approved;
+        return Result.Success();
+    }
 
     /// <summary>
     /// Rejeita o post na aprovação.
@@ -338,7 +402,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Substitui a mídia do post por uma imagem gerada, somente em <see cref="OrganicPostStatus.Approved"/> e <see cref="OrganicPostFormat.FeedImage"/>.
+    /// Substitui a mídia do post por uma imagem gerada, somente em <see cref="OrganicPostStatus.Approved"/> e formato de imagem única (<see cref="OrganicPostFormat.FeedImage"/> ou <see cref="OrganicPostFormat.StoryImage"/>).
     /// </summary>
     /// <param name="objectKey">Chave do objeto no armazenamento externo.</param>
     /// <param name="mimeType">Tipo MIME da imagem (ex.: <c>image/png</c>).</param>
@@ -358,7 +422,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
             return Result.Failure(SocialErrors.InvalidTransition);
         }
 
-        if (Format != OrganicPostFormat.FeedImage)
+        if (Format is not (OrganicPostFormat.FeedImage or OrganicPostFormat.StoryImage))
         {
             return Result.Failure(SocialErrors.ImageGenerationFormatUnsupported);
         }
@@ -381,6 +445,114 @@ public sealed class OrganicPost : AggregateRoot<Guid>
 
         _media.Clear();
         _media.Add(assetResult.Value);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Substitui a mídia do post por um vídeo gerado, somente em <see cref="OrganicPostStatus.Approved"/> e formato de vídeo (<see cref="OrganicPostFormat.Reel"/>, <see cref="OrganicPostFormat.TikTokVideo"/> ou <see cref="OrganicPostFormat.StoryVideo"/>).
+    /// </summary>
+    /// <param name="objectKey">Chave do objeto no armazenamento externo.</param>
+    /// <param name="mimeType">Tipo MIME do vídeo (ex.: <c>video/mp4</c>).</param>
+    /// <param name="width">Largura em pixels já sondada.</param>
+    /// <param name="height">Altura em pixels já sondada.</param>
+    /// <param name="durationMilliseconds">Duração em milissegundos já sondada.</param>
+    /// <param name="assetId">Identificador opcional do ativo; quando omitido, um novo GUID é usado.</param>
+    /// <returns>Resultado da operação ou falha de transição/validação.</returns>
+    public Result ReplaceGeneratedVideo(
+        string objectKey,
+        string mimeType,
+        int width,
+        int height,
+        int durationMilliseconds,
+        Guid? assetId = null)
+    {
+        if (Status != OrganicPostStatus.Approved)
+        {
+            return Result.Failure(SocialErrors.InvalidTransition);
+        }
+
+        if (Format is not (OrganicPostFormat.Reel or OrganicPostFormat.TikTokVideo or OrganicPostFormat.StoryVideo))
+        {
+            return Result.Failure(SocialErrors.VideoGenerationFormatUnsupported);
+        }
+
+        if (!VideoDurationLimits.IsGeneratedDurationValid(durationMilliseconds))
+        {
+            return Result.Failure(SocialErrors.VideoDurationInvalid);
+        }
+
+        var assetResult = OrganicMediaAsset.Register(
+            WorkspaceId,
+            Format,
+            mimeType,
+            durationMilliseconds,
+            width,
+            height,
+            objectKey,
+            carouselAnchorAspectLabel: null,
+            assetId: assetId);
+
+        if (assetResult.IsFailure)
+        {
+            return Result.Failure(assetResult.Error);
+        }
+
+        _media.Clear();
+        _media.Add(assetResult.Value);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Substitui a coleção do carrossel pela sequência gerada, somente em <see cref="OrganicPostStatus.Approved"/> e <see cref="OrganicPostFormat.FeedCarousel"/>.
+    /// </summary>
+    /// <param name="slides">Slides já persistidos, na ordem de publicação.</param>
+    /// <returns>Sucesso ou falha de transição, contagem, MIME ou proporção.</returns>
+    public Result ReplaceGeneratedCarousel(IReadOnlyList<GeneratedCarouselSlide> slides)
+    {
+        ArgumentNullException.ThrowIfNull(slides);
+
+        if (Status != OrganicPostStatus.Approved)
+        {
+            return Result.Failure(SocialErrors.InvalidTransition);
+        }
+
+        if (Format != OrganicPostFormat.FeedCarousel)
+        {
+            return Result.Failure(SocialErrors.ImageGenerationFormatUnsupported);
+        }
+
+        if (slides.Count < CarouselMinItems || slides.Count > CarouselMaxItems)
+        {
+            return Result.Failure(SocialErrors.CarouselSlideCountInvalid);
+        }
+
+        var registered = new List<OrganicMediaAsset>(slides.Count);
+        string? anchorLabel = null;
+        for (var index = 0; index < slides.Count; index++)
+        {
+            var slide = slides[index];
+            var assetResult = OrganicMediaAsset.Register(
+                WorkspaceId,
+                Format,
+                slide.MimeType,
+                durationMilliseconds: null,
+                slide.Width,
+                slide.Height,
+                slide.ObjectKey,
+                carouselAnchorAspectLabel: anchorLabel,
+                assetId: slide.AssetId);
+            if (assetResult.IsFailure)
+            {
+                return Result.Failure(assetResult.Error);
+            }
+
+            assetResult.Value.AssignSortOrder(index);
+            anchorLabel ??= assetResult.Value.AspectLabel;
+            registered.Add(assetResult.Value);
+        }
+
+        _media.Clear();
+        _media.AddRange(registered);
         return Result.Success();
     }
 
@@ -526,9 +698,9 @@ public sealed class OrganicPost : AggregateRoot<Guid>
         return Result.Success();
     }
 
-    private static Result ValidateCaption(OrganicPlatform platform, string caption)
+    private static Result ValidateCaption(OrganicPlatform platform, OrganicPostFormat format, string caption)
     {
-        var max = CaptionLimits.GetMaxLength(platform);
+        var max = CaptionLimits.GetMaxLength(platform, format);
         if (caption.Length > max)
         {
             return Result.Failure(SocialErrors.CaptionTooLong);
@@ -568,6 +740,7 @@ public sealed class OrganicPost : AggregateRoot<Guid>
 
             case OrganicPostFormat.Reel:
             case OrganicPostFormat.TikTokVideo:
+            case OrganicPostFormat.StoryVideo:
                 if (count == 0)
                 {
                     return Result.Failure(SocialErrors.MediaAspectInvalid);
@@ -584,6 +757,19 @@ public sealed class OrganicPost : AggregateRoot<Guid>
 
                 return Result.Success();
 
+            case OrganicPostFormat.StoryImage:
+                if (count == 0)
+                {
+                    return Result.Success();
+                }
+
+                if (count != 1)
+                {
+                    return Result.Failure(SocialErrors.MediaAspectInvalid);
+                }
+
+                return ValidateVerticalAspect(mediaItems![0].Width, mediaItems[0].Height);
+
             default:
                 return Result.Success();
         }
@@ -598,6 +784,23 @@ public sealed class OrganicPost : AggregateRoot<Guid>
         }
 
         return AspectRatioRules.ValidateForFormat(OrganicPostFormat.FeedImage, classify.Value);
+    }
+
+    /// <summary>
+    /// Valida proporção vertical 9:16 com a tolerância de <see cref="AspectRatio"/>.
+    /// </summary>
+    /// <param name="width">Largura em pixels.</param>
+    /// <param name="height">Altura em pixels.</param>
+    /// <returns>Sucesso ou <see cref="SocialErrors.MediaAspectInvalid"/>.</returns>
+    private static Result ValidateVerticalAspect(int width, int height)
+    {
+        var aspect = AspectRatio.From(width, height);
+        if (aspect.IsFailure || !aspect.Value.IsVertical916())
+        {
+            return Result.Failure(SocialErrors.MediaAspectInvalid);
+        }
+
+        return Result.Success();
     }
 
     private static Result ValidateCarouselAspects(IReadOnlyList<(int Width, int Height, int SortOrder)> mediaItems)

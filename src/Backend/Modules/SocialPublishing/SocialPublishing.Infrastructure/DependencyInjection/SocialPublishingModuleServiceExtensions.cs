@@ -57,6 +57,10 @@ public static class SocialPublishingModuleServiceExtensions
         services.Configure<SocialPublishingDispatchOptions>(configuration.GetSection(SocialPublishingDispatchOptions.SectionName));
         services.AddScoped<IApprovalLinkRepository, ApprovalLinkRepository>();
         services.AddScoped<IPaidBoostSuggestionRepository, PaidBoostSuggestionRepository>();
+        services.AddScoped<IContentIdeaPackGenerationRepository, ContentIdeaPackGenerationRepository>();
+        services.AddScoped<IContentIdeaPackRepository, ContentIdeaPackRepository>();
+        services.AddScoped<IContentIdeaPackMaterializationRepository, ContentIdeaPackMaterializationRepository>();
+        services.AddScoped<IGeneratedCarouselSlideCheckpointRepository, GeneratedCarouselSlideCheckpointRepository>();
         services.AddScoped<ISocialPublishingUnitOfWork, SocialPublishingUnitOfWork>();
         services.AddScoped<ISocialUserInitiatedJobCommitter, SocialUserInitiatedJobCommitter>();
         services.AddScoped<ISocialPublishingSchemaMigrator, SocialPublishingSchemaMigrator>();
@@ -66,6 +70,7 @@ public static class SocialPublishingModuleServiceExtensions
         ConfigureOrganicMedia(services, configuration);
         ConfigureSocialAi(services, configuration);
         ConfigureSocialImageAi(services, configuration);
+        ConfigureSocialVideoAi(services, configuration);
 
         return services;
     }
@@ -121,6 +126,20 @@ public static class SocialPublishingModuleServiceExtensions
             }
         }).RemoveAllLoggers();
 
+        services.AddHttpClient<ISocialIdeationAgent, HttpSocialIdeationAgent>((sp, client) =>
+        {
+            var options = sp.GetRequiredService<IOptions<SocialAiOptions>>().Value;
+            if (!string.IsNullOrWhiteSpace(options.BaseUrl))
+            {
+                client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
+            }
+
+            if (options.TimeoutSeconds > 0)
+            {
+                client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
+            }
+        }).RemoveAllLoggers();
+
         services.AddScoped<EditorialPlanningDossierBuilder>();
         services.TryAddScoped<IEditorialPlanningAgentPolicy, DisabledEditorialPlanningAgentPolicy>();
         services.AddScoped<EditorialPlanSlotsResolver>();
@@ -152,11 +171,38 @@ public static class SocialPublishingModuleServiceExtensions
         }).RemoveAllLoggers();
     }
 
+    private static void ConfigureSocialVideoAi(IServiceCollection services, IConfiguration configuration)
+    {
+        services.Configure<SocialVideoAiOptions>(options =>
+        {
+            configuration.GetSection(SocialVideoAiOptions.SectionName).Bind(options);
+            options.ApiKey = configuration["SOCIAL_VIDEO_AI_API_KEY"] ?? options.ApiKey;
+            options.BaseUrl = configuration["SOCIAL_VIDEO_AI_BASE_URL"] ?? options.BaseUrl;
+            options.Model = configuration["SOCIAL_VIDEO_AI_MODEL"] ?? options.Model;
+            options.Resolution = configuration["SOCIAL_VIDEO_AI_RESOLUTION"] ?? options.Resolution;
+        });
+
+        services.AddHttpClient<ISocialVideoGenerator, HttpGeminiOmniVideoGenerator>((sp, client) =>
+        {
+            var options = sp.GetRequiredService<IOptions<SocialVideoAiOptions>>().Value;
+            if (!string.IsNullOrWhiteSpace(options.BaseUrl))
+            {
+                client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
+            }
+
+            if (options.TimeoutSeconds > 0)
+            {
+                client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
+            }
+        }).RemoveAllLoggers();
+    }
+
     private static void ConfigureOrganicMedia(IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<OrganicMediaOptions>(configuration.GetSection(OrganicMediaOptions.SectionName));
 
         services.AddSingleton<IOrganicMediaMetadataReader, OrganicMediaHeaderInspector>();
+        services.AddSingleton<IMediaProbe, OrganicMediaProbe>();
         services.AddSingleton<IGeneratedFeedImageNormalizer, ImageSharpFeedImageNormalizer>();
 
         var objectStorageProvider = configuration[$"{ObjectStorageOptions.SectionName}:Provider"] ?? "Local";

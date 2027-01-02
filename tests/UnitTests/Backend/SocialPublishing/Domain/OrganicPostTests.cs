@@ -158,10 +158,14 @@ public sealed class OrganicPostTests
     [InlineData(OrganicPostFormat.TikTokVideo)]
     public void Create_VideoVerticalSemMidiaOuProporcaoInvalida_DeveRetornarMediaAspectInvalid(OrganicPostFormat format)
     {
+        var platform = format == OrganicPostFormat.TikTokVideo
+            ? OrganicPlatform.TikTok
+            : OrganicPlatform.Instagram;
+
         var withoutMedia = OrganicPost.Create(
             Guid.NewGuid(),
             Guid.NewGuid(),
-            OrganicPlatform.Instagram,
+            platform,
             format,
             ContentPillar.Sale,
             "Hook",
@@ -174,7 +178,7 @@ public sealed class OrganicPostTests
         var wrongRatio = OrganicPost.Create(
             Guid.NewGuid(),
             Guid.NewGuid(),
-            OrganicPlatform.Instagram,
+            platform,
             format,
             ContentPillar.Sale,
             "Hook",
@@ -204,6 +208,264 @@ public sealed class OrganicPostTests
             [(1080, 1920, 0)]);
 
         result.IsSuccess.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Story aceita mídia 9:16 com a mesma tolerância já usada em Reel.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPostFormat.StoryVideo)]
+    public void Create_StoryComProporcao916_DeveTerSucesso(OrganicPostFormat format)
+    {
+        var result = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            format,
+            ContentPillar.Authority,
+            "Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            [(1080, 1920, 0)]);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Format.Should().Be(format);
+        result.Value.Media.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Story rejeita proporção diferente de 9:16.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.StoryImage, 1080, 1080)]
+    [InlineData(OrganicPostFormat.StoryImage, 1080, 1350)]
+    [InlineData(OrganicPostFormat.StoryVideo, 1080, 1080)]
+    [InlineData(OrganicPostFormat.StoryVideo, 1920, 1080)]
+    public void Create_StoryComProporcaoInvalida_DeveRetornarMediaAspectInvalid(
+        OrganicPostFormat format,
+        int width,
+        int height)
+    {
+        var result = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            format,
+            ContentPillar.Sale,
+            "Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            [(width, height, 0)]);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SocialErrors.MediaAspectInvalid.Code);
+    }
+
+    /// <summary>
+    /// Create de StoryVideo sem mídia segue o precedente de Reel.
+    /// </summary>
+    [Fact]
+    public void Create_StoryVideoSemMidia_DeveRetornarMediaAspectInvalid()
+    {
+        var result = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.StoryVideo,
+            ContentPillar.Sale,
+            "Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(SocialErrors.MediaAspectInvalid.Code);
+    }
+
+    /// <summary>
+    /// Legenda de Story acima de 250 caracteres é recusada; 250 caracteres passam.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPostFormat.StoryVideo)]
+    public void Create_StoryComLegendaAcimaDoTeto_DeveRetornarCaptionTooLong(OrganicPostFormat format)
+    {
+        CaptionLimits.Story.Should().Be(250);
+        CaptionLimits.GetMaxLength(OrganicPlatform.Instagram, format).Should().Be(CaptionLimits.Story);
+
+        var overLimit = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            format,
+            ContentPillar.Connection,
+            new string('x', CaptionLimits.Story + 1),
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            [(1080, 1920, 0)]);
+
+        overLimit.IsFailure.Should().BeTrue();
+        overLimit.Error.Code.Should().Be(SocialErrors.CaptionTooLong.Code);
+
+        var atLimit = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            format,
+            ContentPillar.Connection,
+            new string('x', CaptionLimits.Story),
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            [(1080, 1920, 0)]);
+
+        atLimit.IsSuccess.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Feed continua aceitando legenda até o teto da rede, acima do teto de Story.
+    /// </summary>
+    [Fact]
+    public void Create_FeedImageComLegendaAcimaDoTetoDeStory_DeveTerSucesso()
+    {
+        var caption = new string('x', CaptionLimits.Story + 1);
+
+        var result = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedImage,
+            ContentPillar.Authority,
+            caption,
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone);
+
+        result.IsSuccess.Should().BeTrue();
+        CaptionLimits.GetMaxLength(OrganicPlatform.Instagram, OrganicPostFormat.FeedImage)
+            .Should().Be(CaptionLimits.Instagram);
+    }
+
+    /// <summary>
+    /// Rascunho editorial permite Story sem mídia, no mesmo precedente de Reel.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPostFormat.StoryVideo)]
+    public void CreateEditorialDraft_StorySemMidia_DeveIniciarEmDraftComMidiaVazia(OrganicPostFormat format)
+    {
+        var result = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            format,
+            ContentPillar.Sale,
+            "Gancho de Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(OrganicPostStatus.Draft);
+        result.Value.Format.Should().Be(format);
+        result.Value.Media.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Revisão de legenda de Story respeita o teto de 250 caracteres.
+    /// </summary>
+    [Fact]
+    public void ReviseCaption_StoryAcimaDoTeto_DeveRetornarCaptionTooLong()
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.StoryImage,
+            ContentPillar.Authority,
+            "Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone).Value;
+
+        post.ReviseCaption(new string('x', CaptionLimits.Story + 1))
+            .Error.Code.Should().Be(SocialErrors.CaptionTooLong.Code);
+        post.ReviseCaption(new string('x', CaptionLimits.Story)).IsSuccess.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Combinações ilegais de rede e formato falham na criação do post.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPlatform.TikTok, OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPlatform.TikTok, OrganicPostFormat.StoryVideo)]
+    [InlineData(OrganicPlatform.FacebookPage, OrganicPostFormat.Reel)]
+    [InlineData(OrganicPlatform.TikTok, OrganicPostFormat.Reel)]
+    [InlineData(OrganicPlatform.Instagram, OrganicPostFormat.TikTokVideo)]
+    [InlineData(OrganicPlatform.FacebookPage, OrganicPostFormat.TikTokVideo)]
+    [InlineData(OrganicPlatform.TikTok, OrganicPostFormat.FeedCarousel)]
+    public void Create_ComRedeEFormatoIncompativeis_DeveRetornarFormatNotAllowedOnPlatform(
+        OrganicPlatform platform,
+        OrganicPostFormat format)
+    {
+        var media = format is OrganicPostFormat.FeedCarousel
+            ? new List<(int, int, int)> { (1080, 1080, 0), (1080, 1080, 1) }
+            : [(1080, 1920, 0)];
+
+        var create = OrganicPost.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            platform,
+            format,
+            ContentPillar.Authority,
+            "Legenda",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            media);
+
+        create.IsFailure.Should().BeTrue();
+        create.Error.Code.Should().Be(SocialErrors.FormatNotAllowedOnPlatform.Code);
+
+        var draft = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            platform,
+            format,
+            ContentPillar.Authority,
+            "Legenda",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone);
+
+        draft.IsFailure.Should().BeTrue();
+        draft.Error.Code.Should().Be(SocialErrors.FormatNotAllowedOnPlatform.Code);
+    }
+
+    /// <summary>
+    /// Combinações legais da matriz rede × formato são aceitas no rascunho editorial.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPlatform.Instagram, OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPlatform.FacebookPage, OrganicPostFormat.StoryImage)]
+    [InlineData(OrganicPlatform.Instagram, OrganicPostFormat.StoryVideo)]
+    [InlineData(OrganicPlatform.FacebookPage, OrganicPostFormat.StoryVideo)]
+    [InlineData(OrganicPlatform.Instagram, OrganicPostFormat.Reel)]
+    [InlineData(OrganicPlatform.TikTok, OrganicPostFormat.TikTokVideo)]
+    [InlineData(OrganicPlatform.Instagram, OrganicPostFormat.FeedCarousel)]
+    [InlineData(OrganicPlatform.FacebookPage, OrganicPostFormat.FeedCarousel)]
+    [InlineData(OrganicPlatform.TikTok, OrganicPostFormat.FeedImage)]
+    public void CreateEditorialDraft_ComRedeEFormatoCompativeis_DeveTerSucesso(
+        OrganicPlatform platform,
+        OrganicPostFormat format)
+    {
+        var result = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            platform,
+            format,
+            ContentPillar.Connection,
+            "Legenda",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Platform.Should().Be(platform);
+        result.Value.Format.Should().Be(format);
     }
 
     /// <summary>
@@ -261,6 +523,164 @@ public sealed class OrganicPostTests
 
         post.ReplaceGeneratedImage("key.png", "image/png", 1080, 1920)
             .Error.Code.Should().Be(SocialErrors.ImageGenerationFormatUnsupported.Code);
+    }
+
+    /// <summary>
+    /// Post materializado em Draft com ideia aceita vai a Approved sem portal.
+    /// </summary>
+    [Fact]
+    public void AcceptMaterializedIdea_EmDraftComIdeaId_DeveIrParaApproved()
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedImage,
+            ContentPillar.Authority,
+            "Legenda da ideia",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            Guid.NewGuid()).Value;
+
+        var accepted = post.AcceptMaterializedIdea();
+
+        accepted.IsSuccess.Should().BeTrue();
+        post.Status.Should().Be(OrganicPostStatus.Approved);
+    }
+
+    /// <summary>
+    /// Aceite sem ideia de origem falha.
+    /// </summary>
+    [Fact]
+    public void AcceptMaterializedIdea_SemIdeaId_DeveRetornarIdeaNotApproved()
+    {
+        var post = CreateDraftPost().Value;
+
+        post.AcceptMaterializedIdea().Error.Code.Should().Be(SocialErrors.IdeaNotApproved.Code);
+        post.Status.Should().Be(OrganicPostStatus.Draft);
+    }
+
+    /// <summary>
+    /// Aceite já em Approved é idempotente.
+    /// </summary>
+    [Fact]
+    public void AcceptMaterializedIdea_JaApproved_DevePermanecerApproved()
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedCarousel,
+            ContentPillar.Authority,
+            "Legenda",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone,
+            Guid.NewGuid()).Value;
+        post.AcceptMaterializedIdea().IsSuccess.Should().BeTrue();
+
+        post.AcceptMaterializedIdea().IsSuccess.Should().BeTrue();
+        post.Status.Should().Be(OrganicPostStatus.Approved);
+    }
+
+    /// <summary>
+    /// Story estático aprovado aceita imagem gerada 9:16.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedImage_EmApprovedStoryImage_DeveAnexarMidia916()
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.StoryImage,
+            ContentPillar.Authority,
+            "Story",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone).Value;
+        post.SubmitForApproval().IsSuccess.Should().BeTrue();
+        post.Approve().IsSuccess.Should().BeTrue();
+
+        var replace = post.ReplaceGeneratedImage("story.png", "image/png", 1080, 1920);
+
+        replace.IsSuccess.Should().BeTrue();
+        post.Media.Should().ContainSingle();
+        post.Media[0].AspectLabel.Should().Be(AspectRatioRules.Label916);
+    }
+
+    /// <summary>
+    /// Carrossel aprovado substitui a coleção inteira quando há de 2 a 10 slides.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedCarousel_ComDoisSlides_DeveAnexarColecaoOrdenada()
+    {
+        var post = SeedApprovedCarousel();
+
+        var replace = post.ReplaceGeneratedCarousel(
+        [
+            new GeneratedCarouselSlide("slide-0.png", "image/png", 1080, 1350, Guid.NewGuid()),
+            new GeneratedCarouselSlide("slide-1.png", "image/png", 1080, 1350, Guid.NewGuid()),
+        ]);
+
+        replace.IsSuccess.Should().BeTrue();
+        post.Media.Should().HaveCount(2);
+        post.Media[0].SortOrder.Should().Be(0);
+        post.Media[1].SortOrder.Should().Be(1);
+        post.Media[0].ObjectKey.Should().Be("slide-0.png");
+    }
+
+    /// <summary>
+    /// A coleção pública de mídia permanece ordenada por SortOrder mesmo após materialização fora de ordem.
+    /// </summary>
+    [Fact]
+    public void Media_AposMaterializacaoForaDeOrdem_DeveExporSlidesPorSortOrder()
+    {
+        var post = SeedApprovedCarousel();
+        post.ReplaceGeneratedCarousel(
+        [
+            new GeneratedCarouselSlide("slide-0.png", "image/png", 1080, 1350, Guid.NewGuid()),
+            new GeneratedCarouselSlide("slide-1.png", "image/png", 1080, 1350, Guid.NewGuid()),
+        ]).IsSuccess.Should().BeTrue();
+
+        var mediaField = typeof(OrganicPost).GetField(
+            "_media",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var persisted = (List<OrganicMediaAsset>)mediaField!.GetValue(post)!;
+        persisted.Reverse();
+
+        post.Media.Should().HaveCount(2);
+        post.Media[0].SortOrder.Should().Be(0);
+        post.Media[1].SortOrder.Should().Be(1);
+        post.Media[0].ObjectKey.Should().Be("slide-0.png");
+        post.Media[1].ObjectKey.Should().Be("slide-1.png");
+    }
+
+    /// <summary>
+    /// Carrossel com menos de 2 slides recusa a troca da coleção.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedCarousel_ComUmSlide_DeveRetornarCarouselSlideCountInvalid()
+    {
+        var post = SeedApprovedCarousel();
+
+        post.ReplaceGeneratedCarousel(
+            [new GeneratedCarouselSlide("slide-0.png", "image/png", 1080, 1350, Guid.NewGuid())])
+            .Error.Code.Should().Be(SocialErrors.CarouselSlideCountInvalid.Code);
+        post.Media.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Carrossel recusa misturar vídeo na coleção gerada.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedCarousel_ComVideo_DeveRetornarMediaMimeInvalid()
+    {
+        var post = SeedApprovedCarousel();
+
+        post.ReplaceGeneratedCarousel(
+        [
+            new GeneratedCarouselSlide("slide-0.mp4", "video/mp4", 1080, 1350, Guid.NewGuid()),
+            new GeneratedCarouselSlide("slide-1.png", "image/png", 1080, 1350, Guid.NewGuid()),
+        ]).Error.Code.Should().Be(SocialErrors.MediaMimeInvalid.Code);
     }
 
     /// <summary>
@@ -546,6 +966,126 @@ public sealed class OrganicPostTests
         post.ScheduledAtUtc.Should().Be(expectedUtc);
     }
 
+    /// <summary>
+    /// Reel aprovado substitui a mídia por um MP4 9:16 dentro do teto de 15 segundos.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.Reel, OrganicPlatform.Instagram)]
+    [InlineData(OrganicPostFormat.TikTokVideo, OrganicPlatform.TikTok)]
+    [InlineData(OrganicPostFormat.StoryVideo, OrganicPlatform.Instagram)]
+    public void ReplaceGeneratedVideo_EmApprovedFormatoDeVideo_DeveAnexarMp4(
+        OrganicPostFormat format,
+        OrganicPlatform platform)
+    {
+        var post = SeedApprovedVideo(format, platform);
+
+        var replace = post.ReplaceGeneratedVideo(
+            "organic-media/durable/key.mp4",
+            OrganicMediaMimeTypes.Mp4,
+            1080,
+            1920,
+            durationMilliseconds: 15_000);
+
+        replace.IsSuccess.Should().BeTrue();
+        post.Media.Should().ContainSingle();
+        post.Media[0].ObjectKey.Should().Be("organic-media/durable/key.mp4");
+        post.Media[0].AspectLabel.Should().Be(AspectRatioRules.Label916);
+        post.Media[0].DurationMilliseconds.Should().Be(15_000);
+        post.Media[0].MimeType.Should().Be(OrganicMediaMimeTypes.Mp4);
+    }
+
+    /// <summary>
+    /// Substituição de vídeo fora de Approved retorna InvalidTransition.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedVideo_ForaDeApproved_DeveRetornarInvalidTransition()
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.Reel,
+            ContentPillar.Authority,
+            "Reel",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone).Value;
+
+        post.ReplaceGeneratedVideo("key.mp4", OrganicMediaMimeTypes.Mp4, 1080, 1920, 15_000)
+            .Error.Code.Should().Be(SocialErrors.InvalidTransition.Code);
+    }
+
+    /// <summary>
+    /// Formato de imagem recusa vídeo gerado.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedVideo_EmFeedImage_DeveRetornarVideoGenerationFormatUnsupported()
+    {
+        var post = CreateDraftPost().Value;
+        post.SubmitForApproval().IsSuccess.Should().BeTrue();
+        post.Approve().IsSuccess.Should().BeTrue();
+
+        post.ReplaceGeneratedVideo("key.mp4", OrganicMediaMimeTypes.Mp4, 1080, 1920, 15_000)
+            .Error.Code.Should().Be(SocialErrors.VideoGenerationFormatUnsupported.Code);
+    }
+
+    /// <summary>
+    /// Proporção diferente de 9:16 devolve MediaAspectInvalid.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedVideo_ProporcaoInvalida_DeveRetornarMediaAspectInvalid()
+    {
+        var post = SeedApprovedVideo(OrganicPostFormat.Reel, OrganicPlatform.Instagram);
+
+        post.ReplaceGeneratedVideo("key.mp4", OrganicMediaMimeTypes.Mp4, 1080, 1080, 15_000)
+            .Error.Code.Should().Be(SocialErrors.MediaAspectInvalid.Code);
+        post.Media.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Duração acima de 15 segundos devolve VideoDurationInvalid.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(15_001)]
+    [InlineData(60_000)]
+    public void ReplaceGeneratedVideo_DuracaoForaDoTeto_DeveRetornarVideoDurationInvalid(int durationMilliseconds)
+    {
+        var post = SeedApprovedVideo(OrganicPostFormat.Reel, OrganicPlatform.Instagram);
+
+        post.ReplaceGeneratedVideo("key.mp4", OrganicMediaMimeTypes.Mp4, 1080, 1920, durationMilliseconds)
+            .Error.Code.Should().Be(SocialErrors.VideoDurationInvalid.Code);
+        post.Media.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Imagem no lugar de MP4 é recusada.
+    /// </summary>
+    [Fact]
+    public void ReplaceGeneratedVideo_ComMimeDeImagem_DeveRecusar()
+    {
+        var post = SeedApprovedVideo(OrganicPostFormat.Reel, OrganicPlatform.Instagram);
+
+        post.ReplaceGeneratedVideo("key.png", OrganicMediaMimeTypes.Png, 1080, 1920, 15_000)
+            .IsFailure.Should().BeTrue();
+        post.Media.Should().BeEmpty();
+    }
+
+    private static OrganicPost SeedApprovedVideo(OrganicPostFormat format, OrganicPlatform platform)
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            platform,
+            format,
+            ContentPillar.Authority,
+            "Vídeo",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone).Value;
+        post.SubmitForApproval().IsSuccess.Should().BeTrue();
+        post.Approve().IsSuccess.Should().BeTrue();
+        return post;
+    }
+
     private static Result<OrganicPost> CreateDraftPost()
     {
         return OrganicPost.Create(
@@ -557,5 +1097,21 @@ public sealed class OrganicPostTests
             "Legenda válida",
             new DateTime(2026, 6, 2, 10, 0, 0),
             SaoPauloTimeZone);
+    }
+
+    private static OrganicPost SeedApprovedCarousel()
+    {
+        var post = OrganicPost.CreateEditorialDraft(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.FeedCarousel,
+            ContentPillar.Authority,
+            "Carrossel",
+            new DateTime(2026, 6, 2, 10, 0, 0),
+            SaoPauloTimeZone).Value;
+        post.SubmitForApproval().IsSuccess.Should().BeTrue();
+        post.Approve().IsSuccess.Should().BeTrue();
+        return post;
     }
 }

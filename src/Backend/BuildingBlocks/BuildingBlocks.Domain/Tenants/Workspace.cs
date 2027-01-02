@@ -16,7 +16,8 @@ public sealed class Workspace : AggregateRoot<Guid>
         string? segment,
         bool isActive,
         DateTime createdAtUtc,
-        DateTime? updatedAtUtc)
+        DateTime? updatedAtUtc,
+        bool clientOrganicApprovalRequired)
         : base(id)
     {
         Name = name;
@@ -26,6 +27,7 @@ public sealed class Workspace : AggregateRoot<Guid>
         IsActive = isActive;
         CreatedAtUtc = createdAtUtc;
         UpdatedAtUtc = updatedAtUtc;
+        ClientOrganicApprovalRequired = clientOrganicApprovalRequired;
     }
 
     private Workspace()
@@ -38,6 +40,7 @@ public sealed class Workspace : AggregateRoot<Guid>
         IsActive = true;
         CreatedAtUtc = DateTime.UtcNow;
         UpdatedAtUtc = null;
+        ClientOrganicApprovalRequired = true;
     }
 
     /// <summary>
@@ -74,6 +77,11 @@ public sealed class Workspace : AggregateRoot<Guid>
     /// Obtém a data e hora em UTC da última modificação cadastral, se houver.
     /// </summary>
     public DateTime? UpdatedAtUtc { get; private set; }
+
+    /// <summary>
+    /// Indica se a decisão de pacote de ideias exige o portal do cliente. O padrão é obrigatório.
+    /// </summary>
+    public bool ClientOrganicApprovalRequired { get; private set; }
 
     /// <summary>
     /// Método de fábrica para criar uma nova instância de <see cref="Workspace"/> validando invariantes de negócio.
@@ -133,7 +141,8 @@ public sealed class Workspace : AggregateRoot<Guid>
             trimmedSegment,
             isActive: true,
             createdAtUtc: DateTime.UtcNow,
-            updatedAtUtc: null);
+            updatedAtUtc: null,
+            clientOrganicApprovalRequired: true);
 
         return Result<Workspace>.Success(workspace);
     }
@@ -221,6 +230,18 @@ public sealed class Workspace : AggregateRoot<Guid>
         IsActive = true;
         UpdatedAtUtc = DateTime.UtcNow;
 
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Define se o portal do cliente é obrigatório para decidir pacotes de ideias.
+    /// </summary>
+    /// <param name="required"><c>true</c> para exigir o portal; <c>false</c> para dispensá-lo.</param>
+    /// <returns>Sucesso.</returns>
+    public Result SetClientOrganicApprovalRequired(bool required)
+    {
+        ClientOrganicApprovalRequired = required;
+        UpdatedAtUtc = DateTime.UtcNow;
         return Result.Success();
     }
 }

@@ -1,6 +1,7 @@
 @namespace WebApp.Components.Social
 @using WebApp.Components.Shared.Components
 @using WebApp.Services.Social
+@using BuildingBlocks.Domain.Primitives
 @using SocialPublishing.Application.Posts.DTOs
 @using SocialPublishing.Domain.Connections
 @using SocialPublishing.Domain.Posts
@@ -111,7 +112,28 @@
                     <p class="organic-post-detail-client-change"
                        data-testid="organic-post-detail-client-change">@Post.ClientApprovalComment</p>
                 }
-                @if (!string.IsNullOrWhiteSpace(_previewSrc) || _isLoadingPreview)
+                @if (_previewSlides.Count > 1)
+                {
+                    <h3 class="h6 organic-post-detail-section-title mt-4">Slides</h3>
+                    <div class="organic-post-detail-carousel" data-testid="organic-post-detail-carousel">
+                        @foreach (var slide in _previewSlides)
+                        {
+                            <img class="organic-post-detail-image-preview rounded mb-2"
+                                 data-testid="organic-post-detail-carousel-slide"
+                                 src="@slide"
+                                 alt="Slide do carrossel" />
+                        }
+                    </div>
+                }
+                else if (!string.IsNullOrWhiteSpace(_videoPreviewSrc))
+                {
+                    <h3 class="h6 organic-post-detail-section-title mt-4">Vídeo</h3>
+                    <video class="organic-post-detail-video-preview rounded w-100"
+                           data-testid="organic-post-detail-video-preview"
+                           src="@_videoPreviewSrc"
+                           controls></video>
+                }
+                else if (!string.IsNullOrWhiteSpace(_previewSrc) || _isLoadingPreview)
                 {
                     <h3 class="h6 organic-post-detail-section-title mt-4">Imagem</h3>
                     <div class="organic-post-detail-image-frame"
@@ -151,6 +173,10 @@
                 @if (!string.IsNullOrEmpty(_successMessage))
                 {
                     <div class="alert alert-success mt-3 mb-0" role="status" data-testid="organic-post-detail-success">@_successMessage</div>
+                }
+                @if (_isGeneratingImage || _isGeneratingVideo)
+                {
+                    <div class="alert alert-info mt-3 mb-0" data-testid="organic-post-detail-generation-running">Gerando… Running</div>
                 }
                 @if (CanGenerateImage)
                 {
@@ -219,6 +245,27 @@
                         }
                     </button>
                 }
+                @if (CanGenerateVideo)
+                {
+                    <button type="button"
+                            class="btn btn-outline-primary me-auto"
+                            data-testid="organic-post-detail-generate-video"
+                            disabled="@_isLifecycleBusy"
+                            @onclick="GenerateVideoAsync">
+                        @if (_isGeneratingVideo)
+                        {
+                            <span>Gerando…</span>
+                        }
+                        else if (_displayedPost.Media is { Count: > 0 })
+                        {
+                            <span>Gerar outro vídeo</span>
+                        }
+                        else
+                        {
+                            <span>Gerar vídeo</span>
+                        }
+                    </button>
+                }
                 @if (CanSchedule)
                 {
                     <button type="button"
@@ -280,11 +327,14 @@
     private bool _isScheduling;
     private bool _isSavingCaption;
     private bool _isGeneratingImage;
+    private bool _isGeneratingVideo;
     private bool _isLoadingPreview;
     private bool _isDownloadingImage;
     private string _editCaption = string.Empty;
     private string? _successMessage;
     private string? _previewSrc;
+    private string? _videoPreviewSrc;
+    private readonly List<string> _previewSlides = [];
     private Guid? _loadedPreviewAssetId;
 
     private bool _isLifecycleBusy =>
@@ -293,6 +343,7 @@
         || _isScheduling
         || _isSavingCaption
         || _isGeneratingImage
+        || _isGeneratingVideo
         || _isDownloadingImage;
 
     private bool CanReviseCaption =>
@@ -307,7 +358,11 @@
 
     private bool CanGenerateImage =>
         _displayedPost.Status == OrganicPostStatus.Approved
-        && _displayedPost.Format == OrganicPostFormat.FeedImage;
+        && _displayedPost.Format is OrganicPostFormat.FeedImage or OrganicPostFormat.FeedCarousel or OrganicPostFormat.StoryImage;
+
+    private bool CanGenerateVideo =>
+        _displayedPost.Status == OrganicPostStatus.Approved
+        && _displayedPost.Format is OrganicPostFormat.Reel or OrganicPostFormat.TikTokVideo or OrganicPostFormat.StoryVideo;
 
     /// <inheritdoc />
     protected override async Task OnParametersSetAsync()
@@ -324,12 +379,15 @@
             _errorMessage = null;
             _successMessage = null;
             _previewSrc = null;
+            _videoPreviewSrc = null;
+            _previewSlides.Clear();
             _loadedPreviewAssetId = null;
             _isSubmitting = false;
             _isApproving = false;
             _isScheduling = false;
             _isSavingCaption = false;
             _isGeneratingImage = false;
+            _isGeneratingVideo = false;
         }
         else if (HasPostContentChanged(Post, _displayedPost))
         {
@@ -371,8 +429,7 @@
 
         if (generateResult is null || generateResult.IsFailure)
         {
-            _errorMessage = generateResult?.Error.Description
-                ?? "Não foi possível gerar a imagem. Tente novamente.";
+            _errorMessage = FormatError(generateResult?.Error, "Não foi possível gerar a imagem. Tente novamente.");
             return;
         }
 
@@ -383,17 +440,74 @@
         await NotifyPostUpdatedAsync(_displayedPost);
     }
 
+    /// <summary>
+    /// Solicita geração de vídeo para Reel, TikTok ou Story em vídeo aprovado.
+    /// </summary>
+    private async Task GenerateVideoAsync()
+    {
+        if (WorkspaceId == Guid.Empty || !CanGenerateVideo)
+        {
+            return;
+        }
+
+        _isGeneratingVideo = true;
+        _errorMessage = null;
+        _successMessage = null;
+
+        var generateResult = await SocialClient.GeneratePostVideoAsync(WorkspaceId, _displayedPost.Id);
+        _isGeneratingVideo = false;
+
+        if (generateResult is null || generateResult.IsFailure)
+        {
+            _errorMessage = FormatError(generateResult?.Error, "Não foi possível gerar o vídeo. Tente novamente.");
+            return;
+        }
+
+        _displayedPost = generateResult.Value;
+        _successMessage = "Vídeo gerado e anexado ao post.";
+        _loadedPreviewAssetId = null;
+        await RefreshPreviewAsync();
+        await NotifyPostUpdatedAsync(_displayedPost);
+    }
+
     private async Task RefreshPreviewAsync()
     {
         var post = _displayedPost;
-        var asset = post?.Media?.FirstOrDefault();
-        if (post is null || asset is null)
+        var media = post?.Media;
+        _previewSlides.Clear();
+        _videoPreviewSrc = null;
+        if (post is null || media is null || media.Count == 0)
         {
             _previewSrc = null;
             _loadedPreviewAssetId = null;
             return;
         }
 
+        if (IsVideoPost(post, media[0]))
+        {
+            _previewSrc = null;
+            _videoPreviewSrc = await ResolvePreviewSrcAsync(post, media[0]);
+            _loadedPreviewAssetId = media[0].Id;
+            return;
+        }
+
+        if (post.Format == OrganicPostFormat.FeedCarousel || media.Count > 1)
+        {
+            _previewSrc = null;
+            foreach (var slide in media)
+            {
+                var src = await ResolvePreviewSrcAsync(post, slide);
+                if (!string.IsNullOrWhiteSpace(src))
+                {
+                    _previewSlides.Add(src);
+                }
+            }
+
+            _loadedPreviewAssetId = media[0].Id;
+            return;
+        }
+
+        var asset = media[0];
         if (!string.IsNullOrWhiteSpace(asset.PublicUrl))
         {
             _previewSrc = asset.PublicUrl;
@@ -406,43 +520,56 @@
             return;
         }
 
-        if (WorkspaceId == Guid.Empty)
+        _isLoadingPreview = true;
+        _previewSrc = await ResolvePreviewSrcAsync(post, asset);
+        _isLoadingPreview = false;
+        _loadedPreviewAssetId = asset.Id;
+    }
+
+    private async Task<string?> ResolvePreviewSrcAsync(OrganicPostDto post, OrganicPostMediaItemDto asset)
+    {
+        if (!string.IsNullOrWhiteSpace(asset.PublicUrl))
         {
-            return;
+            return asset.PublicUrl;
         }
 
-        var postId = post.Id;
-        _isLoadingPreview = true;
-        var content = await SocialClient.GetPostMediaContentAsync(WorkspaceId, postId, asset.Id);
-        _isLoadingPreview = false;
+        if (WorkspaceId == Guid.Empty)
+        {
+            return null;
+        }
 
+        var content = await SocialClient.GetPostMediaContentAsync(WorkspaceId, post.Id, asset.Id);
         if (content is null || content.IsFailure)
         {
             _errorMessage ??= content?.Error.Description ?? "Não foi possível carregar a prévia da imagem.";
-            return;
+            return null;
         }
 
         if (string.IsNullOrWhiteSpace(content.Value.ContentBase64))
         {
             _errorMessage ??= "Não foi possível carregar a prévia da imagem.";
-            return;
+            return null;
         }
 
-        byte[] previewBytes;
         try
         {
-            previewBytes = Convert.FromBase64String(content.Value.ContentBase64);
+            var previewBytes = Convert.FromBase64String(content.Value.ContentBase64);
+            var ticket = MediaPreviewCache.Store(previewBytes, content.Value.MimeType);
+            return $"/social/media-preview/{ticket}";
         }
         catch (FormatException)
         {
             _errorMessage ??= "Não foi possível carregar a prévia da imagem.";
-            return;
+            return null;
         }
-
-        var ticket = MediaPreviewCache.Store(previewBytes, content.Value.MimeType);
-        _previewSrc = $"/social/media-preview/{ticket}";
-        _loadedPreviewAssetId = asset.Id;
     }
+
+    private static bool IsVideoPost(OrganicPostDto post, OrganicPostMediaItemDto asset) =>
+        post.Format is OrganicPostFormat.Reel or OrganicPostFormat.TikTokVideo or OrganicPostFormat.StoryVideo
+        || asset.MimeType.StartsWith("video/", StringComparison.OrdinalIgnoreCase);
+
+    private static string FormatError(Error? error, string fallback) =>
+        error is null ? fallback : $"{error.Code}: {error.Description}";
 
     /// <summary>
     /// Obtém o conteúdo autenticado da primeira mídia e dispara o download no navegador.
@@ -587,7 +714,7 @@
 
         if (scheduleResult.IsFailure)
         {
-            _errorMessage = scheduleResult.Error.Description;
+            _errorMessage = FormatError(scheduleResult.Error, scheduleResult.Error.Description);
             return;
         }
 

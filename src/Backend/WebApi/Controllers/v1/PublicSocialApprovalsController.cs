@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using SocialPublishing.Application.Approvals;
 using SocialPublishing.Application.Approvals.Commands.DecidePublicApproval;
 using SocialPublishing.Application.Approvals.DTOs;
+using SocialPublishing.Application.Ideation;
 using SocialPublishing.Application.Approvals.Queries.GetPublicApprovalBoard;
 using SocialPublishing.Domain;
 using Tenants.Application.Auth.Queries.GetTenantPublicBranding;
@@ -80,7 +81,8 @@ public sealed class PublicSocialApprovalsController : ControllerBase
             boardResult.Value.Posts,
             brandingResult.Value.PrimaryColor ?? DefaultPrimaryColor,
             brandingResult.Value.LightLogoUrl,
-            agencyName);
+            agencyName,
+            boardResult.Value.IdeaPacks);
 
         return Ok(Result<PublicApprovalBoardDto>.Success(dto));
     }
@@ -118,6 +120,54 @@ public sealed class PublicSocialApprovalsController : ControllerBase
              result.Error.Code == SocialErrors.TenantRequired.Code))
         {
             return NotFound(NormalizePublicFailure(SocialErrors.ApprovalTokenInvalid));
+        }
+
+        if (result.IsFailure)
+        {
+            return BadRequest(result);
+        }
+
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Registra a decisão do cliente sobre um pacote de ideias.
+    /// </summary>
+    /// <param name="token">Token opaco da URL.</param>
+    /// <param name="packId">Pacote alvo.</param>
+    /// <param name="request">Decisão e comentário.</param>
+    /// <param name="coordinator">Coordena decisão, handoff e materialização.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Status do pacote após a decisão.</returns>
+    [HttpPost("{token}/idea-packs/{packId:guid}/decisions")]
+    [EndpointSummary("Decisão pública de um pacote de ideias por token")]
+    [ProducesResponseType(typeof(Result<SocialPublishing.Application.Ideation.DTOs.IdeaPackMutationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<SocialPublishing.Application.Ideation.DTOs.IdeaPackMutationDto>), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Result<SocialPublishing.Application.Ideation.DTOs.IdeaPackMutationDto>>> DecideIdeaPack(
+        [FromRoute] string token,
+        [FromRoute] Guid packId,
+        [FromBody] PublicIdeaPackDecisionRequest request,
+        [FromServices] WebApi.Social.IdeaPackApprovalCoordinator coordinator,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null)
+        {
+            return NotFound(NormalizePublicFailure<SocialPublishing.Application.Ideation.DTOs.IdeaPackMutationDto>(
+                SocialErrors.ApprovalTokenInvalid));
+        }
+
+        var result = await coordinator.DecidePublicAsync(
+            token,
+            packId,
+            request.Decision,
+            request.Comment,
+            cancellationToken);
+        if (result.IsFailure &&
+            (result.Error.Code == SocialErrors.ApprovalTokenInvalid.Code ||
+             result.Error.Code == SocialErrors.TenantRequired.Code))
+        {
+            return NotFound(NormalizePublicFailure<SocialPublishing.Application.Ideation.DTOs.IdeaPackMutationDto>(
+                SocialErrors.ApprovalTokenInvalid));
         }
 
         if (result.IsFailure)

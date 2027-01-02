@@ -15,9 +15,19 @@ using SiteIntelligence.Application.Reports.Commands.DiscardSiteReport;
 using SiteIntelligence.Application.Reports.Commands.GenerateSiteReportPdf;
 using SiteIntelligence.Domain;
 using SiteIntelligence.Domain.Reports;
+using SocialPublishing.Application.Abstractions;
+using SocialPublishing.Application.Ideation;
+using SocialPublishing.Application.Ideation.Commands.DiscardSocialIdeationPack;
+using SocialPublishing.Application.Ideation.Commands.ExecuteSocialIdeation;
+using SocialPublishing.Domain;
+using SocialPublishing.Domain.Brand;
+using SocialPublishing.Domain.Connections;
+using SocialPublishing.Domain.Ideation;
+using SocialPublishing.Domain.Posts;
 using Tenants.Application.Workspaces.DTOs;
 using Tenants.Application.Workspaces.Queries.GetWorkspaceById;
 using WebApi.AgentsRuns;
+using WebApi.Social;
 
 namespace UnitTests.Backend.HostAgents;
 
@@ -417,7 +427,232 @@ public sealed class HostAgentRunExecutorTests
         await _bus.DidNotReceive().SendAsync(Arg.Any<DiscardSiteReportCommand>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// Corrida SocialIdeation relê o pedido, monta o dossiê e devolve o JSON fino com packId.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_QuandoSocialIdeation_DeveDevolverPackId()
+    {
+        var generation = SeedIdeationGeneration();
+        var run = RunningSocialIdeation(generation);
+        var packId = Guid.NewGuid();
+        var assembler = Substitute.For<ISocialIdeationInputAssembler>();
+        var generations = Substitute.For<IContentIdeaPackGenerationRepository>();
+        generations.GetByIdAsync(generation.Id, Arg.Any<CancellationToken>()).Returns(generation);
+        assembler.AssembleAsync(generation, Arg.Any<CancellationToken>())
+            .Returns(Result<SocialIdeationDossier>.Success(SampleIdeationDossier(generation)));
+        _bus.SendAsync(Arg.Any<ExecuteSocialIdeationCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result<SocialIdeationRunResult>.Success(new SocialIdeationRunResult(packId, 90)));
+        var executor = new HostAgentRunExecutor(
+            _bus,
+            _fallback,
+            _dossiers,
+            _assembler,
+            _strategist,
+            assembler,
+            generations);
+
+        var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
+
+        outcome.Payload.IsSuccess.Should().BeTrue();
+        outcome.Payload.Value.Should().Contain("social.idea-pack.v1");
+        outcome.Payload.Value.Should().Contain(packId.ToString("D"));
+        outcome.ProviderCalled.Should().BeTrue();
+        outcome.Usage.LanguageTokens.Should().Be(90);
+        await _bus.Received(1).SendAsync(
+            Arg.Is<ExecuteSocialIdeationCommand>(command =>
+                command.WorkspaceId == run.WorkspaceId
+                && command.RunId == run.Id
+                && command.GenerationId == generation.Id),
+            Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Corrida ImageGeneration despacha o comando social e devolve o JSON fino com postId.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_QuandoImageGeneration_DeveDespacharComandoSocial()
+    {
+        var workspaceId = Guid.NewGuid();
+        var post = OrganicPost.CreateEditorialDraft(
+            workspaceId,
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.StoryImage,
+            ContentPillar.Authority,
+            "Story",
+            new DateTime(2026, 11, 2, 10, 0, 0),
+            "America/Sao_Paulo",
+            Guid.NewGuid()).Value;
+        post.AcceptMaterializedIdea().IsSuccess.Should().BeTrue();
+        post.ReplaceGeneratedImage("story.png", "image/png", 1080, 1920).IsSuccess.Should().BeTrue();
+
+        var posts = Substitute.For<IOrganicPostRepository>();
+        posts.GetByIdAsync(post.Id, Arg.Any<CancellationToken>()).Returns(post);
+        _bus.SendAsync(Arg.Any<global::SocialPublishing.Application.Posts.Commands.ExecutePostImageGeneration.ExecutePostImageGenerationCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result<global::SocialPublishing.Application.Posts.DTOs.OrganicPostDto>.Success(
+                global::SocialPublishing.Application.Posts.OrganicPostMapping.ToDto(post)));
+
+        var run = AgentRun.Queue(
+            workspaceId,
+            AgentKind.ImageGeneration,
+            $"{workspaceId:D}:ImageGeneration:{post.Id:N}",
+            Guid.NewGuid()).Value;
+        run.MarkRunning().IsSuccess.Should().BeTrue();
+
+        var executor = new HostAgentRunExecutor(
+            _bus,
+            _fallback,
+            _dossiers,
+            posts: posts);
+        var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
+
+        outcome.Payload.IsSuccess.Should().BeTrue();
+        outcome.Payload.Value.Should().Contain(post.Id.ToString("D"));
+        outcome.Usage.Images.Should().Be(1);
+        await _bus.Received(1).SendAsync(
+            Arg.Is<global::SocialPublishing.Application.Posts.Commands.ExecutePostImageGeneration.ExecutePostImageGenerationCommand>(
+                command => command.PostId == post.Id),
+            Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Corrida VideoGeneration despacha o comando social e liquida a duração real.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_QuandoVideoGeneration_DeveDespacharComandoSocial()
+    {
+        var workspaceId = Guid.NewGuid();
+        var post = OrganicPost.CreateEditorialDraft(
+            workspaceId,
+            Guid.NewGuid(),
+            OrganicPlatform.Instagram,
+            OrganicPostFormat.Reel,
+            ContentPillar.Authority,
+            "Reel",
+            new DateTime(2026, 11, 2, 10, 0, 0),
+            "America/Sao_Paulo",
+            Guid.NewGuid()).Value;
+        post.AcceptMaterializedIdea().IsSuccess.Should().BeTrue();
+        post.ReplaceGeneratedVideo("reel.mp4", OrganicMediaMimeTypes.Mp4, 1080, 1920, 12_100).IsSuccess.Should().BeTrue();
+
+        var posts = Substitute.For<IOrganicPostRepository>();
+        posts.GetByIdAsync(post.Id, Arg.Any<CancellationToken>()).Returns(post);
+        _bus.SendAsync(Arg.Any<global::SocialPublishing.Application.Posts.Commands.ExecutePostVideoGeneration.ExecutePostVideoGenerationCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result<global::SocialPublishing.Application.Posts.DTOs.OrganicPostDto>.Success(
+                global::SocialPublishing.Application.Posts.OrganicPostMapping.ToDto(post)));
+
+        var run = AgentRun.Queue(
+            workspaceId,
+            AgentKind.VideoGeneration,
+            $"{workspaceId:D}:VideoGeneration:{post.Id:N}",
+            Guid.NewGuid()).Value;
+        run.MarkRunning().IsSuccess.Should().BeTrue();
+
+        var executor = new HostAgentRunExecutor(
+            _bus,
+            _fallback,
+            _dossiers,
+            posts: posts);
+        var outcome = await executor.ExecuteAsync(run, CancellationToken.None);
+
+        outcome.Payload.IsSuccess.Should().BeTrue();
+        outcome.Payload.Value.Should().Contain(post.Id.ToString("D"));
+        outcome.Payload.Value.Should().Contain(HostAgentRunExecutor.PostVideoSchema);
+        outcome.Usage.VideoSeconds.Should().Be(13);
+        await _bus.Received(1).SendAsync(
+            Arg.Is<global::SocialPublishing.Application.Posts.Commands.ExecutePostVideoGeneration.ExecutePostVideoGenerationCommand>(
+                command => command.PostId == post.Id),
+            Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Compensate de SocialIdeation descarta o pacote órfão.
+    /// </summary>
+    [Fact]
+    public async Task CompensateAsync_QuandoSocialIdeation_DeveDescartarPacote()
+    {
+        var generation = SeedIdeationGeneration();
+        var run = RunningSocialIdeation(generation);
+        var assembler = Substitute.For<ISocialIdeationInputAssembler>();
+        var generations = Substitute.For<IContentIdeaPackGenerationRepository>();
+        var executor = new HostAgentRunExecutor(
+            _bus,
+            _fallback,
+            _dossiers,
+            _assembler,
+            _strategist,
+            assembler,
+            generations);
+
+        await executor.CompensateAsync(run, CancellationToken.None);
+
+        await _bus.Received(1).SendAsync(
+            Arg.Is<DiscardSocialIdeationPackCommand>(command => command.RunId == run.Id),
+            Arg.Any<CancellationToken>());
+    }
+
     private HostAgentRunExecutor CreateExecutor() => new(_bus, _fallback, _dossiers, _assembler, _strategist);
+
+    private static ContentIdeaPackGeneration SeedIdeationGeneration()
+    {
+        var generation = ContentIdeaPackGeneration.Create(
+            Guid.NewGuid(),
+            new DateOnly(2026, 11, 2),
+            new DateOnly(2026, 11, 6),
+            "America/Sao_Paulo",
+            5,
+            Guid.NewGuid()).Value;
+        return generation;
+    }
+
+    private static AgentRun RunningSocialIdeation(ContentIdeaPackGeneration generation)
+    {
+        var run = AgentRun.Queue(
+            generation.WorkspaceId,
+            AgentKind.SocialIdeation,
+            $"{generation.WorkspaceId:D}:SocialIdeation:{generation.Id:N}",
+            Guid.NewGuid()).Value;
+        run.MarkRunning().IsSuccess.Should().BeTrue();
+        return run;
+    }
+
+    private static SocialIdeationDossier SampleIdeationDossier(ContentIdeaPackGeneration generation)
+    {
+        var brand = BrandVoiceProfile.Create(
+            generation.WorkspaceId,
+            "Tom",
+            "Persona",
+            ["https://example.com"],
+            [],
+            EmojiPolicy.Allowed,
+            20,
+            40,
+            20,
+            25,
+            15).Value;
+        return new SocialIdeationDossier(
+            generation.WorkspaceId,
+            brand,
+            [],
+            generation.RangeStart,
+            generation.RangeEnd,
+            generation.TimeZoneId,
+            generation.PostsPerWeek,
+            [OrganicPlatform.Instagram],
+            generation.StrategyProposalId,
+            StrategyCitationKeys.FromPlanCounts(1, 0, 0),
+            "Oferta",
+            "ICP",
+            "Posicionamento",
+            ["Acao"],
+            [],
+            [],
+            "Atrair",
+            "Capturar",
+            "Converter",
+            []);
+    }
 
     private void SeedPackage(Guid workspaceId)
     {

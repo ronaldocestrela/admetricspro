@@ -40,6 +40,8 @@ A tela de relatórios de site (roadmap 01, subfases 3.4 e 4.3) vive em `Componen
 
 A tela da estratégia digital (roadmap 01, fase 5) vive em `Components/Pages/Agents/DigitalStrategyPage.razor`. Rotas: `/agents/strategy` e `/workspaces/{workspaceId}/agents/strategy`. Atalho «Estratégia digital» na barra lateral. A página lê o dossiê, enfileira `Strategist` com `inputHash` `strategy-v{versão}`, oferece **Atualizar estratégia** com hash `strategy-v{versão}-{yyyyMMddHHmmss}`, mostra mix, lacunas e plano 30/60/90, e aprova ou recusa pelos `POST` já existentes. A página não agenda a estratégia sozinha. `IAgentsClient.GetCurrentApprovedProposalAsync` lê `GET /api/v1/agents/proposals/current`. O frontend não chama SDK de modelo e não referencia `Agents.Infrastructure`.
 
+O calendário social (roadmap 02, fase 6) vive em `Components/Social/`. Rota autenticada: `/social/calendar`. Portal anônimo: `/approve/{token}` e `/t/{slug}/approve/{token}`. `IdeaPackPanel` lista e opera o pacote via `ISocialPublishingClient` (`ListIdeaPacksAsync`, generate/revise/drop/submit/decide/materialize). `PublicApprovalPage` decide o pacote inteiro com `SubmitIdeaPackDecisionAsync`. Cards e `OrganicPostDetailDialog` disparam `GeneratePostImageAsync` / `GeneratePostVideoAsync` só em post `Approved`, acompanham job ou corrida e mostram o código estável em falha. Sem estratégia vigente ou com ideação desligada, **Gerar cronograma** continua disponível. O `WebApp` não acessa banco, fila nem object storage.
+
 ---
 
 ## 2. Contratos de Estado: `ITenantStateProvider`

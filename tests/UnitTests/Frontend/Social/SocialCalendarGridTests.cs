@@ -33,6 +33,9 @@ public sealed class SocialCalendarGridTests : BunitTestBase
         Services.AddSingleton<ISocialMediaPreviewCache, SocialMediaPreviewCache>();
         _socialClient.ListBoostSuggestionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<IReadOnlyList<PaidBoostSuggestionDto>>.Success(Array.Empty<PaidBoostSuggestionDto>())));
+        _socialClient.ListIdeaPacksAsync(Arg.Any<Guid>(), Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result<IReadOnlyList<SocialPublishing.Application.Ideation.DTOs.ContentIdeaPackDto>>.Success(
+                Array.Empty<SocialPublishing.Application.Ideation.DTOs.ContentIdeaPackDto>())));
     }
 
     /// <summary>
@@ -822,6 +825,106 @@ public sealed class SocialCalendarGridTests : BunitTestBase
     }
 
     /// <summary>
+    /// Card aprovado em formato de imagem mostra gerar imagem; Draft não mostra.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.FeedImage)]
+    [InlineData(OrganicPostFormat.FeedCarousel)]
+    [InlineData(OrganicPostFormat.StoryImage)]
+    public void Grid_ApprovedImageCard_ShouldShowGenerateImageButton(OrganicPostFormat format)
+    {
+        var workspaceId = Guid.NewGuid();
+        var postId = Guid.NewGuid();
+        var post = CreatePost(postId, workspaceId, new DateTime(2026, 11, 19, 13, 0, 0, DateTimeKind.Utc), OrganicPostStatus.Approved, format: format);
+
+        var cut = RenderGrid(workspaceId, post);
+
+        cut.Find($"[data-testid='post-card-generate-image-{postId}']").Should().NotBeNull();
+        cut.FindAll($"[data-testid='post-card-generate-video-{postId}']").Count.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Card aprovado em formato de vídeo mostra gerar vídeo.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganicPostFormat.Reel)]
+    [InlineData(OrganicPostFormat.TikTokVideo)]
+    [InlineData(OrganicPostFormat.StoryVideo)]
+    public void Grid_ApprovedVideoCard_ShouldShowGenerateVideoButton(OrganicPostFormat format)
+    {
+        var workspaceId = Guid.NewGuid();
+        var postId = Guid.NewGuid();
+        var post = CreatePost(postId, workspaceId, new DateTime(2026, 11, 19, 13, 0, 0, DateTimeKind.Utc), OrganicPostStatus.Approved, format: format);
+
+        var cut = RenderGrid(workspaceId, post);
+
+        cut.Find($"[data-testid='post-card-generate-video-{postId}']").Should().NotBeNull();
+        cut.FindAll($"[data-testid='post-card-generate-image-{postId}']").Count.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Card em rascunho não mostra geração.
+    /// </summary>
+    [Fact]
+    public void Grid_DraftCard_ShouldNotShowGenerationButtons()
+    {
+        var workspaceId = Guid.NewGuid();
+        var postId = Guid.NewGuid();
+        var post = CreatePost(postId, workspaceId, new DateTime(2026, 11, 19, 13, 0, 0, DateTimeKind.Utc), OrganicPostStatus.Draft);
+
+        var cut = RenderGrid(workspaceId, post);
+
+        cut.FindAll($"[data-testid='post-card-generate-image-{postId}']").Count.Should().Be(0);
+        cut.FindAll($"[data-testid='post-card-generate-video-{postId}']").Count.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Clique em gerar no card dispara o job, mostra Running e não abre o detalhe.
+    /// </summary>
+    [Fact]
+    public async Task Grid_GenerateImageOnCard_ShouldShowRunningWithoutOpeningDetail()
+    {
+        var workspaceId = Guid.NewGuid();
+        var postId = Guid.NewGuid();
+        var post = CreatePost(postId, workspaceId, new DateTime(2026, 11, 19, 13, 0, 0, DateTimeKind.Utc), OrganicPostStatus.Approved);
+        var pending = new TaskCompletionSource<Result<OrganicPostDto>>();
+        _socialClient.GeneratePostImageAsync(workspaceId, postId, Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(pending.Task);
+
+        var cut = RenderGrid(workspaceId, post);
+        var click = cut.Find($"[data-testid='post-card-generate-image-{postId}']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+            cut.Find($"[data-testid='post-card-generation-running-{postId}']").TextContent.Should().Contain("Running"));
+        cut.FindAll("[data-testid='organic-post-detail-dialog']").Count.Should().Be(0);
+
+        pending.SetResult(Result<OrganicPostDto>.Success(post));
+        await click;
+        await _socialClient.Received(1).GeneratePostImageAsync(workspaceId, postId, Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Falha de geração no card mostra o código estável.
+    /// </summary>
+    [Fact]
+    public async Task Grid_GenerateImageOnCard_WhenFailed_ShouldShowStableErrorCode()
+    {
+        var workspaceId = Guid.NewGuid();
+        var postId = Guid.NewGuid();
+        var post = CreatePost(postId, workspaceId, new DateTime(2026, 11, 19, 13, 0, 0, DateTimeKind.Utc), OrganicPostStatus.Approved);
+        _socialClient.GeneratePostImageAsync(workspaceId, postId, Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result<OrganicPostDto>.Failure(SocialPublishing.Domain.SocialErrors.ImageGenerationFailed)));
+
+        var cut = RenderGrid(workspaceId, post);
+        await cut.Find($"[data-testid='post-card-generate-image-{postId}']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        cut.Find("[data-testid='social-calendar-error']").TextContent.Should().Contain("Social.ImageGenerationFailed");
+        cut.FindAll("[data-testid='organic-post-detail-dialog']").Count.Should().Be(0);
+    }
+
+    /// <summary>
     /// Sem workspace selecionado exibe alerta orientando seleção na barra lateral.
     /// </summary>
     [Fact]
@@ -838,16 +941,25 @@ public sealed class SocialCalendarGridTests : BunitTestBase
         DateTime scheduledAtUtc,
         OrganicPostStatus status,
         string? caption = null,
-        string? clientApprovalComment = null) =>
+        string? clientApprovalComment = null,
+        OrganicPostFormat format = OrganicPostFormat.FeedImage) =>
         new(
             id,
             workspaceId,
             Guid.NewGuid(),
-            OrganicPlatform.Instagram,
-            OrganicPostFormat.FeedImage,
+            format == OrganicPostFormat.TikTokVideo ? OrganicPlatform.TikTok : OrganicPlatform.Instagram,
+            format,
             ContentPillar.Authority,
             caption ?? "Legenda de teste",
             scheduledAtUtc,
             status,
             clientApprovalComment);
+
+    private IRenderedComponent<SocialCalendarGrid> RenderGrid(Guid workspaceId, OrganicPostDto post) =>
+        Render<SocialCalendarGrid>(p => p
+            .Add(x => x.WorkspaceId, workspaceId)
+            .Add(x => x.View, SocialCalendarView.Month)
+            .Add(x => x.AnchorDate, new DateOnly(2026, 11, 1))
+            .Add(x => x.TimeZone, TimeZoneId)
+            .Add(x => x.Posts, new[] { post }));
 }

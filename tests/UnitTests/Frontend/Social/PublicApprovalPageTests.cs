@@ -4,7 +4,10 @@ using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using SocialPublishing.Application.Approvals;
 using SocialPublishing.Application.Approvals.DTOs;
+using SocialPublishing.Application.Ideation;
+using SocialPublishing.Application.Ideation.DTOs;
 using SocialPublishing.Domain;
+using SocialPublishing.Domain.Ideation;
 using SocialPublishing.Domain.Brand;
 using SocialPublishing.Domain.Connections;
 using SocialPublishing.Domain.Posts;
@@ -187,4 +190,158 @@ public sealed class PublicApprovalPageTests : BunitTestBase
             Arg.Any<string?>(),
             Arg.Any<CancellationToken>());
     }
+
+    /// <summary>
+    /// Quadro com pacote mostra ideias sem custo, prompt ou modelo.
+    /// </summary>
+    [Fact]
+    public void Page_WithIdeaPack_ShowsIdeasWithoutInternalCost()
+    {
+        var pack = SamplePublicPack();
+        _client.GetBoardAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Result<PublicApprovalBoardDto>.Success(new PublicApprovalBoardDto(
+                Array.Empty<PublicApprovalPostDto>(),
+                "#111111",
+                null,
+                "Agência",
+                [pack])));
+
+        var cut = Render<PublicApprovalPage>(p => p.Add(x => x.Token, "token"));
+
+        cut.Find($"[data-testid='public-approval-idea-pack-{pack.Id}']").Should().NotBeNull();
+        cut.Markup.Should().Contain("O erro que esvazia o funil");
+        cut.Markup.Should().NotContain("custo");
+        cut.Markup.Should().NotContain("prompt");
+        cut.Markup.Should().NotContain("modelo");
+        cut.FindAll("[data-testid='public-approval-empty']").Count.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Aprovar o pacote envia a decisão do pacote inteiro.
+    /// </summary>
+    [Fact]
+    public async Task Page_ApproveIdeaPack_SendsPackDecision()
+    {
+        var pack = SamplePublicPack();
+        _client.GetBoardAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Result<PublicApprovalBoardDto>.Success(new PublicApprovalBoardDto(
+                Array.Empty<PublicApprovalPostDto>(),
+                "#111111",
+                null,
+                "Agência",
+                [pack])));
+        _client.SubmitIdeaPackDecisionAsync(
+                Arg.Any<string>(),
+                pack.Id,
+                IdeaPackDecision.Approve,
+                Arg.Any<string?>(),
+                Arg.Any<string?>(),
+                Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Result<IdeaPackMutationDto>.Success(new IdeaPackMutationDto(pack.Id, ContentIdeaPackStatus.Approved)));
+
+        var cut = Render<PublicApprovalPage>(p => p.Add(x => x.Token, "abc"));
+        await cut.Find($"[data-testid='public-approval-idea-pack-approve-{pack.Id}']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        await _client.Received(1).SubmitIdeaPackDecisionAsync(
+            "abc",
+            pack.Id,
+            IdeaPackDecision.Approve,
+            Arg.Any<string?>(),
+            Arg.Any<string?>(),
+            Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Recusar o pacote exige comentário.
+    /// </summary>
+    [Fact]
+    public async Task Page_RejectIdeaPack_RequiresComment()
+    {
+        var pack = SamplePublicPack();
+        _client.GetBoardAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Result<PublicApprovalBoardDto>.Success(new PublicApprovalBoardDto(
+                Array.Empty<PublicApprovalPostDto>(),
+                "#111111",
+                null,
+                "Agência",
+                [pack])));
+
+        var cut = Render<PublicApprovalPage>(p => p.Add(x => x.Token, "abc"));
+        await cut.Find($"[data-testid='public-approval-idea-pack-reject-{pack.Id}']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        cut.Find($"[data-testid='public-approval-idea-pack-comment-{pack.Id}']").Should().NotBeNull();
+        await _client.DidNotReceive().SubmitIdeaPackDecisionAsync(
+            Arg.Any<string>(),
+            Arg.Any<Guid>(),
+            Arg.Any<IdeaPackDecision>(),
+            Arg.Any<string?>(),
+            Arg.Any<string?>(),
+            Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Pedido de ajuste do pacote exige comentário e envia RequestChanges.
+    /// </summary>
+    [Fact]
+    public async Task Page_RequestIdeaPackChanges_SendsComment()
+    {
+        var pack = SamplePublicPack();
+        _client.GetBoardAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Result<PublicApprovalBoardDto>.Success(new PublicApprovalBoardDto(
+                Array.Empty<PublicApprovalPostDto>(),
+                "#111111",
+                null,
+                "Agência",
+                [pack])));
+        _client.SubmitIdeaPackDecisionAsync(
+                Arg.Any<string>(),
+                pack.Id,
+                IdeaPackDecision.RequestChanges,
+                "Ajustar o gancho",
+                Arg.Any<string?>(),
+                Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Result<IdeaPackMutationDto>.Success(new IdeaPackMutationDto(pack.Id, ContentIdeaPackStatus.ChangesRequested)));
+
+        var cut = Render<PublicApprovalPage>(p => p.Add(x => x.Token, "abc"));
+        await cut.Find($"[data-testid='public-approval-idea-pack-changes-{pack.Id}']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        await cut.Find($"[data-testid='public-approval-idea-pack-comment-{pack.Id}']").ChangeAsync("Ajustar o gancho");
+        await cut.Find($"[data-testid='public-approval-idea-pack-changes-{pack.Id}']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        await _client.Received(1).SubmitIdeaPackDecisionAsync(
+            "abc",
+            pack.Id,
+            IdeaPackDecision.RequestChanges,
+            "Ajustar o gancho",
+            Arg.Any<string?>(),
+            Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    private static PublicIdeaPackDto SamplePublicPack() =>
+        new(
+            Guid.NewGuid(),
+            new DateOnly(2026, 11, 2),
+            new DateOnly(2026, 11, 6),
+            [
+                new PublicIdeaDto(
+                    Guid.NewGuid(),
+                    new DateOnly(2026, 11, 2),
+                    OrganicPlatform.Instagram,
+                    OrganicPostFormat.FeedImage,
+                    ContentPillar.Authority,
+                    "O erro que esvazia o funil",
+                    "Diagnóstico em 3 passos",
+                    "Salve este post",
+                    "Produto em fundo claro",
+                    [],
+                    [])
+            ]);
 }

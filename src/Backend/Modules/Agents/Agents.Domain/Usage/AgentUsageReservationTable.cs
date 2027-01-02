@@ -11,8 +11,9 @@ public static class AgentUsageReservationTable
     /// Unidades reservadas para o kind. SEO e GEO reservam crawl e tokens.
     /// </summary>
     /// <param name="kind">Tipo de agente.</param>
+    /// <param name="reservedImages">Unidades de imagem a reservar no kind <see cref="AgentKind.ImageGeneration"/>. Nulo reserva uma imagem.</param>
     /// <returns>Linhas de reserva da corrida.</returns>
-    public static IReadOnlyList<AgentUsageReservationLine> For(AgentKind kind) => kind switch
+    public static IReadOnlyList<AgentUsageReservationLine> For(AgentKind kind, int? reservedImages = null) => kind switch
     {
         AgentKind.Seo or AgentKind.Geo =>
         [
@@ -21,7 +22,7 @@ public static class AgentUsageReservationTable
         ],
         AgentKind.ImageGeneration =>
         [
-            new AgentUsageReservationLine(AgentUsageClass.Image, 1),
+            new AgentUsageReservationLine(AgentUsageClass.Image, reservedImages is > 0 ? reservedImages.Value : 1),
         ],
         AgentKind.VideoGeneration =>
         [

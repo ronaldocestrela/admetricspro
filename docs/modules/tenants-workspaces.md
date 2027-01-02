@@ -15,6 +15,7 @@ Cada Workspace possui:
 - Orçamento mensal previsto para investimento em mídia paga (`MonthlyAdSpendBudget`).
 - Segmento ou nicho de atuação (`Segment`).
 - Status operacional (`IsActive`), permitindo pausar clientes sem apagar histórico.
+- Obrigatoriedade do portal do cliente para decidir pacotes de ideias (`ClientOrganicApprovalRequired`, padrão `true`). Com `true`, só a rota anônima decide o pacote. Com `false`, a agência decide com `social.approval.decide`.
 - Timestamps de criação e atualização em UTC.
 
 ### 1.1 Isolamento de Dados e Validação de Cotas
@@ -114,6 +115,7 @@ Os endpoints HTTP exigem JWT de tenant válido. A listagem retorna somente a car
       "monthlyAdSpendBudget": 15000.00,
       "segment": "E-commerce de Moda",
       "isActive": true,
+      "clientOrganicApprovalRequired": true,
       "createdAtUtc": "2026-09-07T14:00:00Z",
       "updatedAtUtc": null
     }
@@ -150,6 +152,20 @@ Os endpoints HTTP exigem JWT de tenant válido. A listagem retorna somente a car
   - Se estiver ativo, desativa imediatamente.
   - Se estiver inativo e for solicitado ativar, verifica a cota de workspaces do plano ativo. Caso a agência já tenha atingido o teto de ativos, recusa com erro `Workspace.QuotaExceeded`.
 - **Retorno:** `200 OK`, `400 BadRequest` ou `404 NotFound`.
+
+---
+
+### 2.6 Portal de aprovação orgânica do cliente
+- **Rota:** `PATCH /api/v1/workspaces/{id}/client-organic-approval`
+- **Permissão:** `ManageWorkspaces`
+- **Payload (`SetWorkspaceClientOrganicApprovalRequest`):**
+```json
+{
+  "required": true
+}
+```
+- **Comportamento:** grava `ClientOrganicApprovalRequired`. `true` exige o portal para decidir pacotes de ideias. `false` libera a decisão autenticada da agência.
+- **Retorno:** `200 OK`, `400 BadRequest`, `401 Unauthorized`, `403 Forbidden` ou `404 NotFound`.
 
 ---
 

@@ -4,6 +4,8 @@
 @using WebApp.Components.Shared.Components
 @using SocialPublishing.Application.Approvals
 @using SocialPublishing.Application.Approvals.DTOs
+@using SocialPublishing.Application.Ideation
+@using SocialPublishing.Application.Ideation.DTOs
 @using WebApp.Services.Social
 @inject IPublicSocialApprovalClient PublicApprovalClient
 @inject NavigationManager Navigation
@@ -66,7 +68,11 @@ else
                 </div>
             }
 
-            @if (_board.Posts.Count == 0)
+            @{
+                var ideaPacks = _board.IdeaPacks ?? Array.Empty<PublicIdeaPackDto>();
+            }
+
+            @if (_board.Posts.Count == 0 && ideaPacks.Count == 0)
             {
                 <div class="public-approval-empty" data-testid="public-approval-empty">
                     <p class="public-approval-empty-title">Nenhum post aguardando aprovação</p>
@@ -77,6 +83,88 @@ else
             }
             else
             {
+                @foreach (var pack in ideaPacks)
+                {
+                    <section class="public-approval-idea-pack" data-testid="@($"public-approval-idea-pack-{pack.Id}")">
+                        <h2 class="public-approval-hero-title">Pacote de ideias</h2>
+                        <p class="public-approval-hero-subtitle">
+                            @pack.RangeStart.ToString("dd/MM/yyyy") – @pack.RangeEnd.ToString("dd/MM/yyyy")
+                        </p>
+                        @foreach (var idea in pack.Ideas)
+                        {
+                            <article class="public-approval-post-card" data-testid="@($"public-approval-idea-{idea.Id}")">
+                                <div class="public-approval-post-meta">
+                                    <span>@OrganicPostDisplayLabels.FormatPlatform(idea.Platform)</span>
+                                    <span class="public-approval-meta-dot" aria-hidden="true">·</span>
+                                    <span>@OrganicPostDisplayLabels.FormatPostFormat(idea.Format)</span>
+                                    <span class="public-approval-meta-dot" aria-hidden="true">·</span>
+                                    <span>@idea.LocalDate.ToString("dd/MM/yyyy")</span>
+                                </div>
+                                <div class="public-approval-post-pillar">
+                                    <ContentPillarChip Pillar="idea.Pillar" AdditionalCssClass="public-approval-pillar-chip" />
+                                </div>
+                                <p class="public-approval-caption"><strong>@idea.Hook</strong></p>
+                                <p>@idea.Angle</p>
+                                <p>CTA: @idea.Cta</p>
+                                @if (!string.IsNullOrWhiteSpace(idea.VisualDirection))
+                                {
+                                    <p class="small">@idea.VisualDirection</p>
+                                }
+                                @if (idea.Scenes.Count > 0)
+                                {
+                                    <ul>
+                                        @foreach (var scene in idea.Scenes)
+                                        {
+                                            <li>@scene.Text</li>
+                                        }
+                                    </ul>
+                                }
+                                @if (idea.Slides.Count > 0)
+                                {
+                                    <ul>
+                                        @foreach (var slide in idea.Slides)
+                                        {
+                                            <li>@slide.Title — @slide.VisualDirection</li>
+                                        }
+                                    </ul>
+                                }
+                            </article>
+                        }
+                        @if (_packCommentId == pack.Id)
+                        {
+                            <textarea class="public-approval-comment"
+                                      rows="4"
+                                      data-testid="@($"public-approval-idea-pack-comment-{pack.Id}")"
+                                      @bind="_packComment"></textarea>
+                        }
+                        <div class="public-approval-actions">
+                            <button type="button"
+                                    class="public-approval-btn public-approval-btn-primary"
+                                    disabled="@_isSubmitting"
+                                    data-testid="@($"public-approval-idea-pack-approve-{pack.Id}")"
+                                    @onclick="() => DecidePackAsync(pack.Id, IdeaPackDecision.Approve)">
+                                Aprovar pacote
+                            </button>
+                            <button type="button"
+                                    class="public-approval-btn public-approval-btn-secondary"
+                                    disabled="@_isSubmitting"
+                                    data-testid="@($"public-approval-idea-pack-reject-{pack.Id}")"
+                                    @onclick="() => DecidePackAsync(pack.Id, IdeaPackDecision.Reject)">
+                                Recusar pacote
+                            </button>
+                            <button type="button"
+                                    class="public-approval-btn public-approval-btn-secondary"
+                                    disabled="@_isSubmitting"
+                                    data-testid="@($"public-approval-idea-pack-changes-{pack.Id}")"
+                                    @onclick="() => DecidePackAsync(pack.Id, IdeaPackDecision.RequestChanges)">
+                                Pedir ajuste
+                            </button>
+                        </div>
+                    </section>
+                }
+
+                @if (_board.Posts.Count > 0)
+                {
                 @foreach (var post in _board.Posts)
                 {
                     var captionParts = OrganicPostCaptionDisplay.Parse(post.Caption);
@@ -151,6 +239,7 @@ else
                         }
                     </button>
                 </div>
+                }
             }
         </main>
     </div>
@@ -173,6 +262,9 @@ else
     private string? _error;
     private string? _successMessage;
     private string _comment = string.Empty;
+    private Guid? _packCommentId;
+    private IdeaPackDecision? _packCommentDecision;
+    private string _packComment = string.Empty;
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
@@ -275,6 +367,58 @@ else
         _showComment = false;
         _comment = string.Empty;
 
+        await ReloadBoardAsync(host);
+    }
+
+    private async Task DecidePackAsync(Guid packId, IdeaPackDecision decision)
+    {
+        if (decision != IdeaPackDecision.Approve)
+        {
+            if (_packCommentId != packId || _packCommentDecision != decision)
+            {
+                _packCommentId = packId;
+                _packCommentDecision = decision;
+                _packComment = string.Empty;
+                _error = null;
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(_packComment))
+            {
+                _error = "Informe um comentário antes de enviar.";
+                return;
+            }
+        }
+
+        _isSubmitting = true;
+        _error = null;
+        _successMessage = null;
+        var host = new Uri(Navigation.Uri).Host;
+        var comment = decision == IdeaPackDecision.Approve ? null : _packComment.Trim();
+        var result = await PublicApprovalClient.SubmitIdeaPackDecisionAsync(
+            Token,
+            packId,
+            decision,
+            comment,
+            TenantSlug,
+            host);
+        _isSubmitting = false;
+
+        if (result.IsFailure)
+        {
+            _error = result.Error.Description;
+            return;
+        }
+
+        _successMessage = decision switch
+        {
+            IdeaPackDecision.Approve => "Pacote aprovado. Obrigado!",
+            IdeaPackDecision.Reject => "Pacote recusado. Sua agência foi notificada.",
+            _ => "Ajuste solicitado. Sua agência foi notificada.",
+        };
+        _packCommentId = null;
+        _packCommentDecision = null;
+        _packComment = string.Empty;
         await ReloadBoardAsync(host);
     }
 

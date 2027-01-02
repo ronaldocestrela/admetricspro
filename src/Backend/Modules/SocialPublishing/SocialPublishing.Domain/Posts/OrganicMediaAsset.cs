@@ -207,6 +207,12 @@ public sealed class OrganicMediaAsset : Entity<Guid>
     }
 
     /// <summary>
+    /// Define a ordem do item no carrossel após o registro.
+    /// </summary>
+    /// <param name="sortOrder">Índice baseado em zero.</param>
+    public void AssignSortOrder(int sortOrder) => SortOrder = sortOrder;
+
+    /// <summary>
     /// Obtém a proporção derivada das dimensões.
     /// </summary>
     /// <returns>Proporção largura/altura.</returns>
@@ -214,8 +220,12 @@ public sealed class OrganicMediaAsset : Entity<Guid>
 
     private static Result ValidateMimeForFormat(OrganicPostFormat format, string mimeType)
     {
-        var requiresImage = format is OrganicPostFormat.FeedImage or OrganicPostFormat.FeedCarousel;
-        var requiresVideo = format is OrganicPostFormat.Reel or OrganicPostFormat.TikTokVideo;
+        var requiresImage = format is OrganicPostFormat.FeedImage
+            or OrganicPostFormat.FeedCarousel
+            or OrganicPostFormat.StoryImage;
+        var requiresVideo = format is OrganicPostFormat.Reel
+            or OrganicPostFormat.TikTokVideo
+            or OrganicPostFormat.StoryVideo;
 
         if (requiresImage && !OrganicMediaMimeTypes.IsImage(mimeType))
         {

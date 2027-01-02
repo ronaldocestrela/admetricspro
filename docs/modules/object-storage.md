@@ -57,6 +57,8 @@ A porta é `IOrganicMediaStore` (`SaveAsync`, `OpenReadAsync`, `DeleteAsync`), c
 | Staging | `organic-media/staging/{tenantId:N}/{workspaceId:N}/{assetId:N}` |
 | Durable | `organic-media/durable/{tenantId:N}/{workspaceId:N}/{assetId:N}` |
 
+Geração de vídeo (roadmap 02, fase 5): o consumidor grava o MP4 na chave durable, sonda proporção e duração e só então troca a mídia do post. Falha de put não altera o post. Falha de sonda chama `DeleteAsync`. Se o delete também falhar, o erro exposto continua `Storage.WriteFailed` ou `Social.VideoGenerationFailed`, sem nome de bucket.
+
 Hoje o padrão é `LocalOrganicMediaStore` (volume da API). O cliente S3 que existia no módulo social foi removido na Fase 2; o bucket compartilhado via `IObjectStore` entra na Fase 4. Duas réplicas da Web API não compartilham o mesmo disco; backup do volume não acompanha o banco do tenant.
 
 ### 1.2 PDF de relatório white-label — objeto + coluna legada (Fase 6)
@@ -84,7 +86,7 @@ Upload pago para a Graph API, previews de CDN de anúncios, Creative Hub com URL
 | Origem | Bucket | Chave | Metadado que permanece no SQL | Fora deste corte |
 | :--- | :--- | :--- | :--- | :--- |
 | Upload `POST /api/v1/social/media` (JPEG, PNG, MP4) | `admetricspro-organic` | chave atual com `staging` ou `durable` | `OrganicMediaAssets` | — |
-| PNG do Nano Banana após normalização | `admetricspro-organic` | mesma chave durable que `ReplaceGeneratedImage` | `OrganicMediaAssets` | — |
+| PNG do Nano Banana após normalização | `admetricspro-organic` | mesma chave durable que `ReplaceGeneratedImage` / slide de carrossel | `OrganicMediaAssets`; checkpoint de slide em `GeneratedCarouselSlideCheckpoints` até o replace completo | — |
 | PDF de `GeneratedReport` | `admetricspro-reports` | `{tenantId:N}/{workspaceId:N}/{reportId:N}.pdf` | `PdfObjectKey`; `PdfContent` legado até migração 6.5 | `RenderModelJson` |
 | PDF de `SiteReport` (SEO ou GEO) | `admetricspro-reports` | `{tenantId:N}/{workspaceId:N}/{reportId:N}.pdf` | `PdfObjectKey` | o agregado `SiteReport` recompõe o PDF |
 | Snapshot do crawl de site | `admetricspro-reports` | `{tenantId:N}/{workspaceId:N}/crawl/{snapshotId:N}.json` | `SiteCrawlSnapshots` (semente, instante, páginas, chave) | o JSON recompõe `SiteCrawlSnapshot` para o reuso GEO |

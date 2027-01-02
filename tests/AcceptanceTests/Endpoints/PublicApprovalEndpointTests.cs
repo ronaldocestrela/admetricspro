@@ -11,8 +11,10 @@ using SocialPublishing.Application.Abstractions;
 using SocialPublishing.Application.Traction;
 using SocialPublishing.Application.Approvals;
 using SocialPublishing.Application.Approvals.DTOs;
+using SocialPublishing.Application.Ideation;
 using SocialPublishing.Domain;
 using SocialPublishing.Domain.Approvals;
+using SocialPublishing.Domain.Ideation;
 using SocialPublishing.Domain.Posts;
 using Tenants.Application.Auth.DTOs;
 using Tenants.Application.Auth.Services;
@@ -122,6 +124,24 @@ public sealed class PublicApprovalEndpointTests : IClassFixture<WebApplicationFa
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    /// <summary>
+    /// Decisão de pacote com token inválido retorna 404 homogêneo.
+    /// </summary>
+    [Fact]
+    public async Task PostIdeaPackDecision_WithInvalidToken_ShouldReturn404()
+    {
+        var client = CreatePublicClient(new AcceptanceApprovalLinkRepository(), new PublicApprovalPostRepository());
+        var payload = new PublicIdeaPackDecisionRequest(IdeaPackDecision.Approve, null);
+
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/public/social/approvals/invalid/idea-packs/{Guid.NewGuid()}/decisions",
+            payload);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<SocialPublishing.Application.Ideation.DTOs.IdeaPackMutationDto>>(JsonOptions);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        envelope!.Error!.Code.Should().Be(SocialErrors.ApprovalTokenInvalid.Code);
+    }
+
     private HttpClient CreatePublicClient(
         AcceptanceApprovalLinkRepository linkRepo,
         PublicApprovalPostRepository postRepo)
@@ -132,6 +152,7 @@ public sealed class PublicApprovalEndpointTests : IClassFixture<WebApplicationFa
             {
                 services.AddScoped<IApprovalLinkRepository>(_ => linkRepo);
                 services.AddScoped<IOrganicPostRepository>(_ => postRepo);
+                services.AddScoped<IContentIdeaPackRepository>(_ => new EmptyPublicPackRepository());
                 services.AddScoped<ISocialPublishingUnitOfWork>(sp => ActivatorUtilities.CreateInstance<PublicApprovalStubUnitOfWork>(sp));
                 services.AddSingleton<TimeProvider>(new FixedTimeProvider(FixedUtc));
                 services.AddScoped<ITenantBrandingRepository>(_ => new StubTenantBrandingRepository());
@@ -213,6 +234,12 @@ public sealed class PublicApprovalEndpointTests : IClassFixture<WebApplicationFa
             Guid workspaceId,
             DateTime revokedAtUtc,
             CancellationToken cancellationToken = default) => Task.FromResult(0);
+
+        public Task<ApprovalLink?> GetActiveByWorkspaceAsync(
+            Guid workspaceId,
+            DateTime utcNow,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(AllLinks.FirstOrDefault(link => link.WorkspaceId == workspaceId && link.IsActiveAt(utcNow)));
     }
 
     private sealed class PublicApprovalPostRepository : IOrganicPostRepository
@@ -250,5 +277,36 @@ public sealed class PublicApprovalEndpointTests : IClassFixture<WebApplicationFa
             DateTime publishedSinceUtc,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<OrganicPostTractionCandidate>>(Array.Empty<OrganicPostTractionCandidate>());
+    }
+
+    private sealed class EmptyPublicPackRepository : IContentIdeaPackRepository
+    {
+        public Task<ContentIdeaPack?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult<ContentIdeaPack?>(null);
+
+        public Task<ContentIdeaPack?> GetByRunIdAsync(Guid runId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<ContentIdeaPack?>(null);
+
+        public Task<IReadOnlyList<ContentIdeaPack>> ListApprovedByWorkspaceAndRangeAsync(
+            Guid workspaceId,
+            DateOnly rangeStart,
+            DateOnly rangeEnd,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ContentIdeaPack>>([]);
+
+        public Task AddAsync(ContentIdeaPack pack, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task DeleteAsync(ContentIdeaPack pack, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<ContentIdeaPack?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+            GetByIdAsync(id, cancellationToken);
+
+        public Task UpdateAsync(ContentIdeaPack pack, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<ContentIdeaPack>> ListByWorkspaceAndStatusAsync(
+            Guid workspaceId,
+            ContentIdeaPackStatus status,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ContentIdeaPack>>([]);
     }
 }

@@ -40,6 +40,9 @@ A especificação OpenAPI v1 registra o componente de segurança corporativo:
 | `BillingController` | `/api/v1/billing` | Régua de cobrança, suspensão progressiva e Dunning Engine | 200 OK, 400 BadRequest, 422 UnprocessableEntity |
 | `FeatureFlagsController` | `/api/v1/admin/feature-flags` | Governança de flags dinâmicas, rollouts e Kill Switches de emergência | 200 OK, 201 Created, 400 BadRequest, 404 NotFound, 409 Conflict, 422 UnprocessableEntity |
 | `SiteReportsController` | `/api/v1/site-reports` | Leitura de relatórios SEO/GEO e download do PDF (`agents.read`). `GET /{id}/pdf?workspaceId=` devolve `application/pdf` pela API, sem expor o storage | 200 OK, 400 BadRequest, 401 Unauthorized, 403 Forbidden, 404 NotFound |
+| `SocialController` | `/api/v1/social` | Pacote de ideias: revisão, drop, envio, decisão da agência e materialização (`:revise`, `:drop`, `:submit`, `:approve`, `:reject`, `:request-changes`, `:materialize`) | 200 OK, 400 BadRequest, 401 Unauthorized, 403 Forbidden, 404 NotFound, 409 Conflict, 422 UnprocessableEntity |
+| `PublicSocialApprovalsController` | `/api/v1/public/social/approvals` | Quadro público com `ideaPacks` e decisão anônima do pacote (`POST {token}/idea-packs/{packId}/decisions`) | 200 OK, 400 BadRequest, 404 NotFound |
+| `WorkspacesController` | `/api/v1/workspaces` | `PATCH /{id}/client-organic-approval` define se o workspace exige o portal do cliente | 200 OK, 400 BadRequest, 401 Unauthorized, 403 Forbidden, 404 NotFound |
 
 ---
 

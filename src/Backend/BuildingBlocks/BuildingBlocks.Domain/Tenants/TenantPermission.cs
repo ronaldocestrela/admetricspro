@@ -99,5 +99,10 @@ public enum TenantPermission
     /// <summary>
     /// Aprovar ou recusar uma proposta de agente (alias de produto: agents.proposal.decide).
     /// </summary>
-    AgentsProposalDecide = 19
+    AgentsProposalDecide = 19,
+
+    /// <summary>
+    /// Decidir um pacote de ideias quando o contrato do workspace dispensa o portal (alias: social.approval.decide).
+    /// </summary>
+    SocialApprovalDecide = 20
 }

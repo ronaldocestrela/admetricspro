@@ -18,6 +18,7 @@ namespace Agents.Application.Runs.Commands.EnqueueAgentRun;
 /// <param name="MonthlyImages">Teto mensal de imagens injetado pelo host.</param>
 /// <param name="MonthlyVideoSeconds">Teto mensal de segundos de vídeo injetado pelo host.</param>
 /// <param name="MonthlySiteCrawls">Teto mensal de crawls injetado pelo host.</param>
+/// <param name="ReservedImageUnits">Unidades de imagem a reservar. Nulo usa a tabela pessimista do kind.</param>
 [RequireTenantPermission(TenantPermission.AgentsRunsWrite, WorkspaceIdProperty = nameof(WorkspaceId))]
 public sealed record EnqueueAgentRunCommand(
     Guid WorkspaceId,
@@ -27,4 +28,5 @@ public sealed record EnqueueAgentRunCommand(
     int MonthlyLanguageTokens,
     int MonthlyImages,
     int MonthlyVideoSeconds,
-    int MonthlySiteCrawls) : ICommand<EnqueueAgentRunDto>;
+    int MonthlySiteCrawls,
+    int? ReservedImageUnits = null) : ICommand<EnqueueAgentRunDto>;
