@@ -3,7 +3,10 @@ using System.Text.Json;
 using BuildingBlocks.Domain.Primitives;
 using SocialPublishing.Application.Approvals;
 using SocialPublishing.Application.Approvals.DTOs;
+using SocialPublishing.Application.Ideation;
+using SocialPublishing.Application.Ideation.DTOs;
 using SocialPublishing.Domain;
+
 namespace WebApp.Services.Social;
 
 /// <summary>
@@ -83,6 +86,47 @@ public sealed class PublicSocialApprovalClient : IPublicSocialApprovalClient
         var response = await _httpClient.SendAsync(request, cancellationToken);
         var envelope = await response.Content.ReadFromJsonAsync<Result>(JsonOptions, cancellationToken);
         return envelope ?? Result.Failure(SocialErrors.ApprovalTokenInvalid);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<IdeaPackMutationDto>> SubmitIdeaPackDecisionAsync(
+        string token,
+        Guid packId,
+        IdeaPackDecision decision,
+        string? comment,
+        string? tenantSlug,
+        string? browserHost,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(token) || packId == Guid.Empty)
+        {
+            return Result<IdeaPackMutationDto>.Failure(SocialErrors.ApprovalTokenInvalid);
+        }
+
+        var payload = new PublicIdeaPackDecisionRequest(decision, comment);
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            $"/api/v1/public/social/approvals/{Uri.EscapeDataString(token)}/idea-packs/{packId}/decisions")
+        {
+            Content = JsonContent.Create(payload, options: JsonOptions),
+        };
+        ApplyTenantHeaders(request, tenantSlug, browserHost);
+
+        var response = await _httpClient.SendAsync(request, cancellationToken);
+        var envelope = await response.Content.ReadFromJsonAsync<Result<IdeaPackMutationDto>>(JsonOptions, cancellationToken);
+        if (envelope is null)
+        {
+            return Result<IdeaPackMutationDto>.Failure(SocialErrors.ApprovalTokenInvalid);
+        }
+
+        if (!response.IsSuccessStatusCode || envelope.IsFailure)
+        {
+            return envelope.IsFailure
+                ? envelope
+                : Result<IdeaPackMutationDto>.Failure(SocialErrors.ApprovalTokenInvalid);
+        }
+
+        return envelope;
     }
 
     private static void ApplyTenantHeaders(HttpRequestMessage request, string? tenantSlug, string? browserHost)

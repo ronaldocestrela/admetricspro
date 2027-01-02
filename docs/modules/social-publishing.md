@@ -2,7 +2,7 @@
 
 ## 1. Visão geral
 
-O bounded context **SocialPublishing** cobre gestão e publicação orgânica na plataforma AdMetricsPro: conexão com Meta (Instagram Professional/Business e Facebook Pages) e TikTok Content Posting API, geração de cronograma e criativos com IA, calendário com aprovação white-label e sugestão de impulsionamento quando um post orgânico ganha tração. A fase 5 do roadmap 02 gera MP4 de Reel, TikTok e Story em vídeo após aprovação (`POST :generate-video`, ADR 0060).
+O bounded context **SocialPublishing** cobre gestão e publicação orgânica na plataforma AdMetricsPro: conexão com Meta (Instagram Professional/Business e Facebook Pages) e TikTok Content Posting API, geração de cronograma e criativos com IA, calendário com aprovação white-label e sugestão de impulsionamento quando um post orgânico ganha tração. A fase 5 do roadmap 02 gera MP4 de Reel, TikTok e Story em vídeo após aprovação (`POST :generate-video`, ADR 0060). A fase 6 entrega a UI do calendário: painel de pacote de ideias, portal white-label do pacote e geração de imagem/vídeo no post aprovado.
 
 Até a **Subfase 6.4** o módulo inclui scan de tração, sugestões `PaidBoostSuggestion`, aceite/dispensa, handoff `CreatePaidBoostDraftCommand` para rascunho pausado em Integrations e **superfície Blazor** (`BoostSuggestionBanner` na grade do calendário, métodos de boost em `ISocialPublishingClient`). Até a **Subfase 5.4** já incluía o **modelo de domínio puro**, **persistência EF no schema `social`**, `GET /api/v1/social/status`, permissões RBAC `SocialRead` (`social.read`), **`SocialConnectionsManage`** (`social.connections.manage`), **`SocialMediaManage`** (`social.media.manage`) e **`SocialCopilotGenerate`** (`social.copilot.generate`), **state OAuth HMAC-SHA256**, adaptadores com **`ExchangeCodeAsync`** e **`PublishAsync`**, **`OrganicTokenProtector`**, rotas OAuth **`authorize`** / **`callback`**, porta **`IOrganicMediaStore`** (local ou S3-compatível), **`POST /api/v1/social/media`**, **ingestão de Brand Voice**, **planner editorial** e **geração de cópia** (`GenerateSlotCopyCommand` / `GenerateEditorialPlanCommand`), **aprovação interna e agendamento** (`:submit`, `:approve`, `:schedule`, `:reject`, `:reschedule`), **outbox `PublicationJob`**, **`DispatchDuePublicationsCommand`** (somente worker) e **`SocialPublishingDispatchWorker`** com kill switch `killswitch.social-publishing.dispatch` (desligado por padrão), **listagem/revogação local de conexões** (`GET`/`DELETE /api/v1/social/connections`), **UI Blazor** `/social/connections`, **grade de calendário** `/social/calendar` com drag-and-drop de reagendamento, **portal público de aprovação** (`/approve/{token}`), **formulário de voz de marca** `/social/brand-voice` e **geração de cronograma** no calendário — tudo via **`ISocialPublishingClient`** (sem `DbContext`, repositório ou ICommandBus no frontend). Sinergia orgânica + mídia paga concluída na Fase 6 (ADR 0048).
 
@@ -980,6 +980,9 @@ A proposta da plataforma guarda só o JSON fino `{ "schema": "social.idea-pack.v
 | `POST` | `/api/v1/social/idea-packs:generate` | `social.copilot.generate` |
 | `GET` | `/api/v1/social/idea-packs/{id}?workspaceId=` | `social.read` |
 | `GET` | `/api/v1/social/idea-packs?workspaceId=&runId=` | `social.read` |
+| `GET` | `/api/v1/social/idea-packs?workspaceId=&from=&to=` | `social.read` |
+
+A listagem por intervalo devolve os pacotes cujo `RangeStart`/`RangeEnd` cruzam `from`/`to`, com ideias, status, `createdPostIds` e `failedSlots`. Sem `runId` e sem `from`/`to`, a rota devolve `Social.PostsRangeInvalid`. `GET ?runId=` permanece para acompanhar a corrida. O calendário recarrega o painel com essa listagem ao abrir e ao trocar de workspace.
 
 O POST não exige `agents.runs.write`. O host chama `IAgentRunEnqueueService` depois da permissão social. Status HTTP do generate: `200` + `runId`, igual a `POST /api/v1/agents/runs`. Com broker desligado, o execute pode concluir na mesma requisição e `packId` pode vir preenchido.
 
@@ -1028,7 +1031,7 @@ Testes: `ContentIdeaTests`, `ContentIdeaPackGateTests`, `ContentIdeaPackTests`, 
 
 ## 7.6 Aprovação e materialização do pacote de ideias (roadmap 02, fase 3)
 
-A agência revisa o pacote `Proposed` ou `ChangesRequested`, envia ao portal e o cliente decide o pacote inteiro. Aprovação materializa `OrganicPost` em `Draft` com legenda. A mídia continua vazia. Imagem e vídeo não geram arquivo nesta fase. A UI Blazor do portal e do calendário fica na fase 6. Decisão: [ADR 0065](../adr/0065-idea-pack-approval-and-materialization.md).
+A agência revisa o pacote `Proposed` ou `ChangesRequested`, envia ao portal e o cliente decide o pacote inteiro. Aprovação materializa `OrganicPost` em `Draft` com legenda. A mídia continua vazia até a geração no post aprovado. A UI Blazor do painel, do portal e da geração está na seção 11.5. Decisão: [ADR 0065](../adr/0065-idea-pack-approval-and-materialization.md).
 
 ### Estados do pacote
 
@@ -1508,7 +1511,7 @@ Grade mensal e semanal com **clique para detalhe**, **aprovação interna no di�
 
 | Rota Blazor | Layout | Componente |
 | :--- | :--- | :--- |
-| `/social/calendar` | `TenantMainLayout` | `SocialCalendarPage` + `SocialCalendarGrid` + `OrganicPostDetailDialog` |
+| `/social/calendar` | `TenantMainLayout` | `SocialCalendarPage` + `IdeaPackPanel` + `SocialCalendarGrid` + `OrganicPostDetailDialog` |
 
 Peças atômicas: **`OrganicPostStatusBadge`**, **`ContentPillarChip`**. Navegação lateral: **Calendário orgânico** (`TenantSidebar`).
 
@@ -1531,9 +1534,10 @@ Cada post é posicionado no dia civil obtido ao converter **`ScheduledAtUtc`** c
 4. A listagem inicial vem de **`ListPostsAsync`**. Em **`Draft`** ou **`ChangesRequested`**, o diálogo exibe editor de legenda (`organic-post-detail-caption-editor`) e **Salvar legenda** (`organic-post-detail-save-caption`) via **`ReviseCaptionAsync`** (`POST ...:revise-caption`). No rodapé: **Enviar para aprovação** (`organic-post-detail-submit-for-approval`) nesses status; **Aprovar** (`organic-post-detail-approve`) somente em **`PendingApproval`**.
 5. **`Draft`** ou **`ChangesRequested`**: **`SubmitForApprovalAsync`** (`POST ...:submit`) move o post para **`PendingApproval`**. Em **`ChangesRequested`**, o comentário do cliente permanece visível até nova decisão no portal.
 6. **`PendingApproval`**: **`ApprovePostAsync`** (`POST ...:approve`) termina em **`Approved`**. **`:schedule`** e outbox **não** são acionados por **Aprovar** (use **Agendar publicação** em seguida). O cliente final decide no portal; a agência pode aprovar internamente após revisão.
-7. **`Approved`**: botão **Agendar publicação** (`organic-post-detail-schedule`) chama **`SchedulePostAsync`** (`POST ...:schedule`); sucesso move o post para **`Scheduled`** e cria job **`Pending`** na outbox (horário inalterado — reagendar continua por arraste).
-8. Erros de **`Result`** no diálogo (`organic-post-detail-error`); o selo na grade atualiza via **`OnPostUpdated`** na **`SocialCalendarGrid`**.
+7. **`Approved`**: botão **Agendar publicação** (`organic-post-detail-schedule`) chama **`SchedulePostAsync`** (`POST ...:schedule`); sucesso move o post para **`Scheduled`** e cria job **`Pending`** na outbox (horário inalterado — reagendar continua por arraste). Story aprovado com mídia mantém o botão; a API devolve `Social.PublishFormatUnsupported` e o diálogo mostra o código estável.
+8. Erros de **`Result`** no diálogo (`organic-post-detail-error`) incluem o código estável (`Social.ImageGenerationFailed`, `Social.VideoGenerationFailed`, `Social.IdeaNotApproved`, `Agents.AgentDisabled`, `Social.PublishFormatUnsupported`); o selo na grade atualiza via **`OnPostUpdated`** na **`SocialCalendarGrid`**.
 9. Após **arrastar e soltar**, o primeiro clique é suprimido para não abrir o detalhe acidentalmente.
+10. **`Approved`** + `FeedImage` / `FeedCarousel` / `StoryImage`: botão **Gerar imagem** no card e no diálogo. **`Approved`** + `Reel` / `TikTokVideo` / `StoryVideo`: botão **Gerar vídeo**. **`Draft`** não mostra geração. O clique no card não abre o detalhe nem inicia arraste. Enquanto o job ou a corrida corre, a UI mostra **Running**. Sem campo de prompt livre.
 
 ### Contrato do drop (reagendamento)
 
@@ -1555,10 +1559,13 @@ Cada post é posicionado no dia civil obtido ao converter **`ScheduledAtUtc`** c
 | `ApprovePostAsync` | `POST /api/v1/social/posts/{id}:approve?workspaceId=` (corpo vazio) |
 | `SchedulePostAsync` | `POST /api/v1/social/posts/{id}:schedule?workspaceId=` (corpo vazio) |
 | `RescheduleAsync` | `POST /api/v1/social/posts/{id}:reschedule?workspaceId=` corpo `{ "scheduledAtUtc": "..." }` |
+| `GeneratePostImageAsync` | `POST /api/v1/social/posts/{id}:generate-image?workspaceId=` — envelope síncrono, job `Accepted` ou `runId` |
+| `GeneratePostVideoAsync` | `POST /api/v1/social/posts/{id}:generate-video?workspaceId=` — acompanha `runId` |
+| `ListIdeaPacksAsync` | `GET /api/v1/social/idea-packs?workspaceId=&from=&to=` |
 
 Permissões: leitura **`social.read`**; reagendamento, aprovação e agendamento interno **`social.copilot.generate`** (Subfase 4.1).
 
-Testes: **`SocialCalendarGridTests`**, extensões em **`SocialPublishingClientTests`**.
+Testes: **`SocialCalendarGridTests`**, **`OrganicPostDetailDialogTests`**, **`IdeaPackPanelTests`**, extensões em **`SocialPublishingClientTests`**.
 
 ---
 
@@ -1662,9 +1669,54 @@ Tenant resolvido antes do banco (`X-Tenant-Id` slug ou `X-Forwarded-Host`). Hand
 
 `PublicApprovalPage` usa tokens do design system (`theme.css` + escopo CSS isolado), branding via `--tenant-primary` / `--ad-primary-brand`, cards com rede, formato, pilar (`ContentPillarChip`), legenda e hashtags (`OrganicPostCaptionDisplay`), horário local **`America/Sao_Paulo`**, estados de carregamento, link indisponível, quadro vazio (`public-approval-empty`) e confirmação pós-decisão. **Solicitar alterações** exige dois passos: primeiro revela o comentário; segundo envia com texto obrigatório.
 
+Quando o GET público devolve `ideaPacks`, o portal lista cada ideia com gancho, ângulo, CTA, formato, rede, data, roteiro e slides. O cliente **não** vê custo, prompt, nome de modelo nem margem. A decisão é do pacote inteiro: **Aprovar pacote**, **Recusar pacote** ou **Pedir ajuste**. Recusa e ajuste exigem comentário. A rota é `POST /api/v1/public/social/approvals/{token}/idea-packs/{packId}/decisions`. Token inválido continua em **Link indisponível** (`Social.ApprovalTokenInvalid`). Posts pendentes do fluxo antigo seguem no mesmo link. O quadro vazio só aparece quando não há posts **e** não há pacotes.
+
+O cliente vê no **post**: legenda, hashtags, rede, formato, pilar e horário. No **pacote**: ideias ainda não materializadas, sem arquivo de mídia.
+
 Calendário autenticado: botão **Link de aprovação** em `/social/calendar` (`CreateApprovalLinkAsync`). Após emissão, a UI renderiza **âncora clicável** (`data-testid="calendar-approval-link-anchor"`) com URL absoluta e ação **Copiar link** (`navigator.clipboard`), alinhada ao fluxo de relatórios compartilhados.
 
 Testes: `CreateApprovalLinkCommandTests`, `PublicApprovalQueryAndCommandTests`, `PublicApprovalEndpointTests`, `PublicApprovalPageTests`, `SocialCalendarGridTests` (href absoluto com slug e CNAME).
+
+---
+
+## 11.5 Frontend Blazor — pacote de ideias e geração (roadmap 02, fase 6)
+
+A agência acompanha pacote, aprovação e geração em `/social/calendar` sem sair da página. Toda leitura e mutação passa por **`ISocialPublishingClient`** e, no portal, por **`IPublicSocialApprovalClient`**. O `WebApp` não injeta `DbContext`, repositório, MassTransit nem SDK de storage.
+
+### Painel do pacote
+
+`IdeaPackPanel` fica acima da grade. **Gerar ideias** abre `GenerateIdeaPackDialog` (intervalo, `postsPerWeek`, fuso `America/Sao_Paulo`). **Gerar cronograma** permanece para o planner. Ao abrir o calendário, `ListIdeaPacksAsync` recarrega os pacotes do intervalo visível. Troca de workspace recarrega posts e pacotes.
+
+| Estado | O que a UI mostra |
+| :--- | :--- |
+| Corrida em andamento | **Gerando ideias… Running** |
+| `Social.StrategyRequired` | Erro visível; calendário e **Gerar cronograma** continuam |
+| `Agents.AgentDisabled` | Painel não substitui o planner; **Gerar cronograma** segue |
+| `Proposed` / `ChangesRequested` | Ideias agrupadas por formato; `Dropped` fora da lista; edição de gancho e drop |
+| `Social.IdeaPackInvalid` | Mantém o gancho anterior |
+| Submit com `plainToken` | Link absoluto `/approve/{token}` |
+| `PendingApproval` | Espera do cliente; com portal dispensado, ações da agência e comentário obrigatório na recusa/ajuste |
+| `Approved` com `failedSlots` | Retry de `:materialize` |
+| Lista vazia | Estado vazio; o planner continua disponível |
+
+Sem prompt livre na UI. Polling da corrida: `IAgentsClient.GetAgentRunAsync`.
+
+### Estados do card e do diálogo
+
+| Status / formato | Card | Diálogo |
+| :--- | :--- | :--- |
+| `Draft` | Sem geração | Sem geração |
+| `Approved` + imagem (`FeedImage`, `FeedCarousel`, `StoryImage`) | **Gerar imagem** | **Gerar imagem** / **Gerar outra imagem** |
+| `Approved` + vídeo (`Reel`, `TikTokVideo`, `StoryVideo`) | **Gerar vídeo** | **Gerar vídeo** / **Gerar outro vídeo** |
+| Geração em curso | **Running** no card | **Running** no diálogo |
+| Falha | Código estável na grade | Código estável em `organic-post-detail-error` |
+| Carrossel com mídia | — | Lista os slides |
+| Vídeo com mídia | — | Prévia pelo mesmo ticket/URL pública da imagem (`GET .../media/{assetId}`) |
+| Story `Approved` com mídia | — | **Agendar publicação** visível; erro `Social.PublishFormatUnsupported` |
+
+`GeneratePostImageAsync` aceita `OrganicPostDto` síncrono, job `Accepted` (feed legado) e `PostImageGenerationAcceptedDto` com `runId`. `GeneratePostVideoAsync` acompanha o `runId`. Direção HTTP continua só no feed legado sem ideia.
+
+Testes: `IdeaPackPanelTests`, `PublicApprovalPageTests`, `SocialCalendarGridTests`, `OrganicPostDetailDialogTests`, `SocialPublishingClientTests`, `ListContentIdeaPacksQueryTests`, `SocialIdeaPackEndpointTests`.
 
 ADR: [0047](../adr/0047-white-label-organic-approval-portal.md).
 

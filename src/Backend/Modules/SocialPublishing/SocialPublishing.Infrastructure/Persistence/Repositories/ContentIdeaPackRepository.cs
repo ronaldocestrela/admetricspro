@@ -169,6 +169,29 @@ public sealed class ContentIdeaPackRepository : IContentIdeaPackRepository
             .ToListAsync(cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ContentIdeaPack>> ListByWorkspaceAndRangeAsync(
+        Guid workspaceId,
+        DateOnly rangeStart,
+        DateOnly rangeEnd,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = await GetContextAsync(cancellationToken);
+        if (context is null)
+        {
+            return [];
+        }
+
+        return await context.Set<ContentIdeaPack>()
+            .AsNoTracking()
+            .Include("_ideas")
+            .Where(p => p.WorkspaceId == workspaceId
+                        && p.RangeStart <= rangeEnd
+                        && p.RangeEnd >= rangeStart)
+            .ToListAsync(cancellationToken);
+    }
+
     private const string SocialPublishingContextMissing = "Social.TenantRequired";
 
     private async Task<SocialPublishingDbContext?> GetContextAsync(CancellationToken cancellationToken)

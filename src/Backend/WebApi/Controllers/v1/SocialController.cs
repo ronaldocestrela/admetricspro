@@ -30,6 +30,7 @@ using SocialPublishing.Application.Ideation.Commands.SubmitIdeaPack;
 using SocialPublishing.Application.Ideation.DTOs;
 using SocialPublishing.Application.Ideation.Queries.GetContentIdeaPack;
 using SocialPublishing.Application.Ideation.Queries.GetContentIdeaPackByRun;
+using SocialPublishing.Application.Ideation.Queries.ListContentIdeaPacks;
 using SocialPublishing.Domain.Ideation;
 using WebApi.Social;
 using SocialPublishing.Application.Approvals.Commands.CreateApprovalLink;
@@ -754,27 +755,45 @@ public sealed class SocialController : ControllerBase
     }
 
     /// <summary>
-    /// Lê o pacote originado por uma corrida.
+    /// Lê o pacote originado por uma corrida ou lista pacotes do intervalo civil.
     /// </summary>
     /// <param name="workspaceId">Workspace dono.</param>
-    /// <param name="runId">Corrida de origem.</param>
+    /// <param name="runId">Corrida de origem. Quando informado, a rota devolve um único pacote.</param>
+    /// <param name="from">Início inclusivo da janela civil, usado na listagem.</param>
+    /// <param name="to">Fim inclusivo da janela civil, usado na listagem.</param>
     /// <param name="cancellationToken">Token de cancelamento.</param>
-    /// <returns>Pacote e ideias.</returns>
+    /// <returns>Pacote único ou lista de pacotes do intervalo.</returns>
     [HttpGet("idea-packs")]
-    [EndpointSummary("Lê o pacote de ideias originado por uma corrida")]
+    [EndpointSummary("Lê o pacote de uma corrida ou lista pacotes do workspace no intervalo")]
     [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Result<IReadOnlyList<ContentIdeaPackDto>>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(Result<ContentIdeaPackDto>), StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<Result<ContentIdeaPackDto>>> GetIdeaPackByRun(
+    public async Task<ActionResult> GetIdeaPackByRun(
         [FromQuery] Guid workspaceId,
-        [FromQuery] Guid runId,
+        [FromQuery] Guid? runId,
+        [FromQuery] DateOnly? from,
+        [FromQuery] DateOnly? to,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sender.SendAsync(new GetContentIdeaPackByRunQuery(workspaceId, runId), cancellationToken);
-        return MapSocialConnectionResult(result);
+        if (runId is Guid run && run != Guid.Empty)
+        {
+            var byRun = await _sender.SendAsync(new GetContentIdeaPackByRunQuery(workspaceId, run), cancellationToken);
+            return MapSocialConnectionResult(byRun).Result!;
+        }
+
+        if (from is null || to is null)
+        {
+            return BadRequest(Result<IReadOnlyList<ContentIdeaPackDto>>.Failure(SocialErrors.PostsRangeInvalid));
+        }
+
+        var listed = await _sender.SendAsync(
+            new ListContentIdeaPacksQuery(workspaceId, from.Value, to.Value),
+            cancellationToken);
+        return MapSocialConnectionResult(listed).Result!;
     }
 
     /// <summary>

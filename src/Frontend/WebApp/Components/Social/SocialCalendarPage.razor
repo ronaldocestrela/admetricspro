@@ -93,6 +93,12 @@
             <div class="alert alert-danger" data-testid="calendar-approval-link-error">@_approvalLinkError</div>
         }
 
+        <IdeaPackPanel WorkspaceId="@WorkspaceContextStateProvider.CurrentWorkspaceId!.Value"
+                       RangeStart="_visibleRangeStart"
+                       RangeEnd="_visibleRangeEnd"
+                       TimeZoneId="@TimeZoneId"
+                       OnPacksChanged="LoadPostsIfNeededAsync" />
+
         @if (_isLoading)
         {
             <p class="text-muted" data-testid="social-calendar-loading">Carregando calendário…</p>
@@ -134,6 +140,8 @@
     private string? _approvalLinkUrl;
     private string? _approvalLinkError;
     private bool _showGeneratePlan;
+    private DateOnly _visibleRangeStart = DateOnly.FromDateTime(DateTime.UtcNow);
+    private DateOnly _visibleRangeEnd = DateOnly.FromDateTime(DateTime.UtcNow);
 
     private string PeriodLabel => _view switch
     {
@@ -176,6 +184,8 @@
 
         var timeZone = TimeZoneInfo.FindSystemTimeZoneById(TimeZoneId);
         var visibleDays = SocialCalendarDateHelper.GetVisibleDays(_view, _anchorDate);
+        _visibleRangeStart = visibleDays[0];
+        _visibleRangeEnd = visibleDays[^1];
         var (fromUtc, toUtc) = SocialCalendarDateHelper.GetUtcRangeForVisibleDays(visibleDays, timeZone);
 
         var result = await SocialClient.ListPostsAsync(workspaceId, fromUtc, toUtc);

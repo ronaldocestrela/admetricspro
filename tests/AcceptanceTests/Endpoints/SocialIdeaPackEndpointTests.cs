@@ -164,6 +164,49 @@ public sealed class SocialIdeaPackEndpointTests : IClassFixture<WebApplicationFa
     }
 
     /// <summary>
+    /// Listagem por intervalo devolve coleção vazia quando não há pacotes.
+    /// </summary>
+    [Fact]
+    public async Task ListIdeaPacks_WhenEmpty_ShouldReturn200()
+    {
+        var workspaceId = Guid.NewGuid();
+        var client = CreateClient(workspaceId, flagsEnabled: true, strategyId: Guid.NewGuid());
+
+        var response = await client.GetAsync(
+            $"/api/v1/social/idea-packs?workspaceId={workspaceId}&from=2026-11-01&to=2026-11-30");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var envelope = JsonSerializer.Deserialize<Result<IReadOnlyList<ContentIdeaPackDto>>>(
+            await response.Content.ReadAsStringAsync(),
+            JsonOptions);
+        envelope!.IsSuccess.Should().BeTrue();
+        envelope.Value.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Sem social.read a listagem retorna 403.
+    /// </summary>
+    [Fact]
+    public async Task ListIdeaPacks_WithoutPermission_ShouldReturn403()
+    {
+        var workspaceId = Guid.NewGuid();
+        var client = CreateClient(
+            workspaceId,
+            flagsEnabled: true,
+            strategyId: Guid.NewGuid(),
+            allowRead: false);
+
+        var response = await client.GetAsync(
+            $"/api/v1/social/idea-packs?workspaceId={workspaceId}&from=2026-11-01&to=2026-11-30");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var envelope = JsonSerializer.Deserialize<Result<IReadOnlyList<ContentIdeaPackDto>>>(
+            await response.Content.ReadAsStringAsync(),
+            JsonOptions);
+        envelope!.Error!.Code.Should().Be("Auth.Forbidden");
+    }
+
+    /// <summary>
     /// Endpoints declaram OpenAPI.
     /// </summary>
     [Fact]

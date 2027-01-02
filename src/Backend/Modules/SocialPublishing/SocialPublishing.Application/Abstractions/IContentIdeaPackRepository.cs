@@ -89,4 +89,19 @@ public interface IContentIdeaPackRepository
         Guid workspaceId,
         ContentIdeaPackStatus status,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lista pacotes do workspace cujo intervalo cruza a janela civil, em qualquer status.
+    /// </summary>
+    /// <param name="workspaceId">Workspace dono.</param>
+    /// <param name="rangeStart">Início inclusivo.</param>
+    /// <param name="rangeEnd">Fim inclusivo.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <returns>Pacotes que cruzam o intervalo.</returns>
+    Task<IReadOnlyList<ContentIdeaPack>> ListByWorkspaceAndRangeAsync(
+        Guid workspaceId,
+        DateOnly rangeStart,
+        DateOnly rangeEnd,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ContentIdeaPack>>([]);
 }

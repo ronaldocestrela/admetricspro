@@ -54,6 +54,40 @@
                         <OrganicPostStatusBadge Status="post.Status" />
                         <ContentPillarChip Pillar="post.Pillar" />
                         <div class="social-calendar-post-caption">@TruncateCaption(post.Caption)</div>
+                        @if (_generatingPostId == post.Id)
+                        {
+                            <div class="small text-muted" data-testid="@($"post-card-generation-running-{post.Id}")">Gerando… Running</div>
+                        }
+                        else if (!string.IsNullOrEmpty(_cardGenerationError) && _cardGenerationPostId == post.Id)
+                        {
+                            <div class="small text-danger" data-testid="@($"post-card-generation-error-{post.Id}")">@_cardGenerationError</div>
+                        }
+                        @if (CanGenerateImage(post))
+                        {
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-primary mt-1"
+                                    data-testid="@($"post-card-generate-image-{post.Id}")"
+                                    disabled="@(_generatingPostId is not null)"
+                                    @onclick:stopPropagation="true"
+                                    @onmousedown:stopPropagation="true"
+                                    @ondragstart:stopPropagation="true"
+                                    @onclick="() => GenerateImageOnCardAsync(post)">
+                                Gerar imagem
+                            </button>
+                        }
+                        @if (CanGenerateVideo(post))
+                        {
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-primary mt-1"
+                                    data-testid="@($"post-card-generate-video-{post.Id}")"
+                                    disabled="@(_generatingPostId is not null)"
+                                    @onclick:stopPropagation="true"
+                                    @onmousedown:stopPropagation="true"
+                                    @ondragstart:stopPropagation="true"
+                                    @onclick="() => GenerateVideoOnCardAsync(post)">
+                                Gerar vídeo
+                            </button>
+                        }
                     </article>
                 }
             </div>
@@ -78,6 +112,9 @@
     private TimeZoneInfo _timeZone = TimeZoneInfo.Utc;
     private bool _isDragging;
     private bool _suppressClickAfterDrag;
+    private Guid? _generatingPostId;
+    private Guid? _cardGenerationPostId;
+    private string? _cardGenerationError;
 
     /// <summary>
     /// Workspace proprietário dos posts exibidos e alvo do reagendamento.
@@ -127,6 +164,58 @@
 
     private IEnumerable<OrganicPostDto> GetPostsForDay(DateOnly day) =>
         _displayPosts.Where(p => SocialCalendarDateHelper.ToLocalDate(p.ScheduledAtUtc, _timeZone) == day);
+
+    private static bool CanGenerateImage(OrganicPostDto post) =>
+        post.Status == OrganicPostStatus.Approved
+        && post.Format is OrganicPostFormat.FeedImage or OrganicPostFormat.FeedCarousel or OrganicPostFormat.StoryImage;
+
+    private static bool CanGenerateVideo(OrganicPostDto post) =>
+        post.Status == OrganicPostStatus.Approved
+        && post.Format is OrganicPostFormat.Reel or OrganicPostFormat.TikTokVideo or OrganicPostFormat.StoryVideo;
+
+    /// <summary>
+    /// Dispara a geração de imagem no card sem abrir o detalhe.
+    /// </summary>
+    /// <param name="post">Post aprovado em formato de imagem.</param>
+    private Task GenerateImageOnCardAsync(OrganicPostDto post) =>
+        GenerateOnCardAsync(post, video: false);
+
+    /// <summary>
+    /// Dispara a geração de vídeo no card sem abrir o detalhe.
+    /// </summary>
+    /// <param name="post">Post aprovado em formato de vídeo.</param>
+    private Task GenerateVideoOnCardAsync(OrganicPostDto post) =>
+        GenerateOnCardAsync(post, video: true);
+
+    private async Task GenerateOnCardAsync(OrganicPostDto post, bool video)
+    {
+        if (WorkspaceId == Guid.Empty || _generatingPostId is not null)
+        {
+            return;
+        }
+
+        _generatingPostId = post.Id;
+        _cardGenerationPostId = post.Id;
+        _cardGenerationError = null;
+        _errorMessage = null;
+
+        var result = video
+            ? await SocialClient.GeneratePostVideoAsync(WorkspaceId, post.Id)
+            : await SocialClient.GeneratePostImageAsync(WorkspaceId, post.Id);
+
+        _generatingPostId = null;
+        if (result is null || result.IsFailure)
+        {
+            var error = result?.Error;
+            _cardGenerationError = error is null
+                ? "Não foi possível gerar a mídia."
+                : $"{error.Code}: {error.Description}";
+            _errorMessage = _cardGenerationError;
+            return;
+        }
+
+        await HandlePostUpdatedAsync(result.Value);
+    }
 
     private static bool CanReschedule(OrganicPostDto post) =>
         post.Status is OrganicPostStatus.Draft

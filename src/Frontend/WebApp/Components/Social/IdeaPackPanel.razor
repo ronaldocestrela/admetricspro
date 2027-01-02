@@ -1,0 +1,399 @@
+@namespace WebApp.Components.Social
+@using BuildingBlocks.Domain.Primitives
+@using SocialPublishing.Application.Ideation
+@using SocialPublishing.Application.Ideation.DTOs
+@using SocialPublishing.Domain.Ideation
+@using SocialPublishing.Domain.Posts
+@using WebApp.Components.Shared.Components
+@using WebApp.Services.Social
+@inject ISocialPublishingClient SocialClient
+@inject NavigationManager NavigationManager
+@inject WebApp.State.ITenantStateProvider TenantStateProvider
+
+<div class="idea-pack-panel mb-4" data-testid="idea-pack-panel">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <div>
+            <h2 class="h5 mb-1">Pacote de ideias</h2>
+            <p class="text-muted small mb-0">A estratégia vigente vira ideias. Sem estratégia, use Gerar cronograma.</p>
+        </div>
+        <button type="button"
+                class="btn btn-outline-primary btn-sm"
+                data-testid="idea-pack-generate"
+                disabled="@_isGenerating"
+                @onclick="OpenGenerateDialog">
+            Gerar ideias
+        </button>
+    </div>
+
+    <p class="small text-muted" data-testid="idea-pack-fallback-hint">
+        Sem estratégia vigente ou com a ideação desligada, o calendário continua no planner editorial.
+    </p>
+
+    @if (_isGenerating)
+    {
+        <div class="alert alert-info" data-testid="idea-pack-running">Gerando ideias… Running</div>
+    }
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="alert alert-danger" data-testid="idea-pack-error">@_error</div>
+    }
+
+    @if (!string.IsNullOrEmpty(_approvalLinkUrl))
+    {
+        <div class="alert alert-success" data-testid="idea-pack-approval-link-result">
+            <a href="@_approvalLinkUrl" target="_blank" rel="noopener noreferrer" data-testid="idea-pack-approval-link">@_approvalLinkUrl</a>
+        </div>
+    }
+
+    @if (_packs.Count == 0 && !_isGenerating)
+    {
+        <div class="alert alert-light border" data-testid="idea-pack-empty">
+            Nenhum pacote neste intervalo. Gere ideias a partir da estratégia vigente.
+        </div>
+    }
+
+    @foreach (var pack in _packs)
+    {
+        <section class="border rounded p-3 mb-3" data-testid="@($"idea-pack-{pack.Id}")">
+            <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
+                <strong>@pack.RangeStart.ToString("dd/MM") – @pack.RangeEnd.ToString("dd/MM")</strong>
+                <span data-testid="idea-pack-status">@pack.Status</span>
+            </div>
+
+            @if (pack.Status == ContentIdeaPackStatus.PendingApproval)
+            {
+                <div class="alert alert-warning" data-testid="idea-pack-pending">Aguardando decisão do cliente.</div>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <button type="button" class="btn btn-success btn-sm" data-testid="idea-pack-agency-approve" @onclick="() => DecideAsync(pack, IdeaPackDecision.Approve)">Aprovar internamente</button>
+                    <button type="button" class="btn btn-outline-danger btn-sm" data-testid="idea-pack-agency-reject" @onclick="() => BeginDecision(pack, IdeaPackDecision.Reject)">Recusar</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-testid="idea-pack-agency-changes" @onclick="() => BeginDecision(pack, IdeaPackDecision.RequestChanges)">Pedir ajuste</button>
+                </div>
+                @if (_decisionPackId == pack.Id)
+                {
+                    <textarea class="form-control mb-2" data-testid="idea-pack-decision-comment" @bind="_decisionComment" rows="3"></textarea>
+                    <button type="button" class="btn btn-primary btn-sm" data-testid="idea-pack-decision-confirm" @onclick="() => ConfirmDecisionAsync(pack)">Enviar decisão</button>
+                }
+            }
+
+            @if (pack.Status is ContentIdeaPackStatus.Proposed or ContentIdeaPackStatus.ChangesRequested)
+            {
+                <button type="button" class="btn btn-primary btn-sm mb-3" data-testid="idea-pack-submit" @onclick="() => SubmitAsync(pack)">Enviar ao cliente</button>
+            }
+
+            @if (pack.Status == ContentIdeaPackStatus.Approved && pack.FailedSlots is { Count: > 0 })
+            {
+                <div class="alert alert-warning" data-testid="idea-pack-failed-slots">
+                    @pack.FailedSlots.Count ideia(s) não materializaram.
+                    <button type="button" class="btn btn-sm btn-outline-primary ms-2" data-testid="idea-pack-retry-materialize" @onclick="() => MaterializeAsync(pack)">Tentar de novo</button>
+                </div>
+            }
+
+            @foreach (var group in pack.Ideas.Where(idea => !idea.Dropped).GroupBy(idea => idea.Format))
+            {
+                <div class="mb-3" data-testid="@($"idea-pack-format-{group.Key}")">
+                    <h3 class="h6">@OrganicPostDisplayLabels.FormatPostFormat(group.Key)</h3>
+                    @foreach (var idea in group)
+                    {
+                        <article class="border rounded p-2 mb-2" data-testid="@($"idea-pack-idea-{idea.Id}")">
+                            <div class="small text-muted">@idea.LocalDate.ToString("dd/MM/yyyy") · @OrganicPostDisplayLabels.FormatPlatform(idea.Platform)</div>
+                            <ContentPillarChip Pillar="idea.Pillar" />
+                            @if (_editingIdeaId == idea.Id)
+                            {
+                                <input class="form-control mt-2" data-testid="idea-pack-hook-editor" @bind="_editHook" />
+                                <button type="button" class="btn btn-sm btn-primary mt-2" data-testid="idea-pack-save-hook" @onclick="() => SaveHookAsync(pack, idea)">Salvar gancho</button>
+                            }
+                            else
+                            {
+                                <p class="mb-1 mt-2"><strong>@idea.Hook</strong></p>
+                                <p class="small mb-1">@idea.Angle</p>
+                                <p class="small mb-2">CTA: @idea.Cta</p>
+                            }
+                            @if (idea.Scenes.Count > 0)
+                            {
+                                <ul class="small">
+                                    @foreach (var scene in idea.Scenes)
+                                    {
+                                        <li>@scene.Text</li>
+                                    }
+                                </ul>
+                            }
+                            @if (idea.Slides.Count > 0)
+                            {
+                                <ul class="small">
+                                    @foreach (var slide in idea.Slides)
+                                    {
+                                        <li>@slide.Title — @slide.VisualDirection</li>
+                                    }
+                                </ul>
+                            }
+                            @if (pack.Status is ContentIdeaPackStatus.Proposed or ContentIdeaPackStatus.ChangesRequested)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-secondary me-1" data-testid="@($"idea-pack-edit-{idea.Id}")" @onclick="() => BeginEdit(idea)">Editar gancho</button>
+                                <button type="button" class="btn btn-sm btn-outline-danger" data-testid="@($"idea-pack-drop-{idea.Id}")" @onclick="() => DropAsync(pack, idea)">Dropar</button>
+                            }
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+    }
+</div>
+
+<GenerateIdeaPackDialog IsOpen="_showGenerate"
+                        WorkspaceId="WorkspaceId"
+                        TimeZoneId="@TimeZoneId"
+                        OnClose="CloseGenerateDialog"
+                        OnGenerationStarted="HandleGenerationStarted"
+                        OnGenerationCompleted="HandleGenerationCompleted" />
+
+@code {
+    /// <summary>
+    /// Workspace dono dos pacotes.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public Guid WorkspaceId { get; set; }
+
+    /// <summary>
+    /// Início inclusivo da janela civil visível.
+    /// </summary>
+    [Parameter]
+    public DateOnly RangeStart { get; set; }
+
+    /// <summary>
+    /// Fim inclusivo da janela civil visível.
+    /// </summary>
+    [Parameter]
+    public DateOnly RangeEnd { get; set; }
+
+    /// <summary>
+    /// Fuso IANA da página.
+    /// </summary>
+    [Parameter]
+    public string TimeZoneId { get; set; } = "America/Sao_Paulo";
+
+    /// <summary>
+    /// Notifica o calendário para recarregar posts após materialização.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnPacksChanged { get; set; }
+
+    private IReadOnlyList<ContentIdeaPackDto> _packs = [];
+    private bool _isGenerating;
+    private bool _showGenerate;
+    private string? _error;
+    private string? _approvalLinkUrl;
+    private Guid? _editingIdeaId;
+    private string _editHook = string.Empty;
+    private Guid? _decisionPackId;
+    private IdeaPackDecision _pendingDecision;
+    private string _decisionComment = string.Empty;
+    private Guid _loadedWorkspaceId;
+    private DateOnly _loadedStart;
+    private DateOnly _loadedEnd;
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (WorkspaceId == Guid.Empty)
+        {
+            _packs = [];
+            return;
+        }
+
+        if (_loadedWorkspaceId == WorkspaceId && _loadedStart == RangeStart && _loadedEnd == RangeEnd)
+        {
+            return;
+        }
+
+        await ReloadAsync();
+    }
+
+    private void OpenGenerateDialog() => _showGenerate = true;
+
+    private Task CloseGenerateDialog()
+    {
+        _showGenerate = false;
+        return Task.CompletedTask;
+    }
+
+    private Task HandleGenerationStarted()
+    {
+        _isGenerating = true;
+        _error = null;
+        return Task.CompletedTask;
+    }
+
+    private async Task HandleGenerationCompleted(Result<ContentIdeaPackDto> result)
+    {
+        _isGenerating = false;
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        await ReloadAsync();
+        await OnPacksChanged.InvokeAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        var result = await SocialClient.ListIdeaPacksAsync(WorkspaceId, RangeStart, RangeEnd);
+        _loadedWorkspaceId = WorkspaceId;
+        _loadedStart = RangeStart;
+        _loadedEnd = RangeEnd;
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            _packs = [];
+            return;
+        }
+
+        _packs = result.Value;
+    }
+
+    private async Task RefreshPackAsync(Guid packId)
+    {
+        var result = await SocialClient.GetIdeaPackAsync(WorkspaceId, packId);
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        _packs = _packs.Select(pack => pack.Id == packId ? result.Value : pack).ToList();
+        if (_packs.All(pack => pack.Id != packId))
+        {
+            _packs = [.. _packs, result.Value];
+        }
+    }
+
+    private void BeginEdit(ContentIdeaDto idea)
+    {
+        _editingIdeaId = idea.Id;
+        _editHook = idea.Hook;
+        _error = null;
+    }
+
+    private async Task SaveHookAsync(ContentIdeaPackDto pack, ContentIdeaDto idea)
+    {
+        var result = await SocialClient.ReviseIdeaAsync(
+            WorkspaceId,
+            pack.Id,
+            idea.Id,
+            _editHook,
+            idea.Angle,
+            idea.Cta,
+            idea.VisualDirection,
+            idea.Scenes,
+            idea.Slides);
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            _editingIdeaId = null;
+            return;
+        }
+
+        _editingIdeaId = null;
+        await RefreshPackAsync(pack.Id);
+    }
+
+    private async Task DropAsync(ContentIdeaPackDto pack, ContentIdeaDto idea)
+    {
+        var result = await SocialClient.DropIdeaAsync(WorkspaceId, pack.Id, idea.Id);
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        await RefreshPackAsync(pack.Id);
+    }
+
+    private async Task SubmitAsync(ContentIdeaPackDto pack)
+    {
+        var result = await SocialClient.SubmitIdeaPackAsync(WorkspaceId, pack.Id);
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.Value.RelativePath))
+        {
+            _approvalLinkUrl = BuildApprovalShareUrl(result.Value.RelativePath);
+        }
+
+        await RefreshPackAsync(pack.Id);
+    }
+
+    private void BeginDecision(ContentIdeaPackDto pack, IdeaPackDecision decision)
+    {
+        _decisionPackId = pack.Id;
+        _pendingDecision = decision;
+        _decisionComment = string.Empty;
+        _error = null;
+    }
+
+    private Task ConfirmDecisionAsync(ContentIdeaPackDto pack) =>
+        DecideAsync(pack, _pendingDecision, _decisionComment);
+
+    private async Task DecideAsync(ContentIdeaPackDto pack, IdeaPackDecision decision, string? comment = null)
+    {
+        if (decision != IdeaPackDecision.Approve && string.IsNullOrWhiteSpace(comment))
+        {
+            _error = "Social.ApprovalCommentRequired: Informe um comentário.";
+            return;
+        }
+
+        var result = await SocialClient.DecideIdeaPackAsync(WorkspaceId, pack.Id, decision, comment);
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        _decisionPackId = null;
+        await RefreshPackAsync(pack.Id);
+        await OnPacksChanged.InvokeAsync();
+    }
+
+    private async Task MaterializeAsync(ContentIdeaPackDto pack)
+    {
+        var result = await SocialClient.MaterializeIdeaPackAsync(WorkspaceId, pack.Id);
+        if (result.IsFailure)
+        {
+            _error = FormatError(result.Error);
+            return;
+        }
+
+        await RefreshPackAsync(pack.Id);
+        await OnPacksChanged.InvokeAsync();
+    }
+
+    private static string FormatError(Error error) => $"{error.Code}: {error.Description}";
+
+    private string BuildApprovalShareUrl(string relativePath)
+    {
+        var path = string.IsNullOrWhiteSpace(relativePath) ? "/approve" : relativePath;
+        if (!path.StartsWith('/'))
+        {
+            path = "/" + path;
+        }
+
+        var tenant = TenantStateProvider.CurrentTenant;
+        if (!string.IsNullOrWhiteSpace(tenant?.CustomDomain))
+        {
+            return $"https://{tenant.CustomDomain.Trim()}{path}";
+        }
+
+        var baseUri = NavigationManager.BaseUri.TrimEnd('/');
+        if (!string.IsNullOrWhiteSpace(tenant?.Slug) && tenant.Slug != "default")
+        {
+            return $"{baseUri}/t/{tenant.Slug}{path}";
+        }
+
+        return $"{baseUri}{path}";
+    }
+}
